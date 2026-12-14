@@ -81,10 +81,10 @@ jobs:
       - name: Configure kernel (gki_defconfig + joyeuse_5.10.config)
         run: |
           set -euo pipefail
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- gki_defconfig
           scripts/kconfig/merge_config.sh -m -O out \
             out/.config arch/arm64/configs/vendor/joyeuse_5.10.config
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           bash ci/verify-config.sh out/.config
           cp out/.config dist/kernel/config
           cp out/.config logs/config
@@ -92,7 +92,7 @@ jobs:
       - name: Fast preflight (SuSFS + APatch compat + reboot/selinux)
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             fs/susfs.o fs/susfs_apatch_compat.o kernel/reboot.o security/selinux/ \
             2>&1 | tee logs/preflight.log
@@ -101,7 +101,7 @@ jobs:
         id: build_image
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             Image Image.gz \
             2>&1 | tee logs/build-image.log
@@ -129,7 +129,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             qcom/cust-atoll-ab.dtb qcom/joyeuse-atoll-ab-idp-overlay.dtbo \
             2>&1 | tee logs/build-dtbs.log
 
