@@ -65,13 +65,14 @@ jobs:
             pahole python3 rsync xz-utils zip
 
       - name: Restore ccache
+        id: cache_restore
         if: ${{ !inputs.clean_ccache }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/ccache
-          key: ccache-joyeuse-5.10-${{ github.sha }}
+          key: ccache-joyeuse-5.10-nodbg-${{ github.sha }}
           restore-keys: |
-            ccache-joyeuse-5.10-
+            ccache-joyeuse-5.10-nodbg-
 
       - name: Prepare output and log directories
         run: |
@@ -89,12 +90,13 @@ jobs:
           cp out/.config dist/kernel/config
           cp out/.config logs/config
 
-      - name: Fast preflight (SuSFS + APatch compat + reboot/selinux)
+      - name: Fast preflight (SuSFS + APatch compat + reboot/selinux + icc)
         run: |
           set -o pipefail
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             fs/susfs.o fs/susfs_apatch_compat.o kernel/reboot.o security/selinux/ \
+            drivers/interconnect/qcom/sc7180.o \
             2>&1 | tee logs/preflight.log
 
       - name: Stage 1 - Compile kernel Image and Image.gz
@@ -246,6 +248,14 @@ jobs:
           path: logs/
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Always Save ccache (even if a late step fails)
+        if: always() && steps.cache_restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-joyeuse-5.10-nodbg-${{ github.sha }}-${{ github.run_id }}
 
       - name: Final status check
         run: |

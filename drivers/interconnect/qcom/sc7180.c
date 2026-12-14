@@ -732,9 +732,15 @@ static int qnoc_probe(struct platform_device *pdev)
 	qp->bcms = desc->bcms;
 	qp->num_bcms = desc->num_bcms;
 
-	qp->voter = of_bcm_voter_get(qp->dev, NULL);
-	if (IS_ERR(qp->voter))
-		return PTR_ERR(qp->voter);
+	qp->num_voters = 1;
+	qp->voters = devm_kcalloc(&pdev->dev, qp->num_voters,
+				  sizeof(*qp->voters), GFP_KERNEL);
+	if (!qp->voters)
+		return -ENOMEM;
+
+	qp->voters[0] = of_bcm_voter_get(qp->dev, NULL);
+	if (IS_ERR(qp->voters[0]))
+		return PTR_ERR(qp->voters[0]);
 
 	ret = icc_provider_add(provider);
 	if (ret) {
