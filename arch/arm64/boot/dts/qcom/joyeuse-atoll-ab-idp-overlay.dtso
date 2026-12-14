@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Xiaomi Redmi Note 9 Pro Global (joyeuse) - ATOLL-AB DTBO overlay
+ * Matches Xiaomi ABL qcom,msm-id=<443 0x0>, qcom,board-id=<0x50022 1>
+ */
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	model = "wcd937x Audio Codec AB IDP JOYEUSE (Linux 5.10)";
+	compatible = "qcom,cust-atoll", "qcom,sc7180";
+	qcom,msm-id = <443 0x0>;
+	qcom,board-id = <0x50022 1>;
+};
+
+&ramoops_mem {
+	status = "okay";
+};
+
+&ufshc_mem {
+	status = "okay";
+};
+
+&sdhc_2 {
+	status = "okay";
+};
+
+&usb_1 {
+	status = "okay";
+};

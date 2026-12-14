@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="${1:?usage: verify-config.sh <path/to/.config>}"
+
+require_y() {
+  local sym="$1"
+  if ! grep -q "^${sym}=y$" "$CFG"; then
+    echo "ERROR: Required symbol ${sym}=y is missing in ${CFG}!" >&2
+    grep -E "^(# )?${sym}[= ]" "$CFG" || true
+    exit 1
+  fi
+}
+
+require_not_y() {
+  local sym="$1"
+  if grep -q "^${sym}=y$" "$CFG"; then
+    echo "ERROR: Forbidden symbol ${sym}=y is set in ${CFG}!" >&2
+    exit 1
+  fi
+}
+
+echo "=== Verifying Linux 5.10 joyeuse / APatch / SuSFS / Android 17 config ==="
+
+# APatch requirements
+require_y CONFIG_KALLSYMS
+require_y CONFIG_KALLSYMS_ALL
+require_y CONFIG_KPROBES
+require_y CONFIG_OVERLAY_FS
+require_y CONFIG_TMPFS_XATTR
+
+# SuSFS v2.4.0 standalone
+require_y CONFIG_KSU_SUSFS
+require_y CONFIG_KSU_SUSFS_SUS_PATH
+require_y CONFIG_KSU_SUSFS_SUS_MOUNT
+require_y CONFIG_KSU_SUSFS_SUS_KSTAT
+require_y CONFIG_KSU_SUSFS_SPOOF_UNAME
+require_y CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+require_y CONFIG_KSU_SUSFS_OPEN_REDIRECT
+require_y CONFIG_KSU_SUSFS_SUS_MAP
+
+# Non-mainline CAF/CLO + joyeuse boot-critical hardware
+require_not_y CONFIG_DRM_MSM
+require_y CONFIG_ARCH_QCOM
+require_y CONFIG_SC_GCC_7180
+require_y CONFIG_PINCTRL_SC7180
+require_y CONFIG_QCOM_RPMH
+require_y CONFIG_QCOM_COMMAND_DB
+require_y CONFIG_QCOM_SMEM
+require_y CONFIG_QCOM_PDC
+require_y CONFIG_REGULATOR_QCOM_RPMH
+require_y CONFIG_SCSI_UFS_QCOM
+require_y CONFIG_PHY_QCOM_UFS_V3
+require_y CONFIG_USB_DWC3_QCOM
+require_y CONFIG_PHY_QCOM_QUSB2
+require_y CONFIG_QCOM_KGSL
+require_y CONFIG_QSEECOM
+require_y CONFIG_PSTORE_RAM
+
+# Android 17 core
+require_y CONFIG_BPF_SYSCALL
+require_y CONFIG_BPF_JIT
+require_y CONFIG_CGROUP_BPF
+require_y CONFIG_EROFS_FS
+require_y CONFIG_F2FS_FS
+require_y CONFIG_ANDROID_BINDER_IPC
+require_y CONFIG_ANDROID_BINDERFS
+require_y CONFIG_SECURITY_SELINUX
+
+echo "OK: All required APatch, SuSFS, Android 17, and joyeuse 5.10 config checks passed!"

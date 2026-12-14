@@ -1,0 +1,61 @@
+menu "SuSFS (Standalone / APatch compatible)"
+
+config KSU_SUSFS
+	bool "Enable SuSFS root hiding framework (v2.4.0)"
+	default y
+	help
+	  Enable SuSFS kernel-space path, mount, kstat, map, uname, and
+	  bootconfig/cmdline hiding. Works standalone with APatch via
+	  sys_reboot(0xDEADBEEF, 0xFAFAFAFA, ...).
+
+config KSU_SUSFS_SUS_PATH
+	bool "Enable hiding of suspicious paths"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_SUS_MOUNT
+	bool "Enable hiding of suspicious mounts"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_SUS_KSTAT
+	bool "Enable spoofing of kstat/statfs metadata"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_SPOOF_UNAME
+	bool "Enable spoofing of uname release/version"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_ENABLE_LOG
+	bool "Enable SuSFS kernel logging toggle"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+	bool "Hide KSU/SuSFS symbols from kallsyms"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+	bool "Enable spoofing of /proc/cmdline or /proc/bootconfig"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_OPEN_REDIRECT
+	bool "Enable open() path redirection"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_SUS_MAP
+	bool "Enable hiding of suspicious memory maps"
+	depends on KSU_SUSFS
+	default y
+
+config KSU_SUSFS_PRIORITY_UID_FILTER
+	bool "Enable priority UID filter for SuSFS"
+	depends on KSU_SUSFS
+	default y
+
+endmenu

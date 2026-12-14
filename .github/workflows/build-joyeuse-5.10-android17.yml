@@ -1,0 +1,259 @@
+name: Build joyeuse Linux 5.10 Android 17 Kernel (APatch + SuSFS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kp_version:
+        description: KernelPatch release tag for APatch binary patching
+        required: true
+        default: "0.14.0"
+        type: string
+      apatch_superkey:
+        description: SuperKey for pre-patching Image with kptools (leave blank to skip pre-patch)
+        required: false
+        default: ""
+        type: string
+      clean_ccache:
+        description: Ignore ccache and compile from scratch
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - android17-5.10-joyeuse
+    paths:
+      - .github/workflows/build-joyeuse-5.10-android17.yml
+      - arch/arm64/configs/vendor/joyeuse_5.10.config
+      - arch/arm64/boot/dts/qcom/atoll-5.10.dtsi
+      - arch/arm64/boot/dts/qcom/cust-atoll-ab.dts
+      - arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso
+      - fs/susfs*
+      - fs/Kconfig.susfs
+      - ci/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: joyeuse-5.10-a17-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 4G
+      KBUILD_BUILD_USER: joyeuse
+      KBUILD_BUILD_HOST: a17-clo-5.10
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache clang flex git lld llvm \
+            cpio curl device-tree-compiler jq libelf-dev libssl-dev \
+            pahole python3 rsync xz-utils zip
+
+      - name: Restore ccache
+        if: ${{ !inputs.clean_ccache }}
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-joyeuse-5.10-${{ github.sha }}
+          restore-keys: |
+            ccache-joyeuse-5.10-
+
+      - name: Prepare output and log directories
+        run: |
+          mkdir -p out logs dist/kernel dist/dtbs dist/apatch dist/anykernel3
+          ccache -z || true
+
+      - name: Configure kernel (gki_defconfig + joyeuse_5.10.config)
+        run: |
+          set -euo pipefail
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+          scripts/kconfig/merge_config.sh -m -O out \
+            out/.config arch/arm64/configs/vendor/joyeuse_5.10.config
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          bash ci/verify-config.sh out/.config
+          cp out/.config dist/kernel/config
+          cp out/.config logs/config
+
+      - name: Fast preflight (SuSFS + APatch compat + reboot/selinux)
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CC="ccache clang" KCFLAGS="-Wno-error" \
+            fs/susfs.o fs/susfs_apatch_compat.o kernel/reboot.o security/selinux/ \
+            2>&1 | tee logs/preflight.log
+
+      - name: Stage 1 - Compile kernel Image and Image.gz
+        id: build_image
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CC="ccache clang" KCFLAGS="-Wno-error" \
+            Image Image.gz \
+            2>&1 | tee logs/build-image.log
+
+          test -s out/arch/arm64/boot/Image
+          test -s out/arch/arm64/boot/Image.gz
+          cp out/arch/arm64/boot/Image dist/kernel/
+          cp out/arch/arm64/boot/Image.gz dist/kernel/
+          cp out/System.map dist/kernel/ || true
+          cat out/include/config/kernel.release > dist/kernel/kernel.release
+          ls -lh dist/kernel/
+          ccache -s || true
+
+      - name: IMMEDIATELY Save Stage 1 Artifact (Image + Image.gz + .config)
+        if: steps.build_image.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-kernel-image-${{ github.run_number }}
+          path: dist/kernel/
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Stage 2 - Compile joyeuse DTBs and build dtbo.img
+        id: build_dtbs
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            qcom/cust-atoll-ab.dtb qcom/joyeuse-atoll-ab-idp-overlay.dtbo \
+            2>&1 | tee logs/build-dtbs.log
+
+          DTB="out/arch/arm64/boot/dts/qcom/cust-atoll-ab.dtb"
+          DTBO="out/arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtbo"
+          test -s "$DTB"
+          test -s "$DTBO"
+
+          cp "$DTB" dist/dtbs/cust-atoll-ab.dtb
+          cp "$DTBO" dist/dtbs/joyeuse-atoll-ab-idp-overlay.dtbo
+          cat dist/kernel/Image.gz "$DTB" > dist/dtbs/Image.gz-dtb
+
+          curl --fail --location --silent --show-error \
+            'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT' \
+            | base64 --decode > /tmp/mkdtboimg.py
+          python3 /tmp/mkdtboimg.py create dist/dtbs/dtbo.img \
+            --page_size=4096 "$DTBO"
+          ls -lh dist/dtbs/
+
+      - name: IMMEDIATELY Save Stage 2 Artifact (DTB + DTBO + dtbo.img + Image.gz-dtb)
+        if: steps.build_dtbs.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-dtbs-${{ github.run_number }}
+          path: dist/dtbs/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Stage 3 - Patch kernel Image with APatch (KernelPatch kptools)
+        id: patch_apatch
+        continue-on-error: true
+        env:
+          KP_VER: ${{ inputs.kp_version || '0.14.0' }}
+          SUPERKEY: ${{ inputs.apatch_superkey }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPERKEY}" ]]; then
+            echo "apatch_superkey is empty: skipping pre-patch in CI (use APatch Manager app on device with Image/AnyKernel3)." | tee logs/apatch.log
+            exit 0
+          fi
+          mkdir -p /tmp/kp
+          curl --fail --location --show-error \
+            "https://github.com/bmax121/KernelPatch/releases/download/${KP_VER}/kptools-linux" \
+            -o /tmp/kp/kptools-linux
+          curl --fail --location --show-error \
+            "https://github.com/bmax121/KernelPatch/releases/download/${KP_VER}/kpimg-android" \
+            -o /tmp/kp/kpimg-android
+          chmod +x /tmp/kp/kptools-linux
+
+          /tmp/kp/kptools-linux -p \
+            -i dist/kernel/Image \
+            -S "${SUPERKEY}" \
+            -k /tmp/kp/kpimg-android \
+            -o dist/apatch/Image-apatch \
+            2>&1 | tee logs/apatch.log
+
+          gzip -9 -c dist/apatch/Image-apatch > dist/apatch/Image-apatch.gz
+          if [[ -s dist/dtbs/cust-atoll-ab.dtb ]]; then
+            cat dist/apatch/Image-apatch.gz dist/dtbs/cust-atoll-ab.dtb > dist/apatch/Image-apatch.gz-dtb
+          fi
+          ls -lh dist/apatch/
+
+      - name: IMMEDIATELY Save Stage 3 Artifact (APatch pre-patched kernel)
+        if: steps.patch_apatch.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-apatch-${{ github.run_number }}
+          path: dist/apatch/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Stage 4 - Package AnyKernel3 flashable ZIP(s)
+        id: package_ak3
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          KREL="$(cat dist/kernel/kernel.release)"
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git /tmp/ak3
+          rm -rf /tmp/ak3/.git /tmp/ak3/README.md
+          cp ci/anykernel.sh /tmp/ak3/anykernel.sh
+          chmod +x /tmp/ak3/anykernel.sh
+
+          # 1. Vanilla (unpatched for APatch app on-device patching)
+          rm -rf /tmp/ak3-vanilla && cp -a /tmp/ak3 /tmp/ak3-vanilla
+          cp dist/kernel/Image.gz /tmp/ak3-vanilla/Image.gz
+          [[ -s dist/dtbs/cust-atoll-ab.dtb ]] && cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3-vanilla/dtb
+          [[ -s dist/dtbs/dtbo.img ]] && cp dist/dtbs/dtbo.img /tmp/ak3-vanilla/dtbo.img
+          (cd /tmp/ak3-vanilla && zip -r9 "$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-${KREL}-vanilla.zip" .)
+
+          # 2. Pre-patched APatch ZIP (if Stage 3 produced Image-apatch.gz)
+          if [[ -s dist/apatch/Image-apatch.gz ]]; then
+            rm -rf /tmp/ak3-apatch && cp -a /tmp/ak3 /tmp/ak3-apatch
+            cp dist/apatch/Image-apatch.gz /tmp/ak3-apatch/Image.gz
+            [[ -s dist/dtbs/cust-atoll-ab.dtb ]] && cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3-apatch/dtb
+            [[ -s dist/dtbs/dtbo.img ]] && cp dist/dtbs/dtbo.img /tmp/ak3-apatch/dtbo.img
+            (cd /tmp/ak3-apatch && zip -r9 "$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-${KREL}-apatch.zip" .)
+          fi
+          ls -lh dist/anykernel3/
+
+      - name: Save Stage 4 Artifact (AnyKernel3 flashable ZIP)
+        if: steps.package_ak3.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-anykernel3-${{ github.run_number }}
+          path: dist/anykernel3/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Always Save Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-logs-${{ github.run_number }}
+          path: logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Final status check
+        run: |
+          if [[ "${{ steps.build_dtbs.outcome }}" != "success" ]]; then
+            echo "::warning::DTB stage failed, but kernel Image artifact was already saved!"
+            exit 1
+          fi
+          if [[ "${{ steps.package_ak3.outcome }}" != "success" ]]; then
+            echo "::warning::AnyKernel3 packaging failed, but Image + DTB artifacts were already saved!"
+            exit 1
+          fi
