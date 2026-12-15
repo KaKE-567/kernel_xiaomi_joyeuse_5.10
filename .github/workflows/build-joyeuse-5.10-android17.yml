@@ -96,7 +96,7 @@ jobs:
       - name: Fast preflight (SuSFS + APatch + UFS + Stage 2 drivers)
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          make -k -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             fs/susfs.o fs/susfs_apatch_compat.o kernel/reboot.o security/selinux/ \
             drivers/interconnect/qcom/sc7180.o \
@@ -130,7 +130,7 @@ jobs:
         id: build_image
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          make -k -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             Image Image.gz \
             2>&1 | tee logs/build-image.log
@@ -158,7 +158,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+          make -k -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             qcom/cust-atoll-ab.dtb qcom/joyeuse-atoll-ab-idp-overlay.dtbo \
             2>&1 | tee logs/build-dtbs.log
 
