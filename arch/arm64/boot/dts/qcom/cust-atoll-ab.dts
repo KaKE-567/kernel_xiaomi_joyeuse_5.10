@@ -267,6 +267,11 @@
 	};
 };
 
+&tlmm {
+	gpio-reserved-ranges = <0 4>, <34 4>, <59 4>;
+	qcom,gpios-reserved = <0 1 2 3 34 35 36 37 59 60 61 62>;
+};
+
 &pm6150l_gpio {
 	vol_up_pin: vol-up-pin {
 		pins = "gpio2";
@@ -326,7 +331,7 @@
 	pinctrl-1 = <&sdc2_off>;
 	vmmc-supply = <&vreg_l9c_2p9>;
 	vqmmc-supply = <&vreg_l6c_2p9>;
-	cd-gpios = <&tlmm 69 GPIO_ACTIVE_LOW>;
+	cd-gpios = <&tlmm 69 GPIO_ACTIVE_HIGH>;
 };
 
 &usb_1 {
@@ -376,5 +381,10 @@
 };
 
 &wifi {
+	status = "disabled";
+};
+
+/* Temporarily disabled for Stage 1 bring-up stability */
+&qseecom {
 	status = "disabled";
 };
