@@ -1,5 +1,5 @@
-# AnyKernel3 Ramdisk Mod Script for Xiaomi Redmi Note 9 Pro (joyeuse / miatoll)
-# Linux 5.10 CLO Android 17 Bring-Up (APatch + SuSFS)
+### AnyKernel3 Ramdisk Mod Script for Xiaomi Redmi Note 9 Pro (joyeuse / miatoll)
+### Linux 5.10 CLO Android 17 Bring-Up (APatch + SuSFS)
 
 properties() { '
 kernel.string=joyeuse-5.10-a17-apatch-susfs
@@ -13,17 +13,23 @@ device.name2=miatoll
 device.name3=curtana
 device.name4=excalibur
 device.name5=gram
-supported.versions=14-17
+supported.versions=
 supported.patchlevels=
+supported.vendorpatchlevels=
 '; }
 
-block=/dev/block/bootdevice/by-name/boot;
-is_slot_device=0;
-ramdisk_compression=auto;
-patch_vbmeta_flag=auto;
+boot_attributes() {
+  set_perm_recursive 0 0 755 644 $RAMDISK/*;
+  set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+}
+
+BLOCK=auto;
+IS_SLOT_DEVICE=0;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=auto;
 
 . tools/ak3-core.sh;
 
-dump_boot;
-
-write_boot;
+split_boot;
+flash_boot;
+flash_generic dtbo;
