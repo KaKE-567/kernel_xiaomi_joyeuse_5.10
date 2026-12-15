@@ -270,6 +270,107 @@
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <34 4>, <59 4>;
 	qcom,gpios-reserved = <0 1 2 3 34 35 36 37 59 60 61 62>;
+
+	fpc1020_reset_reset: fpc1020-reset-reset {
+		pinmux {
+			pins = "gpio91";
+			function = "gpio";
+		};
+		pinconf {
+			pins = "gpio91";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	fpc1020_reset_active: fpc1020-reset-active {
+		pinmux {
+			pins = "gpio91";
+			function = "gpio";
+		};
+		pinconf {
+			pins = "gpio91";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	fpc1020_irq_active: fpc1020-irq-active {
+		pinmux {
+			pins = "gpio90";
+			function = "gpio";
+		};
+		pinconf {
+			pins = "gpio90";
+			drive-strength = <2>;
+			bias-disable;
+			input-enable;
+		};
+	};
+};
+
+&pm6150_lsid0 {
+	pm6150_revid: revid@100 {
+		compatible = "qcom,qpnp-revid";
+		reg = <0x100>;
+	};
+};
+
+&pm6150l_lsid4 {
+	pm6150l_revid: revid@100 {
+		compatible = "qcom,qpnp-revid";
+		reg = <0x100>;
+	};
+};
+
+&pm6150l_lsid5 {
+	pm6150l_lcdb: lcdb@ec00 {
+		compatible = "qcom,lcdb-pm6150l";
+		reg = <0xec00>;
+		interrupts = <0x5 0xec 0x1 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "sc-irq";
+		qcom,pmic-revid = <&pm6150l_revid>;
+		qcom,voltage-step-ramp;
+		status = "okay";
+
+		lcdb_ldo_vreg: ldo {
+			label = "ldo";
+			regulator-name = "lcdb_ldo";
+			regulator-min-microvolt = <4000000>;
+			regulator-max-microvolt = <6000000>;
+		};
+
+		lcdb_ncp_vreg: ncp {
+			label = "ncp";
+			regulator-name = "lcdb_ncp";
+			regulator-min-microvolt = <4000000>;
+			regulator-max-microvolt = <6000000>;
+		};
+
+		lcdb_bst_vreg: bst {
+			label = "bst";
+			regulator-name = "lcdb_bst";
+			regulator-min-microvolt = <4700000>;
+			regulator-max-microvolt = <6275000>;
+		};
+	};
+
+	pm6150l_wled: wled@d800 {
+		compatible = "qcom,pm6150l-spmi-wled";
+		reg = <0xd800>, <0xd900>;
+		reg-names = "wled-ctrl-base", "wled-sink-base";
+		label = "backlight";
+		interrupts = <0x5 0xd8 0x1 IRQ_TYPE_EDGE_RISING>,
+			     <0x5 0xd8 0x4 IRQ_TYPE_EDGE_BOTH>,
+			     <0x5 0xd8 0x5 IRQ_TYPE_EDGE_BOTH>;
+		interrupt-names = "ovp-irq", "pre-flash-irq", "flash-irq";
+		qcom,pmic-revid = <&pm6150l_revid>;
+		qcom,string-cfg = <7>;
+		qcom,auto-calibration;
+		status = "okay";
+	};
 };
 
 &pm6150l_gpio {
@@ -298,6 +399,74 @@
 	status = "okay";
 };
 
+&uart3 {
+	status = "okay";
+};
+
+&spi11 {
+	status = "okay";
+
+	touchscreen@0 {
+		status = "okay";
+		compatible = "focaltech,fts";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+
+		touch_vddio-supply = <&vreg_l18a_2p8>;
+		touch_lab-supply = <&lcdb_ldo_vreg>;
+		touch_ibb-supply = <&lcdb_ncp_vreg>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <9 IRQ_TYPE_EDGE_FALLING>;
+
+		focaltech,reset-gpio = <&tlmm 8 GPIO_ACTIVE_LOW>;
+		focaltech,irq-gpio = <&tlmm 9 IRQ_TYPE_EDGE_FALLING>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 1080 2400>;
+	};
+};
+
+&i2c4 {
+	status = "okay";
+
+	tas2562: tas2562@4c {
+		#sound-dai-cells = <0>;
+		compatible = "ti,tas2562";
+		reg = <0x4c>;
+		shutdown-gpios = <&tlmm 51 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&soc {
+	fpc1020 {
+		compatible = "fpc,fpc1020";
+		status = "okay";
+		interrupt-parent = <&tlmm>;
+		interrupts = <90 0>;
+		fpc,gpio_rst = <&tlmm 91 0>;
+		fpc,gpio_irq = <&tlmm 90 0>;
+		vcc_spi-supply = <&vreg_l10a_1p8>;
+		vdd_io-supply = <&vreg_l10a_1p8>;
+		vdd_ana-supply = <&vreg_l10a_1p8>;
+		pinctrl-names = "fpc1020_reset_reset",
+				"fpc1020_reset_active",
+				"fpc1020_irq_active";
+		pinctrl-0 = <&fpc1020_reset_reset>;
+		pinctrl-1 = <&fpc1020_reset_active>;
+		pinctrl-2 = <&fpc1020_irq_active>;
+	};
+
+	bt_wcn3990: bt-wcn3990 {
+		compatible = "qcom,wcn3990";
+		qcom,bt-vdd-io-supply = <&vreg_l10a_1p8>;
+		qcom,bt-vdd-core-supply = <&vreg_l2c_1p3>;
+		qcom,bt-vdd-pa-supply = <&vreg_l10c_3p3>;
+		qcom,bt-vdd-xtal-supply = <&vreg_l1c_1p8>;
+		status = "okay";
+	};
+};
+
 &ufsphy_mem {
 	vdda-phy-supply = <&vreg_l4a_0p8>;
 	vdda-pll-supply = <&vreg_l3c_1p2>;
@@ -314,6 +483,8 @@
 	vccq2-voltage-level = <1750000 1950000>;
 	vccq2-max-microamp = <600000>;
 	qcom,vddp-ref-clk-supply = <&vreg_l3c_1p2>;
+	qcom,vddp-ref-clk-min-uV = <1200000>;
+	qcom,vddp-ref-clk-max-uV = <1200000>;
 	qcom,vddp-ref-clk-max-microamp = <100>;
 	spm-level = <3>;
 	rpm-level = <3>;
@@ -381,10 +552,19 @@
 };
 
 &wifi {
-	status = "disabled";
+	compatible = "qcom,icnss";
+	vdd-cx-mx-supply = <&vreg_l4a_0p8>;
+	vdd-1.8-xo-supply = <&vreg_l1c_1p8>;
+	vdd-1.3-rfa-supply = <&vreg_l2c_1p3>;
+	vdd-3.3-ch0-supply = <&vreg_l10c_3p3>;
+	vdd-3.3-ch1-supply = <&vreg_l11c_3p3>;
+	status = "okay";
 };
 
-/* Temporarily disabled for Stage 1 bring-up stability */
+&remoteproc_mpss {
+	status = "okay";
+};
+
 &qseecom {
-	status = "disabled";
+	status = "okay";
 };

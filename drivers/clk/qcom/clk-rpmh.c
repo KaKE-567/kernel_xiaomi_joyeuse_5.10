@@ -756,9 +756,9 @@ static int clk_rpmh_probe(struct platform_device *pdev)
 		if (!res_addr) {
 			if (rpmh_clk->optional)
 				continue;
-			WARN(1, "clk-rpmh: Missing RPMh resource address for %s\n",
+			dev_warn(&pdev->dev, "clk-rpmh: Missing RPMh resource address for %s, skipping\n",
 				rpmh_clk->res_name);
-			return -ENODEV;
+			continue;
 		}
 
 		data = cmd_db_read_aux_data(rpmh_clk->res_name, &aux_data_len);

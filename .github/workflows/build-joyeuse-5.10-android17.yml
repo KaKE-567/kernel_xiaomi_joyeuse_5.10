@@ -29,6 +29,7 @@ on:
       - arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso
       - fs/susfs*
       - fs/Kconfig.susfs
+      - drivers/**
       - ci/**
 
 permissions:
@@ -90,13 +91,22 @@ jobs:
           cp out/.config dist/kernel/config
           cp out/.config logs/config
 
-      - name: Fast preflight (SuSFS + APatch compat + reboot/selinux + icc)
+      - name: Fast preflight (SuSFS + APatch + UFS + Stage 2 drivers)
         run: |
           set -o pipefail
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
             CC="ccache clang" KCFLAGS="-Wno-error" \
             fs/susfs.o fs/susfs_apatch_compat.o kernel/reboot.o security/selinux/ \
             drivers/interconnect/qcom/sc7180.o \
+            drivers/scsi/ufs/ufs-qcom.o drivers/clk/qcom/clk-rpmh.o \
+            drivers/input/touchscreen/ft8756_spi/ \
+            drivers/input/fingerprint/fpc1020_tee.o \
+            drivers/nfc/qti/ \
+            drivers/soc/qcom/icnss2/ \
+            drivers/bluetooth/btpower.o \
+            drivers/regulator/qpnp-lcdb-regulator.o \
+            drivers/video/backlight/qcom-spmi-wled.o \
+            sound/soc/codecs/tas2562.o \
             2>&1 | tee logs/preflight.log
 
       - name: Stage 1 - Compile kernel Image and Image.gz

@@ -1698,11 +1698,12 @@ static int ufs_qcom_set_bus_vote(struct ufs_hba *hba, bool on)
 	int vote, err;
 
 	/*
-	 * In case ufs_qcom_init() is not yet done, simply ignore.
+	 * In case ufs_qcom_init() is not yet done or bus scale data
+	 * is absent, simply ignore.
 	 * This ufs_qcom_set_bus_vote() shall be called from
 	 * ufs_qcom_init() after init is done.
 	 */
-	if (!host)
+	if (!host || !host->qbsd)
 		return 0;
 
 	if (on) {
@@ -5024,7 +5025,12 @@ static int ufs_qcom_read_boot_config(struct platform_device *pdev)
 
 	cell = nvmem_cell_get(&pdev->dev, "boot_conf");
 	if (IS_ERR(cell)) {
-		dev_err(&pdev->dev, "nvmem get errs\n");
+		if (PTR_ERR(cell) == -ENOENT || PTR_ERR(cell) == -ENODEV) {
+			is_bootdevice_ufs = UFS_BOOT_DEVICE;
+			dev_info(&pdev->dev, "boot_conf nvmem not present, assuming UFS boot device\n");
+			return is_bootdevice_ufs;
+		}
+		dev_err(&pdev->dev, "nvmem get errs (%ld)\n", PTR_ERR(cell));
 		return -EINVAL;
 	}
 

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menu "Fingerprint support"
+
+config FINGERPRINT_FPC1020
+	bool "FPC1020 TEE fingerprint sensor"
+	depends on OF && GPIOLIB
+	help
+	  Say Y here to enable FPC1020 TEE fingerprint sensor support
+	  for Xiaomi Redmi Note 9 Pro (joyeuse / miatoll).
+
+endmenu

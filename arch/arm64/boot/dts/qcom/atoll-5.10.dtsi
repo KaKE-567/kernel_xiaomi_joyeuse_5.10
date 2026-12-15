@@ -801,13 +801,43 @@
 			      <0x0 0x01d90000 0x0 0x8000>;
 			reg-names = "ufs_mem", "ufs_ice";
 			interrupts = <GIC_SPI 265 IRQ_TYPE_LEVEL_HIGH>;
+			iommus = <&apps_smmu 0xa0 0x0>;
 			phys = <&ufsphy_mem>;
 			phy-names = "ufsphy";
 			lanes-per-direction = <1>;
 			#reset-cells = <1>;
 			resets = <&gcc GCC_UFS_PHY_BCR>;
 			reset-names = "rst";
+			reset-gpios = <&tlmm 119 GPIO_ACTIVE_LOW>;
 			power-domains = <&gcc UFS_PHY_GDSC>;
+
+			interconnects =
+				<&aggre1_noc MASTER_UFS_MEM 0 &mc_virt SLAVE_EBI1 0>,
+				<&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_UFS_MEM_CFG 0>;
+			interconnect-names = "ufs-ddr", "cpu-ufs";
+
+			qcom,ufs-bus-bw,name = "ufshc_mem";
+			qcom,ufs-bus-bw,num-cases = <12>;
+			qcom,ufs-bus-bw,num-paths = <2>;
+			qcom,ufs-bus-bw,vectors-KBps =
+				<0 0>, <0 0>,             /* MIN */
+				<922 0>, <1000 0>,        /* PWM_G1_L1 */
+				<1844 0>, <1000 0>,       /* PWM_G2_L1 */
+				<3688 0>, <1000 0>,       /* PWM_G3_L1 */
+				<7376 0>, <1000 0>,       /* PWM_G4_L1 */
+				<127796 0>, <1000 0>,     /* HS_RA_G1_L1 */
+				<255591 0>, <1000 0>,     /* HS_RA_G2_L1 */
+				<2097152 0>, <102400 0>,  /* HS_RA_G3_L1 */
+				<149422 0>, <1000 0>,     /* HS_RB_G1_L1 */
+				<298189 0>, <1000 0>,     /* HS_RB_G2_L1 */
+				<2097152 0>, <102400 0>,  /* HS_RB_G3_L1 */
+				<7643136 0>, <307200 0>;  /* MAX */
+
+			qcom,bus-vector-names = "MIN",
+				"PWM_G1_L1", "PWM_G2_L1", "PWM_G3_L1", "PWM_G4_L1",
+				"HS_RA_G1_L1", "HS_RA_G2_L1", "HS_RA_G3_L1",
+				"HS_RB_G1_L1", "HS_RB_G2_L1", "HS_RB_G3_L1",
+				"MAX";
 
 			clock-names =
 				"core_clk",
@@ -836,10 +866,6 @@
 				<0 0>,
 				<0 0>,
 				<0 0>;
-
-			pinctrl-names = "dev-reset-assert", "dev-reset-deassert";
-			pinctrl-0 = <&ufs_dev_reset_assert>;
-			pinctrl-1 = <&ufs_dev_reset_deassert>;
 
 			status = "disabled";
 		};
