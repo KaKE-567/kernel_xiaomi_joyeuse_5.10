@@ -16,7 +16,7 @@ endif
 ifeq ($(CONFIG_SC_GCC_7180), y)
 	include $(AUDIO_ROOT)/config/atollauto.conf
 	export
-	INCS += -include $(AUDIO_ROOT)/config/atollautoconf.h
+	INCS += -I$(AUDIO_ROOT)/include/uapi -include $(AUDIO_ROOT)/config/atollautoconf.h
 	ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
 
