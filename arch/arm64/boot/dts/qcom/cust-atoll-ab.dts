@@ -363,9 +363,10 @@
 		reg-names = "wled-ctrl-base", "wled-sink-base";
 		label = "backlight";
 		interrupts = <0x5 0xd8 0x1 IRQ_TYPE_EDGE_RISING>,
+			     <0x5 0xd8 0x2 IRQ_TYPE_EDGE_RISING>,
 			     <0x5 0xd8 0x4 IRQ_TYPE_EDGE_BOTH>,
 			     <0x5 0xd8 0x5 IRQ_TYPE_EDGE_BOTH>;
-		interrupt-names = "ovp-irq", "pre-flash-irq", "flash-irq";
+		interrupt-names = "ovp-irq", "sc-irq", "pre-flash-irq", "flash-irq";
 		qcom,pmic-revid = <&pm6150l_revid>;
 		qcom,string-cfg = <7>;
 		qcom,auto-calibration;
@@ -439,6 +440,11 @@
 };
 
 &soc {
+	qcom_iommu_dma: qcom,iommu-dma {
+		compatible = "qcom,iommu-dma";
+		memory-region = <&linux_cma>;
+	};
+
 	fpc1020 {
 		compatible = "fpc,fpc1020";
 		status = "okay";
