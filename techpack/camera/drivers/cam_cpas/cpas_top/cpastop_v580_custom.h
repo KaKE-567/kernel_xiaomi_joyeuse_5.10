@@ -6,8 +6,6 @@
 #ifndef _CPASTOP_V580_CUSTOM_H_
 #define _CPASTOP_V580_CUSTOM_H_
 
-#define TEST_IRQ_ENABLE 0
-
 static struct cam_camnoc_irq_sbm cam_cpas_v580_custom_irq_sbm = {
 	.sbm_enable = {
 		.access_type = CAM_REG_TYPE_READ_WRITE,
@@ -17,10 +15,7 @@ static struct cam_camnoc_irq_sbm cam_cpas_v580_custom_irq_sbm = {
 			0x4 | /* SBM_FAULTINEN0_LOW_PORT2_MASK */
 			0x8 | /* SBM_FAULTINEN0_LOW_PORT3_MASK */
 			0x10 | /* SBM_FAULTINEN0_LOW_PORT4_MASK */
-			0x1000 | /* SBM_FAULTINEN0_LOW_PORT12_MASK */
-			(TEST_IRQ_ENABLE ?
-			0x40 : /* SBM_FAULTINEN0_LOW_PORT6_MASK */
-			0x0),
+			0x1000, /* SBM_FAULTINEN0_LOW_PORT12_MASK */
 	},
 	.sbm_status = {
 		.access_type = CAM_REG_TYPE_READ,
@@ -31,7 +26,7 @@ static struct cam_camnoc_irq_sbm cam_cpas_v580_custom_irq_sbm = {
 		.access_type = CAM_REG_TYPE_WRITE,
 		.enable = true,
 		.offset = 0x3880, /* SBM_FLAGOUTCLR0_LOW */
-		.value = TEST_IRQ_ENABLE ? 0x5 : 0x1,
+		.value = 0x1,
 	}
 };
 
@@ -178,7 +173,7 @@ static struct cam_camnoc_irq_err
 	},
 	{
 		.irq_type = CAM_CAMNOC_HW_IRQ_CAMNOC_TEST,
-		.enable = TEST_IRQ_ENABLE ? true : false,
+		.enable = false,
 		.sbm_port = 0x40, /* SBM_FAULTINSTATUS0_LOW_PORT6_MASK */
 		.err_enable = {
 			.access_type = CAM_REG_TYPE_READ_WRITE,
@@ -227,7 +222,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x30, /* CDM_PRIORITYLUT_LOW */
@@ -235,7 +229,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x34, /* CDM_PRIORITYLUT_HIGH */
@@ -243,7 +236,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x38, /* CDM_URGENCY_LOW */
@@ -251,7 +243,6 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x40, /* CDM_DANGERLUT_LOW */
@@ -259,7 +250,6 @@ static struct cam_camnoc_specific
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x48, /* CDM_SAFELUT_LOW */
@@ -267,11 +257,9 @@ static struct cam_camnoc_specific
 		},
 		.ubwc_ctl = {
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x408, /* CDM_QOSGEN_MAINCTL */
@@ -279,7 +267,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x420, /* CDM_QOSGEN_SHAPING_LOW */
@@ -287,7 +274,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x424, /* CDM_QOSGEN_SHAPING_HIGH */
@@ -299,7 +285,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xA30, /* IFE_LINEAR_PRIORITYLUT_LOW */
@@ -307,7 +292,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xA34, /* IFE_LINEAR_PRIORITYLUT_HIGH */
@@ -315,7 +299,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xA38, /* IFE_LINEAR_URGENCY_LOW */
@@ -323,14 +306,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0xA40, /* IFE_LINEAR_DANGERLUT_LOW */
 			.value = 0xFFFFFF00,
 		},
 		.safe_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0xA48, /* IFE_LINEAR_SAFELUT_LOW */
 			.value = 0x000F,
@@ -342,11 +323,9 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xE08, /* IFE_LINEAR_QOSGEN_MAINCTL */
@@ -354,7 +333,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xE20, /* IFE_LINEAR_QOSGEN_SHAPING_LOW */
@@ -362,7 +340,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xE24, /* IFE_LINEAR_QOSGEN_SHAPING_HIGH */
@@ -374,7 +351,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1030, /* IFE_RDI_RD_PRIORITYLUT_LOW */
@@ -382,7 +358,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1034, /* IFE_RDI_RD_PRIORITYLUT_HIGH */
@@ -390,7 +365,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1038, /* IFE_RDI_RD_URGENCY_LOW */
@@ -398,14 +372,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1040, /* IFE_RDI_RD_DANGERLUT_LOW */
 			.value = 0x0,
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1048, /* IFE_RDI_RD_SAFELUT_LOW */
 			.value = 0x0,
@@ -417,11 +389,9 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xF08, /* IFE_RDI_RD_QOSGEN_MAINCTL */
@@ -429,7 +399,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xF20, /* IFE_RDI_RD_QOSGEN_SHAPING_LOW */
@@ -437,7 +406,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0xF24, /* IFE_RDI_RD_QOSGEN_SHAPING_HIGH */
@@ -449,7 +417,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1430, /* IFE_RDI_WR_0_PRIORITYLUT_LOW */
@@ -457,7 +424,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1434, /* IFE_RDI_WR_0_PRIORITYLUT_HIGH */
@@ -465,7 +431,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1438, /* IFE_RDI_WR_0_URGENCY_LOW */
@@ -473,14 +438,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1440, /* IFE_RDI_WR_0_DANGERLUT_LOW */
 			.value = 0xFFFFFF00,
 		},
 		.safe_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1448, /* IFE_RDI_WR_0_SAFELUT_LOW */
 			.value = 0x0000,
@@ -492,11 +455,9 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1808, /* IFE_RDI_WR_0_QOSGEN_MAINCTL */
@@ -504,7 +465,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1820, /* IFE_RDI_WR_0_QOSGEN_SHAPING_LOW */
@@ -512,7 +472,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1824, /* IFE_RDI_WR_0_QOSGEN_SHAPING_HIGH */
@@ -524,7 +483,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7430, /* IFE_RDI_WR_1_PRIORITYLUT_LOW */
@@ -532,7 +490,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7434, /* IFE_RDI_WR_1_PRIORITYLUT_HIGH */
@@ -540,7 +497,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7438, /* IFE_RDI_WR_1_URGENCY_LOW */
@@ -548,14 +504,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x7440, /* IFE_RDI_WR_1_DANGERLUT_LOW */
 			.value = 0xFFFFFF00,
 		},
 		.safe_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x7448, /* IFE_RDI_WR_1_SAFELUT_LOW */
 			.value = 0x0000,
@@ -567,11 +521,9 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7C08, /* IFE_RDI_WR_1_QOSGEN_MAINCTL */
@@ -579,7 +531,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7C20, /* IFE_RDI_WR_1_QOSGEN_SHAPING_LOW */
@@ -587,7 +538,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7C24, /* IFE_RDI_WR_1_QOSGEN_SHAPING_HIGH */
@@ -599,7 +549,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1A30, /* IFE_UBWC_STATS_0_PRIORITYLUT_LOW */
@@ -607,7 +556,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1A34,
@@ -616,7 +564,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1A38, /* IFE_UBWC_STATS_0_URGENCY_LOW */
@@ -624,14 +571,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1A40, /* IFE_UBWC_STATS_0_DANGERLUT_LOW */
 			.value = 0xFFFFFF00,
 		},
 		.safe_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x1A48, /* IFE_UBWC_STATS_0_SAFELUT_LOW */
 			.value = 0x000F,
@@ -643,7 +588,6 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1B88, /* IFE_UBWC_STATS_0_ENCCTL_LOW */
@@ -651,7 +595,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1908, /* IFE_UBWC_STATS_0_QOSGEN_MAINCTL */
@@ -659,7 +602,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1920,
@@ -668,7 +610,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1924,
@@ -681,7 +622,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7630, /* IFE_UBWC_STATS_1_PRIORITYLUT_LOW */
@@ -689,7 +629,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7634,
@@ -698,7 +637,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7638, /* IFE_UBWC_STATS_1_URGENCY_LOW */
@@ -706,14 +644,12 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x7640, /* IFE_UBWC_STATS_1_DANGERLUT_LOW */
 			.value = 0xFFFFFF00,
 		},
 		.safe_lut = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.offset = 0x7648, /* IFE_UBWC_STATS_1_SAFELUT_LOW */
 			.value = 0x000F,
@@ -725,7 +661,6 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7788, /* IFE_UBWC_STATS_1_ENCCTL_LOW */
@@ -733,7 +668,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7C88, /* IFE_UBWC_STATS_1_QOSGEN_MAINCTL */
@@ -741,7 +675,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7CA0,
@@ -750,7 +683,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x7CA4,
@@ -763,7 +695,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1E30, /* IPE0_RD_PRIORITYLUT_LOW */
@@ -771,7 +702,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1E34, /* IPE0_RD_PRIORITYLUT_HIGH */
@@ -779,7 +709,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1E38, /* IPE0_RD_URGENCY_LOW */
@@ -787,7 +716,6 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1E40, /* IPE0_RD_DANGERLUT_LOW */
@@ -795,7 +723,6 @@ static struct cam_camnoc_specific
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1E48, /* IPE0_RD_SAFELUT_LOW */
@@ -808,7 +735,6 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x1F08, /* IPE0_RD_DECCTL_LOW */
@@ -816,7 +742,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2208, /* IPE0_RD_QOSGEN_MAINCTL */
@@ -824,7 +749,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2220, /* IPE0_RD_QOSGEN_SHAPING_LOW */
@@ -832,7 +756,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2224, /* IPE0_RD_QOSGEN_SHAPING_HIGH */
@@ -844,7 +767,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2430, /* IPE1_BPS_RD_PRIORITYLUT_LOW */
@@ -852,7 +774,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2434, /* IPE1_BPS_RD_PRIORITYLUT_HIGH */
@@ -860,7 +781,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2438, /* IPE1_BPS_RD_URGENCY_LOW */
@@ -868,7 +788,6 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2440, /* IPE1_BPS_RD_DANGERLUT_LOW */
@@ -876,7 +795,6 @@ static struct cam_camnoc_specific
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2448, /* IPE1_BPS_RD_SAFELUT_LOW */
@@ -889,7 +807,6 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2508, /* IPE1_BPS_RD_DECCTL_LOW */
@@ -897,7 +814,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2308, /* IPE1_BPS_RD_QOSGEN_MAINCTL */
@@ -905,7 +821,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2320, /* IPE1_BPS_RD_QOSGEN_SHAPING_LOW */
@@ -913,7 +828,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2324, /* IPE1_BPS_RD_QOSGEN_SHAPING_HIGH */
@@ -925,7 +839,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2830, /* IPE_BPS_WR_PRIORITYLUT_LOW */
@@ -933,7 +846,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2834, /* IPE_BPS_WR_PRIORITYLUT_HIGH */
@@ -941,7 +853,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2838, /* IPE_BPS_WR_URGENCY_LOW */
@@ -949,7 +860,6 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2840, /* IPE_BPS_WR_DANGERLUT_LOW */
@@ -957,7 +867,6 @@ static struct cam_camnoc_specific
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2848, /* IPE_BPS_WR_SAFELUT_LOW */
@@ -970,7 +879,6 @@ static struct cam_camnoc_specific
 			 * register settings.
 			 */
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2988, /* IPE_BPS_WR_ENCCTL_LOW */
@@ -978,7 +886,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2C08, /* IPE_BPS_WR_QOSGEN_MAINCTL */
@@ -986,7 +893,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2C20, /* IPE_BPS_WR_QOSGEN_SHAPING_LOW */
@@ -994,7 +900,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2C24, /* IPE_BPS_WR_QOSGEN_SHAPING_HIGH */
@@ -1006,7 +911,6 @@ static struct cam_camnoc_specific
 		.enable = true,
 		.priority_lut_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2E30, /* JPEG_PRIORITYLUT_LOW */
@@ -1014,7 +918,6 @@ static struct cam_camnoc_specific
 		},
 		.priority_lut_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2E34, /* JPEG_PRIORITYLUT_HIGH */
@@ -1022,7 +925,6 @@ static struct cam_camnoc_specific
 		},
 		.urgency = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2E38, /* JPEG_URGENCY_LOW */
@@ -1030,7 +932,6 @@ static struct cam_camnoc_specific
 		},
 		.danger_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2E40, /* JPEG_DANGERLUT_LOW */
@@ -1038,7 +939,6 @@ static struct cam_camnoc_specific
 		},
 		.safe_lut = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2E48, /* JPEG_SAFELUT_LOW */
@@ -1046,11 +946,9 @@ static struct cam_camnoc_specific
 		},
 		.ubwc_ctl = {
 			.enable = false,
-			.is_fuse_based = false,
 		},
 		.qosgen_mainctl = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2D08, /* JPEG_QOSGEN_MAINCTL */
@@ -1058,7 +956,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2D20, /* JPEG_QOSGEN_SHAPING_LOW */
@@ -1066,7 +963,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = true,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x2D24, /* JPEG_QOSGEN_SHAPING_HIGH */
@@ -1077,8 +973,7 @@ static struct cam_camnoc_specific
 		.port_type = CAM_CAMNOC_ICP,
 		.enable = true,
 		.flag_out_set0_low = {
-			.enable = true,
-			.is_fuse_based = false,
+			.enable = false,
 			.access_type = CAM_REG_TYPE_WRITE,
 			.masked_value = 0,
 			.offset = 0x3888,
@@ -1086,7 +981,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_mainctl = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x3488, /* ICP_QOSGEN_MAINCTL */
@@ -1094,7 +988,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_low = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x34A0, /* ICP_QOSGEN_SHAPING_LOW */
@@ -1102,7 +995,6 @@ static struct cam_camnoc_specific
 		},
 		.qosgen_shaping_high = {
 			.enable = false,
-			.is_fuse_based = false,
 			.access_type = CAM_REG_TYPE_READ_WRITE,
 			.masked_value = 0,
 			.offset = 0x34A4, /* ICP_QOSGEN_SHAPING_HIGH */
@@ -1144,6 +1036,10 @@ static struct cam_camnoc_info cam580_custom_camnoc_info = {
 	.irq_err_size = ARRAY_SIZE(cam_cpas_v580_custom_irq_err),
 	.err_logger = &cam580_custom_err_logger_offsets,
 	.errata_wa_list = &cam580_custom_errata_wa_list,
+	.test_irq_info = {
+		.sbm_enable_mask = 0x40,
+		.sbm_clear_mask = 0x4,
+	}
 };
 
 #endif /* _CPASTOP_V580_CUSTOM_H_ */

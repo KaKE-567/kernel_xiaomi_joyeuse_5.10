@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/module.h>
 #include <linux/build_bug.h>
@@ -15,6 +16,10 @@
 #include "cam_vfe.h"
 #include "cam_sfe_dev.h"
 #include "cam_isp_dev.h"
+#include "ais_ife_dev.h"
+#include "ais_ife_csid_dev.h"
+#include "ais_ife_csid_lite17x.h"
+#include "ais_vfe17x.h"
 
 #include "cam_res_mgr_api.h"
 #include "cam_cci_dev.h"
@@ -23,13 +28,11 @@
 #include "cam_csiphy_dev.h"
 #include "cam_eeprom_dev.h"
 #include "cam_ois_dev.h"
-
-#if IS_REACHABLE(CONFIG_LEDS_QPNP_FLASH_V2) || \
-	IS_REACHABLE(CONFIG_LEDS_QTI_FLASH)
+#include "cam_tpg_dev.h"
 #include "cam_flash_dev.h"
-#endif
 
-#include "a5_core.h"
+#include "cam_icp_v1_dev.h"
+#include "cam_icp_v2_dev.h"
 #include "ipe_core.h"
 #include "bps_core.h"
 #include "cam_icp_subdev.h"
@@ -37,6 +40,9 @@
 #include "jpeg_dma_core.h"
 #include "jpeg_enc_core.h"
 #include "cam_jpeg_dev.h"
+
+#include "cre_core.h"
+#include "cam_cre_dev.h"
 
 #include "cam_fd_hw_intf.h"
 #include "cam_fd_dev.h"
@@ -51,12 +57,23 @@
 #include "cam_debug_util.h"
 
 #include "ope_dev_intf.h"
+#include "cre_dev_intf.h"
 
-#include "cam_top_tpg.h"
-#include "cam_tfe_dev.h"
-#include "cam_tfe_csid530.h"
 #include "cam_csid_ppi100.h"
+
+#include "v4l2loopback.h"
+
 #include "camera_main.h"
+
+#include "cam_generated_h"
+
+char camera_banner[] = "Camera-Banner: (" CAMERA_COMPILE_BY "@"
+	CAMERA_COMPILE_HOST ") (" CAMERA_COMPILE_TIME ")";
+
+#ifdef CONFIG_CAM_PRESIL
+extern int cam_presil_framework_dev_init_from_main(void);
+extern void cam_presil_framework_dev_exit_from_main(void);
+#endif
 
 struct camera_submodule_component {
 	int (*init)(void);
@@ -78,46 +95,35 @@ static const struct camera_submodule_component camera_base[] = {
 	{&cam_hw_cdm_init_module, &cam_hw_cdm_exit_module},
 };
 
-static const struct camera_submodule_component camera_tfe[] = {
-#ifdef CONFIG_SPECTRA_TFE
-	{&cam_csid_ppi100_init_module, &cam_csid_ppi100_exit_module},
-	{&cam_tfe_init_module, &cam_tfe_exit_module},
-	{&cam_tfe_csid530_init_module, &cam_tfe_csid530_exit_module},
+static const struct camera_submodule_component camera_isp[] = {
+#ifdef CONFIG_MSM_AIS
+	{&ais_ife_csid17x_init_module, &ais_ife_csid17x_exit_module},
+	{&ais_ife_csid_lite_init_module, &ais_ife_csid_lite_exit_module},
+	{&ais_vfe_init_module, &ais_vfe_exit_module},
+	{&ais_ife_dev_init_module, &ais_ife_dev_exit_module},
+	{&cam_sfe_init_module, &cam_sfe_exit_module},
 #endif
 };
 
-static const struct camera_submodule_component camera_isp[] = {
-#ifdef CONFIG_SPECTRA_ISP
-	{&cam_top_tpg_init_module, &cam_top_tpg_exit_module},
-	{&cam_ife_csid17x_init_module, &cam_ife_csid17x_exit_module},
-	{&cam_ife_csid_lite_init_module, &cam_ife_csid_lite_exit_module},
-	{&cam_vfe_init_module, &cam_vfe_exit_module},
-#ifdef CONFIG_SPECTRA_SFE
-	{&cam_sfe_init_module, &cam_sfe_exit_module},
-#endif
-	{&cam_isp_dev_init_module, &cam_isp_dev_exit_module},
-#endif
-};
 
 static const struct camera_submodule_component camera_sensor[] = {
 #ifdef CONFIG_SPECTRA_SENSOR
 	{&cam_res_mgr_init, &cam_res_mgr_exit},
 	{&cam_cci_init_module, &cam_cci_exit_module},
 	{&cam_csiphy_init_module, &cam_csiphy_exit_module},
+	{&cam_tpg_init_module, &cam_tpg_exit_module},
 	{&cam_actuator_driver_init, &cam_actuator_driver_exit},
 	{&cam_sensor_driver_init, &cam_sensor_driver_exit},
 	{&cam_eeprom_driver_init, &cam_eeprom_driver_exit},
 	{&cam_ois_driver_init, &cam_ois_driver_exit},
-#if IS_REACHABLE(CONFIG_LEDS_QPNP_FLASH_V2) || \
-	IS_REACHABLE(CONFIG_LEDS_QTI_FLASH)
 	{&cam_flash_init_module, &cam_flash_exit_module},
-#endif
 #endif
 };
 
 static const struct camera_submodule_component camera_icp[] = {
 #ifdef CONFIG_SPECTRA_ICP
-	{&cam_a5_init_module, &cam_a5_exit_module},
+	{&cam_icp_v1_init_module, &cam_icp_v1_exit_module},
+	{&cam_icp_v2_init_module, &cam_icp_v2_exit_module},
 	{&cam_ipe_init_module, &cam_ipe_exit_module},
 	{&cam_bps_init_module, &cam_bps_exit_module},
 	{&cam_icp_init_module, &cam_icp_exit_module},
@@ -131,6 +137,12 @@ static const struct camera_submodule_component camera_ope[] = {
 #endif
 };
 
+static const struct camera_submodule_component camera_cre[] = {
+#ifdef CONFIG_SPECTRA_CRE
+	{&cam_cre_init_module, &cam_cre_exit_module},
+	{&cam_cre_subdev_init_module, &cam_cre_subdev_exit_module},
+#endif
+};
 static const struct camera_submodule_component camera_jpeg[] = {
 #ifdef CONFIG_SPECTRA_JPEG
 	{&cam_jpeg_enc_init_module, &cam_jpeg_enc_exit_module},
@@ -161,16 +173,23 @@ static const struct camera_submodule_component camera_custom[] = {
 #endif
 };
 
+static const struct camera_submodule_component camera_presil[] = {
+#ifdef CONFIG_CAM_PRESIL
+	{&cam_presil_framework_dev_init_from_main, &cam_presil_framework_dev_exit_from_main},
+#endif
+};
+
+static const struct camera_submodule_component camera_v4l2loopback[] = {
+#ifdef CONFIG_V4L2_LOOPBACK_V2
+    {&v4l2loopback_init_module, &v4l2loopback_cleanup_module},
+#endif
+};
+
 static const struct camera_submodule submodule_table[] = {
 	{
 		.name = "Camera BASE",
 		.num_component = ARRAY_SIZE(camera_base),
 		.component = camera_base,
-	},
-	{
-		.name = "Camera TFE",
-		.num_component = ARRAY_SIZE(camera_tfe),
-		.component = camera_tfe,
 	},
 	{
 		.name = "Camera ISP",
@@ -208,10 +227,25 @@ static const struct camera_submodule submodule_table[] = {
 		.component = camera_lrme,
 	},
 	{
+		.name = "Camera CRE",
+		.num_component = ARRAY_SIZE(camera_cre),
+		.component = camera_cre,
+	},
+	{
 		.name = "Camera CUSTOM",
 		.num_component = ARRAY_SIZE(camera_custom),
 		.component = camera_custom,
-	}
+	},
+	{
+		.name = "Camera Presil",
+		.num_component = ARRAY_SIZE(camera_presil),
+		.component = camera_presil,
+	},
+	{
+		.name = "Camera V4L2loopback_v2",
+		.num_component = ARRAY_SIZE(camera_v4l2loopback),
+		.component = camera_v4l2loopback,
+	},
 };
 
 static int camera_verify_submodules(void)
@@ -260,9 +294,12 @@ static int camera_init(void)
 	int rc;
 	uint i, j, num_inits;
 
+	CAM_INFO(CAM_UTIL, "%s", camera_banner);
 	rc = camera_verify_submodules();
 	if (rc)
 		goto end_init;
+
+	cam_debugfs_init();
 
 	/* For Probing all available submodules */
 	for (i = 0; i < ARRAY_SIZE(submodule_table); i++) {
@@ -283,7 +320,7 @@ static int camera_init(void)
 		}
 	}
 
-	CAM_INFO(CAM_UTIL, "Spectra camera driver initialized");
+	CAM_DBG(CAM_UTIL, "Camera initcalls done");
 
 end_init:
 	return rc;
@@ -292,6 +329,7 @@ end_init:
 static void camera_exit(void)
 {
 	__camera_exit(ARRAY_SIZE(submodule_table), 0);
+	cam_debugfs_deinit();
 
 	CAM_INFO(CAM_UTIL, "Spectra camera driver exited!");
 }

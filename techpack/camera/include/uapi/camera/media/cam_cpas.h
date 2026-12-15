@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
- * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_CPAS_H__
 #define __UAPI_CAM_CPAS_H__
 
-#include <camera/media/cam_defs.h>
+#include <media/cam_defs.h>
 
 #define CAM_FAMILY_CAMERA_SS     1
 #define CAM_FAMILY_CPAS_SS       2
@@ -40,6 +41,7 @@
 #define CAM_AXI_PATH_DATA_IPE_WR_VID    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 2)
 #define CAM_AXI_PATH_DATA_IPE_WR_DISP   (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 3)
 #define CAM_AXI_PATH_DATA_IPE_WR_REF    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 4)
+#define CAM_AXI_PATH_DATA_IPE_WR_APP    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 5)
 #define CAM_AXI_PATH_DATA_IPE_MAX_OFFSET \
 	(CAM_AXI_PATH_DATA_IPE_START_OFFSET + 31)
 
@@ -63,8 +65,25 @@
 #define CAM_AXI_PATH_DATA_SFE_MAX_OFFSET \
 	(CAM_AXI_PATH_DATA_SFE_START_OFFSET + 31)
 
+#define CAM_AXI_PATH_DATA_CRE_START_OFFSET    (CAM_AXI_PATH_DATA_SFE_MAX_OFFSET + 1)
+#define CAM_AXI_PATH_DATA_CRE_RD_IN           (CAM_AXI_PATH_DATA_CRE_START_OFFSET + 0)
+#define CAM_AXI_PATH_DATA_CRE_WR_OUT          (CAM_AXI_PATH_DATA_CRE_START_OFFSET + 1)
+#define CAM_AXI_PATH_DATA_CRE_MAX_OFFSET \
+	(CAM_AXI_PATH_DATA_CRE_START_OFFSET + 31)
+
 #define CAM_AXI_PATH_DATA_ALL  256
 #define CAM_CPAS_FUSES_MAX     32
+
+/* DRV Vote level */
+#define CAM_CPAS_VOTE_LEVEL_HIGH   1
+#define CAM_CPAS_VOTE_LEVEL_LOW    2
+
+/* sysfs entry of camera subparts info */
+#define CAM_SYSFS_SUBPARTS_INFO_FILENAME   "subparts_info"
+#define CAM_SYSFS_IFE_HW_IDX       0
+#define CAM_SYSFS_IFE_LITE_HW_IDX  1
+#define CAM_SYSFS_SFE_HW_IDX       2
+#define CAM_SYSFS_CUSTOM_HW_IDX    3
 
 /**
  * struct cam_cpas_fuse_value - CPAS fuse value
@@ -120,6 +139,37 @@ struct cam_cpas_query_cap_v2 {
 	struct cam_hw_version     camera_version;
 	struct cam_hw_version     cpas_version;
 	struct cam_cpas_fuse_info fuse_info;
+};
+
+/**
+ * struct cam_axi_per_path_bw_vote_v2 - Per path bandwidth vote information
+ *
+ * @usage_data:              client usage data (left/right/rdi)
+ * @transac_type:            Transaction type on the path (read/write)
+ * @path_data_type:          Path for which vote is given (video, display, rdi)
+ * @vote_level:              Vote level for this path
+ * @camnoc_bw:               CAMNOC bw for this path
+ * @mnoc_ab_bw:              MNOC AB bw for this path
+ * @mnoc_ib_bw:              MNOC IB bw for this path
+ * @ddr_ab_bw:               DDR AB bw for this path
+ * @ddr_ib_bw:               DDR IB bw for this path
+ * @num_valid_params:        Number of valid params
+ * @valid_param_mask:        Valid param mask
+ * @params:                  params
+ */
+struct cam_axi_per_path_bw_vote_v2 {
+	__u32                      usage_data;
+	__u32                      transac_type;
+	__u32                      path_data_type;
+	__u32                      vote_level;
+	__u64                      camnoc_bw;
+	__u64                      mnoc_ab_bw;
+	__u64                      mnoc_ib_bw;
+	__u64                      ddr_ab_bw;
+	__u64                      ddr_ib_bw;
+	__u32                      num_valid_params;
+	__u32                      valid_param_mask;
+	__u32                      params[4];
 };
 
 /**

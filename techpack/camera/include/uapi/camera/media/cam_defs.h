@@ -31,6 +31,7 @@
 
 #define CAM_EXT_OPCODE_BASE                     0x200
 #define CAM_CONFIG_DEV_EXTERNAL                 (CAM_EXT_OPCODE_BASE + 0x1)
+#define CAM_DIAG_INFO                           (CAM_EXT_OPCODE_BASE + 0x2)
 
 /* camera handle type */
 #define CAM_HANDLE_USER_POINTER                 1
@@ -239,6 +240,11 @@ struct cam_iommu_handle {
 #define CAM_REG_DUMP_BASE_TYPE_ISP_LEFT         1
 #define CAM_REG_DUMP_BASE_TYPE_ISP_RIGHT        2
 #define CAM_REG_DUMP_BASE_TYPE_CAMNOC           3
+#define CAM_REG_DUMP_BASE_TYPE_CSID_WRAPPER     4
+#define CAM_REG_DUMP_BASE_TYPE_CSID_LEFT        5
+#define CAM_REG_DUMP_BASE_TYPE_CSID_RIGHT       6
+#define CAM_REG_DUMP_BASE_TYPE_SFE_LEFT         7
+#define CAM_REG_DUMP_BASE_TYPE_SFE_RIGHT        8
 
 /* Register dump read type */
 #define CAM_REG_DUMP_READ_TYPE_CONT_RANGE       1
@@ -329,6 +335,10 @@ struct cam_ubwc_plane_cfg_v1 {
  * @lossy_threshold0            UBWC lossy threshold 0
  * @lossy_threshold1            UBWC lossy threshold 1
  * @lossy_var_offset            UBWC offset variance thrshold
+ * @bandwidth_limit:            BW counter limit
+ *                              BW limiter config skipped if value is 0xFFFF or more
+ *                              If skipped here, use generic BW limiter blob to
+ *                              configure the appropriate value.
  *
  */
 struct cam_ubwc_plane_cfg_v2 {

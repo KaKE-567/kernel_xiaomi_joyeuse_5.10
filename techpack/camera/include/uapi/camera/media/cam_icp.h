@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
- * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_ICP_H__
 #define __UAPI_CAM_ICP_H__
 
-#include <camera/media/cam_defs.h>
-#include <camera/media/cam_cpas.h>
+#include <media/cam_defs.h>
+#include <media/cam_cpas.h>
 
 /* icp, ipe, bps, cdm(ipe/bps) are used in querycap */
 #define CAM_ICP_DEV_TYPE_A5      1
@@ -50,8 +50,10 @@
 #define CAM_ICP_IPE_OUTPUT_IMAGE_DS4_REF        0xB
 #define CAM_ICP_IPE_OUTPUT_IMAGE_DS16_REF       0xC
 #define CAM_ICP_IPE_OUTPUT_IMAGE_DS64_REF       0xD
+#define CAM_ICP_IPE_OUTPUT_IMAGE_FD             0x33
+#define CAM_ICP_IPE_OUTPUT_IMAGE_STATS_IHIST    0x3D
 
-#define CAM_ICP_IPE_IMAGE_MAX                   0xE
+#define CAM_ICP_IPE_IMAGE_MAX         (CAM_ICP_IPE_OUTPUT_IMAGE_STATS_IHIST + 1)
 
 /* BPS input port resource type */
 #define CAM_ICP_BPS_INPUT_IMAGE                 0x0
@@ -72,11 +74,12 @@
 #define CAM_ICP_CMD_META_GENERIC_BLOB           0x1
 
 /* Generic blob types */
-#define CAM_ICP_CMD_GENERIC_BLOB_CLK            0x1
-#define CAM_ICP_CMD_GENERIC_BLOB_CFG_IO         0x2
-#define CAM_ICP_CMD_GENERIC_BLOB_FW_MEM_MAP     0x3
-#define CAM_ICP_CMD_GENERIC_BLOB_FW_MEM_UNMAP   0x4
-#define CAM_ICP_CMD_GENERIC_BLOB_CLK_V2         0x5
+#define CAM_ICP_CMD_GENERIC_BLOB_CLK              0x1
+#define CAM_ICP_CMD_GENERIC_BLOB_CFG_IO           0x2
+#define CAM_ICP_CMD_GENERIC_BLOB_FW_MEM_MAP       0x3
+#define CAM_ICP_CMD_GENERIC_BLOB_FW_MEM_UNMAP     0x4
+#define CAM_ICP_CMD_GENERIC_BLOB_CLK_V2           0x5
+#define CAM_ICP_CMD_GENERIC_BLOB_PRESIL_HANGDUMP  0x6
 
 /**
  * struct cam_icp_clk_bw_request_v2

@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_ISP_H__
 #define __UAPI_CAM_ISP_H__
 
-#include <camera/media/cam_defs.h>
-#include <camera/media/cam_isp_vfe.h>
-#include <camera/media/cam_isp_ife.h>
-#include <camera/media/cam_isp_sfe.h>
-#include <camera/media/cam_cpas.h>
+#include <media/cam_defs.h>
+#include <media/cam_isp_vfe.h>
+#include <media/cam_isp_ife.h>
+#include <media/cam_isp_sfe.h>
+#include <media/cam_cpas.h>
 
 /* ISP driver name */
 #define CAM_ISP_DEV_NAME                        "cam-isp"
@@ -89,10 +90,9 @@
 #define CAM_ISP_PACKET_META_REG_DUMP_PER_REQUEST  13
 #define CAM_ISP_PACKET_META_REG_DUMP_ON_FLUSH     14
 #define CAM_ISP_PACKET_META_REG_DUMP_ON_ERROR     15
-#define CAM_ISP_PACKET_META_MODE_SWITCH_CONFIG    16
-#define CAM_ISP_PACKET_META_CSID_LEFT             17
-#define CAM_ISP_PACKET_META_CSID_RIGHT            18
-#define CAM_ISP_PACKET_META_CSID_COMMON           19
+#define CAM_ISP_PACKET_META_CSID_LEFT             16
+#define CAM_ISP_PACKET_META_CSID_RIGHT            17
+#define CAM_ISP_PACKET_META_CSID_COMMON           18
 
 /* SFE packet meta_data type for command buffer */
 #define CAM_ISP_SFE_PACKET_META_LEFT              0x15
@@ -116,17 +116,26 @@
 #define CAM_ISP_GENERIC_BLOB_TYPE_IFE_CORE_CONFIG           7
 #define CAM_ISP_GENERIC_BLOB_TYPE_VFE_OUT_CONFIG            8
 #define CAM_ISP_GENERIC_BLOB_TYPE_BW_CONFIG_V2              9
-#define CAM_ISP_GENERIC_BLOB_TYPE_CSID_CONFIG               10
+#define CAM_ISP_GENERIC_BLOB_TYPE_DISCARD_INITIAL_FRAMES    10
 #define CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG   11
 #define CAM_ISP_GENERIC_BLOB_TYPE_CSID_QCFA_CONFIG          12
 #define CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_BLANKING_CONFIG    13
 #define CAM_ISP_GENERIC_BLOB_TYPE_TPG_CORE_CONFIG           14
+#define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH       15
+#define CAM_ISP_GENERIC_BLOB_TYPE_BW_LIMITER_CFG            16
+#define CAM_ISP_GENERIC_BLOB_TYPE_FPS_CONFIG                17
+#define CAM_ISP_GENERIC_BLOB_TYPE_INIT_CONFIG               18
+#define CAM_ISP_GENERIC_BLOB_TYPE_RDI_LCR_CONFIG            19
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_CLOCK_CONFIG          21
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_CORE_CONFIG           22
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_OUT_CONFIG            23
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_HFR_CONFIG            24
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_FE_CONFIG             25
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_SCRATCH_BUF_CFG       26
+#define CAM_ISP_GENERIC_BLOB_TYPE_SFE_EXP_ORDER_CFG         27
+#define CAM_ISP_GENERIC_BLOB_TYPE_DRV_CONFIG                28
+#define CAM_ISP_GENERIC_BLOB_TYPE_BW_CONFIG_V3              29
+#define CAM_ISP_GENERIC_BLOB_TYPE_NFI_MODE_SWITCH           30
 
 #define CAM_ISP_VC_DT_CFG    4
 
@@ -148,6 +157,7 @@
 #define CAM_ISP_RDI1_PATH         0x10
 #define CAM_ISP_RDI2_PATH         0x20
 #define CAM_ISP_RDI3_PATH         0x40
+#define CAM_ISP_RDI4_PATH         0x80
 
 /* Per Path Usage Data */
 #define CAM_ISP_USAGE_INVALID     0
@@ -163,14 +173,56 @@
 #define CAM_ISP_ACQ_CUSTOM_PRIMARY    1
 #define CAM_ISP_ACQ_CUSTOM_SECONDARY  2
 
-#define CAM_IFE_CSID_RDI_MAX          4
+#define CAM_IFE_CSID_RDI_MAX          5
 
 /* Feature Flag indicators */
-#define CAM_ISP_PARAM_FETCH_SECURITY_MODE  BIT(0)
+#define CAM_ISP_PARAM_FETCH_SECURITY_MODE      BIT(0)
+#define CAM_ISP_CAN_USE_LITE_MODE              BIT(1)
+#define CAM_ISP_DYNAMIC_SENOR_SWITCH_EN        BIT(2)
+#define CAM_ISP_SFE_BINNED_EPOCH_CFG_ENABLE    BIT(3)
+#define CAM_ISP_EPD_SUPPORT                    BIT(4)
+#define CAM_ISP_SFE_FS_MODE_EN                 BIT(5)
+#define CAM_ISP_SFE_SHDR_MODE_EN               BIT(6)
+#define CAM_ISP_AEB_MODE_EN                    BIT(7)
+#define CAM_ISP_HDR_MODE_DYNAMIC_SWITCH_EN     BIT(8)
+#define CAM_ISP_NFI_BASED_MODE_SWITCH_EN       BIT(9)
 
 /* ISP core cfg flag params */
 #define CAM_ISP_PARAM_CORE_CFG_HDR_MUX_SEL BIT(0)
 #define CAM_ISP_PARAM_CORE_CFG_PP_FORMAT   BIT(16)
+
+/**
+ * Decode format1 Support for multi VCDT use case.
+ * Format type is packed in 8 bits. BIT(0-7) is
+ * format and BIT(8-15) is format1 type in the format
+ * variable
+ */
+#define CAM_IFE_DECODE_FORMAT_MASK      0xFF
+#define CAM_IFE_DECODE_FORMAT_SHIFT_VAL 8
+
+/**
+ * struct cam_isp_drv_config - CSID config for DRV
+ *        Enables DRV and provides worst case timeout value in INIT packet,
+ *        provides path_idle_en and timeout updates (if any) in UPDATE packet
+ *
+ * @drv_en            : Enables DRV block
+ * @timeout_val       : Timeout value from SOF to trigger vote up,
+ *                      given in number of Global Counter cycles.
+ * @path_idle_en      : Mask for paths to be considered for consolidated IDLE signal.
+ *                      When paths matching the mask go idle, BW is voted down.
+ * @num_valid_params  : Number of valid params
+ * @valid_param_mask  : Valid param mask
+ * @params            : params
+ */
+struct cam_isp_drv_config {
+	__u32    drv_en;
+	__u32    timeout_val;
+	__u32    path_idle_en;
+	__u32    num_valid_params;
+	__u32    valid_param_mask;
+	__u32    params[5];
+} __attribute__((packed));
+
 
 /* Query devices */
 /**
@@ -356,7 +408,8 @@ struct cam_isp_in_port_info {
  * @hbi_cnt:                    HBI count for the camif input
  * @cust_node:                  if any custom HW block is present before IFE
  * @num_out_res:                number of the output resource associated
- * @horizontal_bin:             Horizontal Binning info
+ * @bidirectional_bin:          [0  : 15] - Set 1 for Horizontal binning
+ *                              [16 : 31] - Set 1 for Vertical binning
  * @qcfa_bin:                   Quadra Binning info
  * @sfe_in_path_type:           SFE input path type
  *                              0:15 - refer to cam_isp_sfe.h for SFE paths
@@ -366,8 +419,8 @@ struct cam_isp_in_port_info {
  *                              This will acquire SFE inline IPP and IFE IPP
  *                              PPP is an exception CSID PPP -> IFE PPP
  * @feature_flag:               See the macros defined under feature flag above
- * @ife_res_1:                  payload for future use
- * @ife_res_2:                  payload for future use
+ * @ife_res_1:                  payload for future use.
+ * @ife_res_2:                  payload for future use.
  * @data:                       payload that contains the output resources
  *
  */
@@ -398,7 +451,7 @@ struct cam_isp_in_port_info_v2 {
 	__u32                           cust_node;
 	__u32                           num_out_res;
 	__u32                           offline_mode;
-	__u32                           horizontal_bin;
+	__u32                           bidirectional_bin;
 	__u32                           qcfa_bin;
 	__u32                           sfe_in_path_type;
 	__u32                           feature_flag;
@@ -602,6 +655,25 @@ struct cam_isp_bw_config_v2 {
 } __attribute__((packed));
 
 /**
+ * struct cam_isp_bw_config_v3 - Bandwidth configuration
+ *
+ * @usage_type:                 Usage type (Single/Dual)
+ * @num_paths:                  Number of axi data paths
+ * @num_valid_params:           Number of valid params
+ * @valid_param_mask:           Valid param mask
+ * @params:                     params
+ * @axi_path:                   Per path vote info v2
+ */
+struct cam_isp_bw_config_v3 {
+	__u32                                usage_type;
+	__u32                                num_paths;
+	__u32                                num_valid_params;
+	__u32                                valid_param_mask;
+	__u32                                params[4];
+	struct cam_axi_per_path_bw_vote_v2   axi_path[1];
+} __attribute__((packed));
+
+/**
  * struct cam_fe_config - Fetch Engine configuration
  *
  * @version:                    fetch engine veriosn
@@ -776,6 +848,9 @@ struct cam_isp_sfe_init_scratch_buf_config {
  * @vc_dt_pattern_id : TPG pattern - SparsePD, sHDR etc.
  * @qcfa_en          : Selects qcfa in color bar
  * @pix_pattern      : Pix pattern color bar cfg
+ * @hbi_clk_cnt      : Number of HBI # of cycles
+ * @vbi_clk_cnt      : Number of VBI # of cycles
+ * @throttle_pattern : Defines bubble pattern in throttler
  * @tpg_params       : TPG params for future use
  */
 struct cam_isp_tpg_core_config {
@@ -783,7 +858,10 @@ struct cam_isp_tpg_core_config {
 	__u32   vc_dt_pattern_id;
 	__u32   qcfa_en;
 	__u32   pix_pattern;
-	__u32   tpg_params[6];
+	__u32   hbi_clk_cnt;
+	__u32   vbi_clk_cnt;
+	__u32   throttle_pattern;
+	__u32   tpg_params[3];
 } __attribute__((packed));
 
 /**
@@ -827,7 +905,7 @@ struct cam_isp_acquire_hw_info {
  * @offset           : Write master offset
  * @addr_reuse_en    : Enabling addr-reuse will write output to the same addr
  *                     after the last addr that was read from FIFO.
- * @reserved_2       : Reserved field for Write master config
+ * @packer_format    : Update packer format for Write master config
  * @reserved_3       : Reserved field for Write master config
  * @reserved_4       : Reserved field for Write master config
  */
@@ -841,7 +919,7 @@ struct cam_isp_vfe_wm_config {
 	__u32                      stride;
 	__u32                      offset;
 	__u32                      addr_reuse_en;
-	__u32                      reserved_2;
+	__u32                      packer_format;
 	__u32                      reserved_3;
 	__u32                      reserved_4;
 };
@@ -860,12 +938,172 @@ struct cam_isp_vfe_out_config {
 };
 
 /**
- * struct cam_isp_csid_epd_config  -  Support for EPD Packet config
+ * struct cam_isp_mode_switch_info  -  Dynamic mode switch info
  *
- * @is_epd_sensor      : flag to check if epd supported
+ * @mup                     : MUP for incoming VC of next frame
+ * @num_expoures            : Number of exposures
+ * @reserved                : Reserved
  */
-struct cam_isp_csid_epd_config {
-	__u32                      is_epd_supported;
+struct cam_isp_mode_switch_info{
+	__u32                                mup;
+	__u32                                num_expoures;
+	__u32                                reserved;
+} __attribute__((packed));
+
+/**
+ * struct cam_isp_nfi_mode_switch_info - New Frame ID (NFI) Based Switching Scheme info
+ *
+ * @version                 : Version info
+ * @mode_id                 : Mode ID value for the next frame
+ * @modeid_vc               : The VC with which the embedded packet with MODE ID comes with.
+ * @x_offset                : X offset of MODE ID location in horizontal
+ *                            direction within single EBD line packet, unit is byte.
+ * @y_offset                : Y offset of MODE ID location in vertical direction
+ *                            within EBD Lines, unit is line packet.
+ * @reg_length              : Number of bytes for each MODE ID
+ * @num_valid_params        : Number of valid params
+ * @param_mask              : Mask to indicate fields in params
+ * @params                  : Additional Params
+ */
+struct cam_isp_nfi_mode_switch_info {
+	__u32                                version;
+	__u32                                mode_id;
+	__u32                                modeid_vc;
+	__u32                                x_offset;
+	__u32                                y_offset;
+	__u32                                reg_length;
+	__u32                                num_valid_params;
+	__u32                                param_mask;
+	__u32                                params[4];
+} __attribute__((packed));
+
+/**
+ * struct cam_isp_sfe_wm_exp_order_config - SFE write master
+ *                                          exposure order config
+ *
+ *    This config will reflect for corresponding RM as well
+ *
+ * @res_type          : output resource type defined in file
+ *                      cam_isp_sfe.h or cam_isp_ife.h
+ * @additional_params : Params for future use
+ */
+struct cam_isp_sfe_wm_exp_order_config {
+	__u32         res_type;
+	__u32         additional_params[5];
+};
+
+/**
+ * struct cam_isp_sfe_exp_config - SFE out exposure config
+ *
+ *    Exp order is determined by it's index in wm_config[]
+ *    The last resource in the array will be considered as
+ *    last [shortest] exposure.
+ *
+ * @num_ports      : Number of ports
+ * @reserved       : Reserved field
+ * @wm_config      : WM exp config
+ */
+struct cam_isp_sfe_exp_config {
+	__u32                                   num_ports;
+	__u32                                   reserved;
+	struct cam_isp_sfe_wm_exp_order_config  wm_config[1];
+};
+
+/**
+ * struct cam_isp_discard_initial_frames - Discard init frames
+ *
+ *   Some sensors require discarding the initial frames
+ *   after the sensor is streamed on. The discard would be
+ *   applied on all paths [IPP/PPP/RDIx] for the given
+ *   pipeline.
+ *
+ * @num_frames              : Number of frames to be discarded
+ * @discard_params          : Params for future use
+ */
+struct cam_isp_discard_initial_frames {
+	__u32                    num_frames;
+	__u32                    discard_params[5];
+} __attribute__((packed));
+
+/**
+ * struct cam_isp_wm_bw_limiter_config - ISP write master
+ *                                       BW limter config
+ *
+ *
+ * @res_type          : output resource type defined in file
+ *                      cam_isp_sfe.h or cam_isp_ife.h
+ * @enable_limiter    : 0 for disable else enabled
+ * @counter_limit     : Max counter value
+ * @additional_params : Params for future use
+ */
+struct cam_isp_wm_bw_limiter_config {
+	__u32         res_type;
+	__u32         enable_limiter;
+	__u32         counter_limit[CAM_PACKET_MAX_PLANES];
+	__u32         additional_params[5];
+};
+
+/**
+ * struct cam_isp_out_rsrc_bw_limiter_config - ISP out rsrc BW limiter config
+ *
+ *    Configure BW limiter for ISP WMs
+ *
+ * @num_ports        : Number of ports
+ * @reserved         : Reserved field
+ * @bw_limit_config  : WM BW limiter config
+ */
+struct cam_isp_out_rsrc_bw_limiter_config {
+	__u32                                   num_ports;
+	__u32                                   reserved;
+	struct cam_isp_wm_bw_limiter_config     bw_limiter_config[1];
+};
+
+/**
+ * struct cam_isp_init_config - Init config for IFE/CSID/SFE
+ *
+ *    Any configurations to be consumed by KMD
+ *    prior to stream on - one time configuration per stream.
+ *    This blob is expected only in INIT packet. Per frame
+ *    dynamic settings will not be part of this blob.
+ *
+ * @epoch_factor       : % factor for epoch config with respect to frame height
+ *                       If factor is 60, epoch will be configured to 3/5th of
+ *                       the frame height. If this field is 0,
+ *                       KMD will configure default 50% of the height
+ * @additional_params  : Reserved fields for future use
+ */
+struct cam_isp_init_config {
+	struct cam_isp_epoch_height_config {
+	__u32             epoch_factor;
+	} epoch_cfg;
+
+	__u32             additional_params[19];
+};
+
+/**
+ * struct cam_isp_lcr_rdi_config - RDI res id to be muxed to LCR
+ *
+ *    Configure RDI Res id for LCR
+ *
+ * @res_id                   : Out port Res id, it is same as the out port
+ *                             configured during acquire. It would vary
+ *                             as per SFE or IFE. Based on this res id,
+ *                             Mux register in IFE will be programmed.
+ *                             Examples:
+ *                             IFE:
+ *                             CAM_ISP_IFE_OUT_RES_RDI_0
+ *                             SFE:
+ *                             CAM_ISP_SFE_OUT_RES_RDI_0
+ *                             This blob is expected as a part of init packet for
+ *                             all LCR cases. For SHDR-LCR cases, this can be used
+ *                             per request. For non-shdr cases, this blob is not
+ *                             expected as the input to LCR will remain same throughout
+ *                             the session
+ * @reserved                 : Reserved field
+ */
+struct cam_isp_lcr_rdi_config {
+	__u32                                   res_id;
+	__u32                                   reserved[5];
 };
 
 #define CAM_ISP_ACQUIRE_COMMON_VER0         0x1000

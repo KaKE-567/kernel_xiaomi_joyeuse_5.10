@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_csiphy_dev.h"
@@ -8,25 +9,166 @@
 #include "cam_csiphy_soc.h"
 #include "cam_csiphy_core.h"
 #include <media/cam_sensor.h>
-#include <dt-bindings/msm/msm-camera.h>
 #include "camera_main.h"
+#include <dt-bindings/msm-camera.h>
 
+#define CSIPHY_DEBUGFS_NAME_MAX_SIZE 10
 static struct dentry *root_dentry;
 
-static void cam_csiphy_subdev_handle_message(
-		struct v4l2_subdev *sd,
-		enum cam_subdev_message_type_t message_type,
-		uint32_t data)
+static inline void cam_csiphy_trigger_reg_dump(struct csiphy_device *csiphy_dev)
+{
+	cam_csiphy_common_status_reg_dump(csiphy_dev);
+
+	if (csiphy_dev->en_full_phy_reg_dump)
+		cam_csiphy_reg_dump(&csiphy_dev->soc_info);
+
+	if (csiphy_dev->en_lane_status_reg_dump) {
+		CAM_INFO(CAM_CSIPHY, "Status Reg Dump on failure");
+		cam_csiphy_dump_status_reg(csiphy_dev);
+	}
+}
+
+int cam_csiphy_format_secure_phy_lane_info(
+	struct csiphy_device *csiphy_dev, int offset)
+{
+	struct cam_csiphy_tz_secure_info *tz_secure_info;
+	struct cam_csiphy_param *param;
+
+	if (!csiphy_dev) {
+		CAM_ERR(CAM_CSIPHY, "Invalid param, csiphy_dev: %s",
+			CAM_IS_NULL_TO_STR(csiphy_dev));
+		return -EINVAL;
+	}
+
+	if (offset >= CSIPHY_MAX_INSTANCES_PER_PHY) {
+		CAM_ERR(CAM_CSIPHY, "Invalid CSIPHY param offset: %d",
+			offset);
+		return -EINVAL;
+	}
+
+	param = &csiphy_dev->csiphy_info[offset];
+	tz_secure_info = &param->secure_info;
+
+	if (param->csiphy_3phase) {
+		if (param->lane_enable & CPHY_LANE_0)
+			tz_secure_info->phy_lane_sel_mask |= LANE_0_SEL;
+		if (param->lane_enable & CPHY_LANE_1)
+			tz_secure_info->phy_lane_sel_mask |= LANE_1_SEL;
+		if (param->lane_enable & CPHY_LANE_2)
+			tz_secure_info->phy_lane_sel_mask |= LANE_2_SEL;
+		tz_secure_info->phy_lane_sel_mask <<= CPHY_LANE_SELECTION_SHIFT;
+	} else {
+		if (param->lane_enable & DPHY_LANE_0)
+			tz_secure_info->phy_lane_sel_mask |= LANE_0_SEL;
+		if (param->lane_enable & DPHY_LANE_1)
+			tz_secure_info->phy_lane_sel_mask |= LANE_1_SEL;
+		if (param->lane_enable & DPHY_LANE_2)
+			tz_secure_info->phy_lane_sel_mask |= LANE_2_SEL;
+		if (param->lane_enable & DPHY_LANE_3)
+			tz_secure_info->phy_lane_sel_mask |= LANE_3_SEL;
+		tz_secure_info->phy_lane_sel_mask <<= DPHY_LANE_SELECTION_SHIFT;
+	}
+	if (csiphy_dev->soc_info.index > MAX_SUPPORTED_PHY_IDX) {
+		CAM_ERR(CAM_CSIPHY, "Invalid PHY index: %u",
+			csiphy_dev->soc_info.index);
+			return -EINVAL;
+	}
+	tz_secure_info->phy_lane_sel_mask |= BIT(csiphy_dev->soc_info.index);
+
+	CAM_DBG(CAM_CSIPHY, "Formatted PHY[%u] phy_lane_sel_mask: 0x%llx",
+		csiphy_dev->soc_info.index,
+		tz_secure_info->phy_lane_sel_mask);
+
+	return 0;
+
+}
+
+static void cam_csiphy_populate_secure_info(
+	struct csiphy_device *csiphy_dev, void *data)
+{
+	int i;
+	struct cam_csiphy_secure_info *secure_info =
+		(struct cam_csiphy_secure_info *)data;
+	struct cam_csiphy_param *param;
+	struct cam_csiphy_tz_secure_info *tz_secure_info;
+
+	for (i = 0; i < CSIPHY_MAX_INSTANCES_PER_PHY; i++) {
+		param = &csiphy_dev->csiphy_info[i];
+
+		if (param->secure_mode &&
+			param->lane_assign == secure_info->lane_assign) {
+			tz_secure_info = &param->secure_info;
+
+			tz_secure_info->cdm_hw_idx_mask = secure_info->cdm_hw_idx_mask;
+			tz_secure_info->csid_hw_idx_mask = secure_info->csid_hw_idx_mask;
+			tz_secure_info->vc_mask = secure_info->vc_mask;
+			tz_secure_info->phy_lane_sel_mask = 0;
+
+			if (!cam_csiphy_format_secure_phy_lane_info(csiphy_dev, i)) {
+				param->secure_info_updated =  true;
+
+				CAM_DBG(CAM_CSIPHY,
+					"PHY[%d] secure info, phy_lane_mask: 0x%llx, ife: 0x%x, cdm: 0x%x, vc_mask: 0x%llx",
+					csiphy_dev->soc_info.index,
+					tz_secure_info->phy_lane_sel_mask,
+					tz_secure_info->csid_hw_idx_mask,
+					tz_secure_info->cdm_hw_idx_mask,
+					tz_secure_info->vc_mask);
+			} else
+				CAM_ERR(CAM_CSIPHY,
+					"Error in formatting PHY[%u] phy_lane_sel_mask: 0x%llx",
+					csiphy_dev->soc_info.index,
+					tz_secure_info->phy_lane_sel_mask);
+
+			break;
+		}
+	}
+
+	if (i == CSIPHY_MAX_INSTANCES_PER_PHY)
+		CAM_ERR(CAM_CSIPHY, "No matching secure PHY for a session");
+
+}
+
+static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
+	enum cam_subdev_message_type_t message_type, void *data)
 {
 	struct csiphy_device *csiphy_dev = v4l2_get_subdevdata(sd);
+	uint32_t phy_idx;
+
+	if (!data) {
+		CAM_ERR(CAM_CSIPHY, "Empty Payload");
+		return;
+	}
+
+	phy_idx = *(uint32_t *)data;
+	if (phy_idx != csiphy_dev->soc_info.index) {
+		CAM_DBG(CAM_CSIPHY, "Current HW IDX: %u, Expected IDX: %u",
+			csiphy_dev->soc_info.index, phy_idx);
+		return;
+	}
 
 	switch (message_type) {
-	case CAM_SUBDEV_MESSAGE_IRQ_ERR:
-		CAM_INFO(CAM_CSIPHY, "subdev index : %d CSIPHY index: %d",
-				csiphy_dev->soc_info.index, data);
-		if (data == csiphy_dev->soc_info.index)
-			cam_csiphy_status_dmp(csiphy_dev);
+	case CAM_SUBDEV_MESSAGE_REG_DUMP: {
+		cam_csiphy_trigger_reg_dump(csiphy_dev);
 		break;
+	}
+	case CAM_SUBDEV_MESSAGE_APPLY_CSIPHY_AUX: {
+		cam_csiphy_trigger_reg_dump(csiphy_dev);
+
+		if (!csiphy_dev->skip_aux_settings) {
+			cam_csiphy_update_auxiliary_mask(csiphy_dev);
+
+			CAM_INFO(CAM_CSIPHY,
+				"CSIPHY[%u] updating aux settings for data rate idx: %u",
+				csiphy_dev->soc_info.index, csiphy_dev->curr_data_rate_idx);
+		}
+		break;
+	}
+	case CAM_SUBDEV_MESSAGE_DOMAIN_ID_SECURE_PARAMS: {
+		cam_csiphy_populate_secure_info(csiphy_dev, data);
+
+		break;
+	}
 	default:
 		break;
 	}
@@ -34,46 +176,53 @@ static void cam_csiphy_subdev_handle_message(
 
 static int cam_csiphy_debug_register(struct csiphy_device *csiphy_dev)
 {
-	int rc = 0;
 	struct dentry *dbgfileptr = NULL;
-	char debugfs_name[25];
+	char debugfs_name[CSIPHY_DEBUGFS_NAME_MAX_SIZE];
 
 	if (!csiphy_dev) {
 		CAM_ERR(CAM_CSIPHY, "null CSIPHY dev ptr");
 		return -EINVAL;
 	}
 
+	if (!cam_debugfs_available())
+		return 0;
+
 	if (!root_dentry) {
-		dbgfileptr = debugfs_create_dir("camera_csiphy", NULL);
-		if (!dbgfileptr) {
+		if (cam_debugfs_create_subdir("csiphy", &dbgfileptr)) {
 			CAM_ERR(CAM_CSIPHY,
 				"Debugfs could not create directory!");
-			rc = -ENOENT;
-			goto end;
+			return -ENOENT;
 		}
-		/* Store parent inode for cleanup in caller */
 		root_dentry = dbgfileptr;
 	}
 
-	snprintf(debugfs_name, 25, "%s%d%s", "csiphy",
-		csiphy_dev->soc_info.index,
-		"_en_irq_dump");
-	dbgfileptr = debugfs_create_bool(debugfs_name, 0644,
-		root_dentry, &csiphy_dev->enable_irq_dump);
-
+	/* Create the CSIPHY directory for this csiphy */
+	snprintf(debugfs_name, CSIPHY_DEBUGFS_NAME_MAX_SIZE, "CSIPHY%d",
+		csiphy_dev->soc_info.index);
+	dbgfileptr = debugfs_create_dir(debugfs_name, root_dentry);
 	if (IS_ERR(dbgfileptr)) {
-		if (PTR_ERR(dbgfileptr) == -ENODEV)
-			CAM_WARN(CAM_CSIPHY, "DebugFS not enabled in kernel!");
-		else
-			rc = PTR_ERR(dbgfileptr);
+		CAM_ERR(CAM_CSIPHY, "Could not create a debugfs PHY indx subdirectory. rc: %ld",
+			dbgfileptr);
+		return -ENOENT;
 	}
-end:
-	return rc;
+
+	debugfs_create_bool("en_common_status_reg_dump", 0644,
+		dbgfileptr, &csiphy_dev->en_common_status_reg_dump);
+
+	debugfs_create_bool("en_lane_status_reg_dump", 0644,
+		dbgfileptr, &csiphy_dev->en_lane_status_reg_dump);
+
+	debugfs_create_bool("en_full_phy_reg_dump", 0644,
+		dbgfileptr, &csiphy_dev->en_full_phy_reg_dump);
+
+	debugfs_create_bool("skip_aux_settings", 0644,
+		dbgfileptr, &csiphy_dev->skip_aux_settings);
+
+	return 0;
 }
 
 static void cam_csiphy_debug_unregister(void)
 {
-	debugfs_remove_recursive(root_dentry);
 	root_dentry = NULL;
 }
 
@@ -98,7 +247,7 @@ static int cam_csiphy_subdev_close_internal(struct v4l2_subdev *sd,
 static int cam_csiphy_subdev_close(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
-	bool crm_active = cam_req_mgr_is_open(CAM_CSIPHY);
+	bool crm_active = cam_req_mgr_is_open();
 
 	if (crm_active) {
 		CAM_DBG(CAM_CSIPHY, "CRM is ACTIVE, close should be from CRM");
@@ -204,19 +353,13 @@ static int cam_csiphy_component_bind(struct device *dev,
 	struct csiphy_device *new_csiphy_dev;
 	int32_t               rc = 0;
 	struct platform_device *pdev = to_platform_device(dev);
+	char wq_name[32];
 	int i;
 
 	new_csiphy_dev = devm_kzalloc(&pdev->dev,
 		sizeof(struct csiphy_device), GFP_KERNEL);
 	if (!new_csiphy_dev)
 		return -ENOMEM;
-
-	new_csiphy_dev->ctrl_reg = kzalloc(sizeof(struct csiphy_ctrl_t),
-		GFP_KERNEL);
-	if (!new_csiphy_dev->ctrl_reg) {
-		devm_kfree(&pdev->dev, new_csiphy_dev);
-		return -ENOMEM;
-	}
 
 	mutex_init(&new_csiphy_dev->mutex);
 	new_csiphy_dev->v4l2_dev_str.pdev = pdev;
@@ -225,28 +368,35 @@ static int cam_csiphy_component_bind(struct device *dev,
 	new_csiphy_dev->soc_info.dev = &pdev->dev;
 	new_csiphy_dev->soc_info.dev_name = pdev->name;
 	new_csiphy_dev->ref_count = 0;
+	new_csiphy_dev->current_data_rate = 0;
 
 	rc = cam_csiphy_parse_dt_info(pdev, new_csiphy_dev);
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY, "DT parsing failed: %d", rc);
 		goto csiphy_no_resource;
 	}
-	/* validate PHY FUSE only for CSIPHY4 */
+
+	/* validate PHY fuse only for CSIPHY4 */
 	if ((new_csiphy_dev->soc_info.index == 4) &&
 		!cam_cpas_is_feature_supported(
 			CAM_CPAS_CSIPHY_FUSE,
 			(1 << new_csiphy_dev->soc_info.index), NULL)) {
-		CAM_ERR(CAM_CSIPHY, "PHY%d is not supported: %d",
+		CAM_ERR(CAM_CSIPHY, "PHY%d is not supported",
 			new_csiphy_dev->soc_info.index);
 		goto csiphy_no_resource;
 	}
+
+	if (cam_cpas_query_domain_id_security_support())
+		new_csiphy_dev->domain_id_security = true;
 
 	new_csiphy_dev->v4l2_dev_str.internal_ops =
 		&csiphy_subdev_intern_ops;
 	new_csiphy_dev->v4l2_dev_str.ops =
 		&csiphy_subdev_ops;
-	strlcpy(new_csiphy_dev->device_name, CAMX_CSIPHY_DEV_NAME,
-		sizeof(new_csiphy_dev->device_name));
+	snprintf(new_csiphy_dev->device_name,
+		CAM_CTX_DEV_NAME_MAX_LENGTH,
+		"%s%d", CAMX_CSIPHY_DEV_NAME,
+		new_csiphy_dev->soc_info.index);
 	new_csiphy_dev->v4l2_dev_str.name =
 		new_csiphy_dev->device_name;
 	new_csiphy_dev->v4l2_dev_str.sd_flags =
@@ -277,6 +427,7 @@ static int cam_csiphy_component_bind(struct device *dev,
 		new_csiphy_dev->csiphy_info[i].lane_cnt = 0;
 		new_csiphy_dev->csiphy_info[i].lane_assign = 0;
 		new_csiphy_dev->csiphy_info[i].lane_enable = 0;
+		new_csiphy_dev->csiphy_info[i].mipi_flags = 0;
 	}
 
 	new_csiphy_dev->ops.get_dev_info = NULL;
@@ -285,6 +436,9 @@ static int cam_csiphy_component_bind(struct device *dev,
 
 	new_csiphy_dev->acquire_count = 0;
 	new_csiphy_dev->start_dev_count = 0;
+	new_csiphy_dev->preamble_enable = 0;
+
+	new_csiphy_dev->session_max_device_support = 4;
 
 	cpas_parms.cam_cpas_client_cb = NULL;
 	cpas_parms.cell_index = new_csiphy_dev->soc_info.index;
@@ -303,7 +457,14 @@ static int cam_csiphy_component_bind(struct device *dev,
 		cpas_parms.client_handle);
 	new_csiphy_dev->cpas_handle = cpas_parms.client_handle;
 
-	cam_csiphy_register_baseaddress(new_csiphy_dev);
+	snprintf(wq_name, 32, "%s%d%s", "csiphy",
+		new_csiphy_dev->soc_info.index, "_wq");
+
+	rc = cam_csiphy_register_baseaddress(new_csiphy_dev);
+	if (rc) {
+		CAM_ERR(CAM_CSIPHY, "Failed to register baseaddress, rc: %d", rc);
+		goto cpas_unregister;
+	}
 
 	CAM_DBG(CAM_CSIPHY, "%s component bound successfully",
 		pdev->name);
@@ -312,11 +473,12 @@ static int cam_csiphy_component_bind(struct device *dev,
 
 	return rc;
 
+cpas_unregister:
+	cam_cpas_unregister_client(new_csiphy_dev->cpas_handle);
 csiphy_unregister_subdev:
 	cam_unregister_subdev(&(new_csiphy_dev->v4l2_dev_str));
 csiphy_no_resource:
 	mutex_destroy(&new_csiphy_dev->mutex);
-	kfree(new_csiphy_dev->ctrl_reg);
 	devm_kfree(&pdev->dev, new_csiphy_dev);
 	return rc;
 }
@@ -337,8 +499,6 @@ static void cam_csiphy_component_unbind(struct device *dev,
 	cam_csiphy_shutdown(csiphy_dev);
 	mutex_unlock(&csiphy_dev->mutex);
 	cam_unregister_subdev(&(csiphy_dev->v4l2_dev_str));
-	kfree(csiphy_dev->ctrl_reg);
-	csiphy_dev->ctrl_reg = NULL;
 	platform_set_drvdata(pdev, NULL);
 	v4l2_set_subdevdata(&(csiphy_dev->v4l2_dev_str.sd), NULL);
 	devm_kfree(&pdev->dev, csiphy_dev);

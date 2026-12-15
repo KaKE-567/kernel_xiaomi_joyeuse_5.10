@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CPASTOP_HW_H_
@@ -8,6 +9,10 @@
 
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw.h"
+
+/* Camera Hw parts array indices */
+#define CAM_CPAS_PART_MAX_FUSE_BITS 8
+#define CAM_CPAS_PART_MAX_FUSE_BIT_INFO 2
 
 /**
  * enum cam_camnoc_hw_irq_type - Enum for camnoc error types
@@ -154,6 +159,7 @@ enum cam_camnoc_hw_irq_type {
  * @CAM_CAMNOC_TFE_2: Indicates TFE2 HW connection to camnoc
  * @CAM_CAMNOC_OPE: Indicates OPE HW connection to camnoc
  */
+ /* Deprecated, do not use this anymore. port_name serves the purpose instead of this */
 enum cam_camnoc_port_type {
 	CAM_CAMNOC_CDM,
 	CAM_CAMNOC_SFE_RD,
@@ -187,10 +193,19 @@ enum cam_camnoc_port_type {
 	CAM_CAMNOC_JPEG,
 	CAM_CAMNOC_FD,
 	CAM_CAMNOC_ICP,
+	CAM_CAMNOC_TFE_BAYER_STATS,
+	CAM_CAMNOC_TFE_BAYER_STATS_1,
+	CAM_CAMNOC_TFE_BAYER_STATS_2,
+	CAM_CAMNOC_TFE_RAW,
+	CAM_CAMNOC_TFE_RAW_1,
+	CAM_CAMNOC_TFE_RAW_2,
 	CAM_CAMNOC_TFE,
 	CAM_CAMNOC_TFE_1,
 	CAM_CAMNOC_TFE_2,
 	CAM_CAMNOC_OPE,
+	CAM_CAMNOC_OPE_BPS_WR,
+	CAM_CAMNOC_OPE_BPS_CDM_RD,
+	CAM_CAMNOC_CRE,
 	CAM_CAMNOC_IFE01234_RDI_WRITE,
 	CAM_CAMNOC_IFE01_NRDI_WRITE,
 	CAM_CAMNOC_IFE2_NRDI_WRITE,
@@ -200,6 +215,7 @@ enum cam_camnoc_port_type {
  * struct cam_camnoc_specific : CPAS camnoc specific settings
  *
  * @port_type: Port type
+ * @port_name: Port name
  * @enable: Whether to enable settings for this connection
  * @priority_lut_low: Priority Low LUT mapping for this connection
  * @priority_lut_high: Priority High LUT mapping for this connection
@@ -210,10 +226,13 @@ enum cam_camnoc_port_type {
  * @qosgen_mainctl: qosgen shaping control configuration for this connection
  * @qosgen_shaping_low: qosgen shaping low configuration for this connection
  * @qosgen_shaping_high: qosgen shaping high configuration for this connection
+ * @maxwr_low: maxwr low configuration for this connection
+ * @dynattr_mainctl: Dynamic attribute main control register for this connection
  *
  */
 struct cam_camnoc_specific {
 	enum cam_camnoc_port_type port_type;
+	const char *port_name;
 	bool enable;
 	struct cam_cpas_reg priority_lut_low;
 	struct cam_cpas_reg priority_lut_high;
@@ -225,6 +244,8 @@ struct cam_camnoc_specific {
 	struct cam_cpas_reg qosgen_mainctl;
 	struct cam_cpas_reg qosgen_shaping_low;
 	struct cam_cpas_reg qosgen_shaping_high;
+	struct cam_cpas_reg maxwr_low;
+	struct cam_cpas_reg dynattr_mainctl;
 };
 
 /**
@@ -276,16 +297,30 @@ struct cam_cpas_hw_errata_wa {
 };
 
 /**
+ * struct cam_cpas_subpart_info : Struct for camera Hw parts info
+ *
+ * @num_bits: Number of entries in hw_bitmap_mask
+ * @hw_bitmap_mask: Contains Fuse flag and hw_map info
+ *
+ */
+struct cam_cpas_subpart_info {
+	uint32_t num_bits;
+	uint32_t hw_bitmap_mask[CAM_CPAS_PART_MAX_FUSE_BITS][CAM_CPAS_PART_MAX_FUSE_BIT_INFO];
+};
+
+/**
  * struct cam_cpas_hw_errata_wa_list : List of HW Errata workaround info
  *
  * @camnoc_flush_slave_pending_trans: Errata workaround info for flushing
  *         camnoc slave pending transactions before turning off CPAS_TOP gdsc
  * @tcsr_camera_hf_sf_ares_glitch: Errata workaround info from ignoring
  *         erroneous signals at camera start
+ * @enable_icp_clk_for_qchannel: Need to enable ICP clk while qchannel handshake
  */
 struct cam_cpas_hw_errata_wa_list {
 	struct cam_cpas_hw_errata_wa camnoc_flush_slave_pending_trans;
 	struct cam_cpas_hw_errata_wa tcsr_camera_hf_sf_ares_glitch;
+	struct cam_cpas_hw_errata_wa enable_icp_clk_for_qchannel;
 };
 
 /**
@@ -317,31 +352,15 @@ struct cam_camnoc_err_logger_info {
 };
 
 /**
- * struct cam_camnoc_fifo_lvl_info : Struct for fifo fill level registers
- * @IFE0_nRDI_maxwr_offset: Register offset for fill level for IFE0
- * @IFE1_nRDI_maxwr_offset: Register offset for fill level for IFE1
- * @IFE0123_RDI_maxwr_low_offset: Register offset for RDI
- * @ife_linear: Register offset for ife linear
- * @ife_rdi_wr: Register offset for rdi wr
- * @ife_ubwc_stats: Register offset for ubwc stats
- * @IFE02_MAXWR_LOW: Register offset for IFE02
- * @IFE13_MAXWR_LOW: Register offset for IFE13
- * @IFE01_MAXWR_LOW: Register offset for IFE01
- * @IFE23_MAXWR_LOW: Register offset for IFE23
+ * struct cam_cpas_test_irq_info : CAMNOC Test IRQ mask information
+ *
+ * @sbm_enable_mask: sbm mask to enable camnoc test irq
+ * @sbm_clear_mask: sbm mask to clear camnoc test irq
+ *
  */
-struct cam_camnoc_fifo_lvl_info {
-	uint32_t IFE0_nRDI_maxwr_offset;
-	uint32_t IFE1_nRDI_maxwr_offset;
-	uint32_t IFE0123_RDI_maxwr_offset;
-	uint32_t ife_linear;
-	uint32_t ife_rdi_wr;
-	uint32_t ife_ubwc_stats;
-	uint32_t IFE02_MAXWR_LOW;
-	uint32_t IFE13_MAXWR_LOW;
-	uint32_t IFE01_MAXWR_LOW;
-	uint32_t IFE23_MAXWR_LOW;
-	uint32_t IFE0_MAXWR_LOW;
-	uint32_t IFE1_MAXWR_LOW;
+struct cam_cpas_test_irq_info {
+	uint32_t sbm_enable_mask;
+	uint32_t sbm_clear_mask;
 };
 
 /**
@@ -354,7 +373,8 @@ struct cam_camnoc_fifo_lvl_info {
  * @irq_err_size: Array size of IRQ Error settings
  * @err_logger: Pointer to CAMNOC IRQ Error logger read registers
  * @errata_wa_list: HW Errata workaround info
- * @fill_level_register: Fill level registers
+ * @cam_subpart_info: camera parts fuse description
+ * @test_irq_info: CAMNOC Test IRQ info
  *
  */
 struct cam_camnoc_info {
@@ -365,7 +385,8 @@ struct cam_camnoc_info {
 	int irq_err_size;
 	struct cam_camnoc_err_logger_info *err_logger;
 	struct cam_cpas_hw_errata_wa_list *errata_wa_list;
-	struct cam_camnoc_fifo_lvl_info *fill_lvl_register;
+	struct cam_cpas_subpart_info *cam_subpart_info;
+	struct cam_cpas_test_irq_info test_irq_info;
 };
 
 /**
@@ -396,6 +417,20 @@ struct cam_cpas_work_payload {
 struct cam_cpas_camnoc_qchannel {
 	uint32_t qchannel_ctrl;
 	uint32_t qchannel_status;
+};
+
+
+/**
+ * struct cam_cpas_top_regs : CPAS Top registers
+ * @tpg_mux_sel_shift:     TPG mux select shift value
+ * @tpg_mux_sel:           For selecting TPG
+ * @tpg_mux_sel_enabled:   TPG mux select enabled or not
+ *
+ */
+struct cam_cpas_top_regs {
+	uint32_t tpg_mux_sel_shift;
+	uint32_t tpg_mux_sel;
+	bool     tpg_mux_sel_enabled;
 };
 
 #endif /* _CAM_CPASTOP_HW_H_ */

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CSIPHY_SOC_H_
@@ -21,7 +22,6 @@
 #include "cam_csiphy_dev.h"
 #include "cam_csiphy_core.h"
 
-#define CSI_3PHASE_HW                               1
 #define CSIPHY_VERSION_V10                        0x10
 #define CSIPHY_VERSION_V11                        0x11
 #define CSIPHY_VERSION_V12                        0x12
@@ -32,6 +32,10 @@
 #define CSIPHY_VERSION_V20                        0x20
 #define CSIPHY_VERSION_V201                       0x201
 #define CSIPHY_VERSION_V210                       0x210
+#define CSIPHY_VERSION_V211                       0x211
+#define CSIPHY_VERSION_V212                       0x212
+#define CSIPHY_VERSION_V213                       0x213
+#define CSIPHY_VERSION_V220                       0x220
 
 /**
  * @csiphy_dev: CSIPhy device structure
@@ -69,12 +73,12 @@ int cam_csiphy_disable_hw(struct csiphy_device *csiphy_dev);
  * This API dumps memory for the entire mapped region
  * (needs to be macro enabled before use)
  */
-int cam_csiphy_mem_dmp(struct cam_hw_soc_info *soc_info);
+int cam_csiphy_reg_dump(struct cam_hw_soc_info *soc_info);
 
 /**
  * @csiphy_dev: CSIPhy device structure
  *
  * This API dumps memory for the entire status region
  */
-int32_t cam_csiphy_status_dmp(struct csiphy_device *csiphy_dev);
+int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev);
 #endif /* _CAM_CSIPHY_SOC_H_ */
