@@ -282,6 +282,13 @@ ifeq ($(KERNEL_BUILD), 0)
 	obj-y	+= bolero/
 	obj-y	+= wsa883x/
 	obj-y	+= rouleur/
+else
+ifeq ($(CONFIG_SC_GCC_7180), y)
+	obj-y	+= wcd937x/
+	obj-y	+= wcd938x/
+	obj-y	+= bolero/
+	obj-y	+= wsa883x/
+endif
 endif
 # Module information used by KBuild framework
 obj-$(CONFIG_WCD9XXX_CODEC_CORE) += wcd_core_dlkm.o

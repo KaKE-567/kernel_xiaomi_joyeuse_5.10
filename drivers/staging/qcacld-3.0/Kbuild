@@ -49,6 +49,7 @@ endif
 
 include $(WLAN_ROOT)/configs/$(CONFIG_QCA_CLD_WLAN_PROFILE)_defconfig
 CONFIG_BUILD_TAG := n
+CONFIG_REMOVE_PKT_LOG := n
 
 # add configurations in WLAN_CFG_OVERRIDE
 $(foreach cfg, $(WLAN_CFG_OVERRIDE), \
