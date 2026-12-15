@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2013-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/init.h>
@@ -13,10 +14,11 @@
 #include <linux/list.h>
 #include <linux/dma-mapping.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-buf-map.h>
+#include <linux/dma-heap.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
 #include <linux/export.h>
-#include <linux/ion.h>
 #include <ipc/apr.h>
 #include <dsp/msm_audio_ion.h>
 
@@ -40,7 +42,7 @@ struct msm_audio_ion_private {
 
 struct msm_audio_alloc_data {
 	size_t len;
-	void *vaddr;
+	struct dma_buf_map *vmap;
 	struct dma_buf *dma_buf;
 	struct dma_buf_attachment *attach;
 	struct sg_table *table;
@@ -71,7 +73,6 @@ static int msm_audio_dma_buf_map(struct dma_buf *dma_buf,
 
 	struct msm_audio_alloc_data *alloc_data = NULL;
 	struct device *cb_dev;
-	unsigned long ionflag = 0;
 	int rc = 0;
 
 	if (cma_mem)
@@ -98,17 +99,6 @@ static int msm_audio_dma_buf_map(struct dma_buf *dma_buf,
 			__func__, rc);
 		goto free_alloc_data;
 	}
-
-	/* For uncached buffers, avoid cache maintanance */
-	rc = dma_buf_get_flags(alloc_data->dma_buf, &ionflag);
-	if (rc) {
-		dev_err(cb_dev, "%s: dma_buf_get_flags failed: %d\n",
-			__func__, rc);
-		goto detach_dma_buf;
-	}
-
-	if (!(ionflag & ION_FLAG_CACHED))
-		alloc_data->attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 
 	/*
 	 * Get the scatter-gather list.
@@ -179,6 +169,7 @@ static int msm_audio_dma_buf_unmap(struct dma_buf *dma_buf, bool cma_mem)
 			dma_buf_put(alloc_data->dma_buf);
 
 			list_del(&(alloc_data->list));
+			kfree(alloc_data->vmap);
 			kfree(alloc_data);
 			alloc_data = NULL;
 			break;
@@ -239,10 +230,10 @@ int msm_audio_ion_get_smmu_info(struct device **cb_dev,
 	return 0;
 }
 
-static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
+static int msm_audio_ion_map_kernel(struct dma_buf *dma_buf,
+				struct dma_buf_map *dma_vmap)
 {
 	int rc = 0;
-	void *addr = NULL;
 	struct msm_audio_alloc_data *alloc_data = NULL;
 
 	rc = dma_buf_begin_cpu_access(dma_buf, DMA_BIDIRECTIONAL);
@@ -251,8 +242,8 @@ static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
 		goto exit;
 	}
 
-	addr = dma_buf_vmap(dma_buf);
-	if (!addr) {
+	rc = dma_buf_vmap(dma_buf, dma_vmap);
+	if (rc) {
 		pr_err("%s: kernel mapping of dma_buf failed\n",
 		       __func__);
 		goto exit;
@@ -266,20 +257,20 @@ static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
 	list_for_each_entry(alloc_data, &(msm_audio_ion_data.alloc_list),
 			    list) {
 		if (alloc_data->dma_buf == dma_buf) {
-			alloc_data->vaddr = addr;
+			alloc_data->vmap = dma_vmap;
 			break;
 		}
 	}
 	mutex_unlock(&(msm_audio_ion_data.list_mutex));
 
 exit:
-	return addr;
+	return rc;
 }
 
 static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 {
 	int rc = 0;
-	void *vaddr = NULL;
+	struct dma_buf_map *dma_vmap = NULL;
 	struct msm_audio_alloc_data *alloc_data = NULL;
 	struct device *cb_dev = msm_audio_ion_data.cb_dev;
 
@@ -291,13 +282,13 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 	list_for_each_entry(alloc_data, &(msm_audio_ion_data.alloc_list),
 			    list) {
 		if (alloc_data->dma_buf == dma_buf) {
-			vaddr = alloc_data->vaddr;
+			dma_vmap = alloc_data->vmap;
 			break;
 		}
 	}
 	mutex_unlock(&(msm_audio_ion_data.list_mutex));
 
-	if (!vaddr) {
+	if (!dma_vmap) {
 		dev_err(cb_dev,
 			"%s: cannot find allocation for dma_buf %pK",
 			__func__, dma_buf);
@@ -305,7 +296,7 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 		goto err;
 	}
 
-	dma_buf_vunmap(dma_buf, vaddr);
+	dma_buf_vunmap(dma_buf, dma_vmap);
 
 	rc = dma_buf_end_cpu_access(dma_buf, DMA_BIDIRECTIONAL);
 	if (rc) {
@@ -319,11 +310,11 @@ err:
 }
 
 static int msm_audio_ion_map_buf(struct dma_buf *dma_buf, dma_addr_t *paddr,
-				 size_t *plen, void **vaddr)
+				 size_t *plen, struct dma_buf_map *dma_vmap)
 {
 	int rc = 0;
 
-	if (!dma_buf || !paddr || !vaddr || !plen) {
+	if (!dma_buf || !paddr || !plen) {
 		pr_err("%s: Invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -336,9 +327,10 @@ static int msm_audio_ion_map_buf(struct dma_buf *dma_buf, dma_addr_t *paddr,
 		goto err;
 	}
 
-	*vaddr = msm_audio_ion_map_kernel(dma_buf);
-	if (IS_ERR_OR_NULL(*vaddr)) {
-		pr_err("%s: ION memory mapping for AUDIO failed\n", __func__);
+	rc = msm_audio_ion_map_kernel(dma_buf, dma_vmap);
+	if (rc) {
+		pr_err("%s: ION memory mapping for AUDIO failed, err:%d\n",
+				__func__, rc);
 		rc = -ENOMEM;
 		msm_audio_dma_buf_unmap(dma_buf, false);
 		goto err;
@@ -373,6 +365,8 @@ int msm_audio_ion_alloc(struct dma_buf **dma_buf, size_t bufsz,
 {
 	int rc = -EINVAL;
 	unsigned long err_ion_ptr = 0;
+	struct dma_heap *heap = NULL;
+	struct dma_buf_map *dma_vmap = NULL;
 
 	if (!(msm_audio_ion_data.device_status & MSM_AUDIO_ION_PROBED)) {
 		pr_debug("%s:probe is not done, deferred\n", __func__);
@@ -383,27 +377,49 @@ int msm_audio_ion_alloc(struct dma_buf **dma_buf, size_t bufsz,
 		return -EINVAL;
 	}
 
+	dma_vmap = kzalloc(sizeof(*dma_vmap), GFP_KERNEL);
+	if (!dma_vmap) {
+		rc = -ENOMEM;
+		goto err;
+	}
+
 	if (msm_audio_ion_data.smmu_enabled == true) {
 		pr_debug("%s: system heap is used\n", __func__);
-		*dma_buf = ion_alloc(bufsz, ION_HEAP(ION_SYSTEM_HEAP_ID), 0);
+		heap = dma_heap_find("qcom,system-uncached");
+		if (!heap) {
+			pr_err("Unable to find the system-uncached heap\n");
+			kfree(dma_vmap);
+			goto err;
+		}
 	} else {
 		pr_debug("%s: audio heap is used\n", __func__);
-		*dma_buf = ion_alloc(bufsz, ION_HEAP(ION_AUDIO_HEAP_ID), 0);
+		heap = dma_heap_find("qcom,audio");
+		if (!heap) {
+			pr_err("Unable to find the audio heap\n");
+			kfree(dma_vmap);
+			goto err;
+		}
 	}
+
+	*dma_buf = dma_heap_buffer_alloc(heap, bufsz, 0, 0);
 	if (IS_ERR_OR_NULL((void *)(*dma_buf))) {
 		if (IS_ERR((void *)(*dma_buf)))
 			err_ion_ptr = PTR_ERR((int *)(*dma_buf));
 		pr_err("%s: ION alloc fail err ptr=%ld, smmu_enabled=%d\n",
 		       __func__, err_ion_ptr, msm_audio_ion_data.smmu_enabled);
 		rc = -ENOMEM;
+		kfree(dma_vmap);
 		goto err;
 	}
 
-	rc = msm_audio_ion_map_buf(*dma_buf, paddr, plen, vaddr);
+	rc = msm_audio_ion_map_buf(*dma_buf, paddr, plen, dma_vmap);
 	if (rc) {
 		pr_err("%s: failed to map ION buf, rc = %d\n", __func__, rc);
+		kfree(dma_vmap);
 		goto err;
 	}
+
+	*vaddr = dma_vmap->vaddr;
 	pr_debug("%s: mapped address = %pK, size=%zd\n", __func__,
 		*vaddr, bufsz);
 
@@ -461,7 +477,7 @@ EXPORT_SYMBOL(msm_audio_ion_dma_map);
  * @bufsz: buffer size
  * @paddr: Physical address to be assigned with allocated region
  * @plen: length of allocated region to be assigned
- * @vaddr: virtual address to be assigned
+ * @dma_vmap: Virtual mapping vmap pointer to be assigned
  *
  * Returns 0 on success or error on failure
  */
@@ -470,6 +486,7 @@ int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
 			dma_addr_t *paddr, size_t *plen, void **vaddr)
 {
 	int rc = 0;
+	struct dma_buf_map *dma_vmap = NULL;
 
 	if (!(msm_audio_ion_data.device_status & MSM_AUDIO_ION_PROBED)) {
 		pr_debug("%s: probe is not done, deferred\n", __func__);
@@ -480,6 +497,10 @@ int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
 		pr_err("%s: Invalid params\n", __func__);
 		return -EINVAL;
 	}
+
+	dma_vmap = kzalloc(sizeof(*dma_vmap), GFP_KERNEL);
+	if (!dma_vmap)
+		return -ENOMEM;
 
 	/* bufsz should be 0 and fd shouldn't be 0 as of now */
 	*dma_buf = dma_buf_get(fd);
@@ -499,11 +520,13 @@ int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
 		}
 	}
 
-	rc = msm_audio_ion_map_buf(*dma_buf, paddr, plen, vaddr);
+	rc = msm_audio_ion_map_buf(*dma_buf, paddr, plen, dma_vmap);
 	if (rc) {
 		pr_err("%s: failed to map ION buf, rc = %d\n", __func__, rc);
 		goto err;
 	}
+
+	*vaddr = dma_vmap->vaddr;
 	pr_debug("%s: mapped address = %pK, size=%zd\n", __func__,
 		*vaddr, bufsz);
 
@@ -512,6 +535,7 @@ int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
 err_ion_flag:
 	dma_buf_put(*dma_buf);
 err:
+	kfree(dma_vmap);
 	*dma_buf = NULL;
 	return rc;
 }
@@ -677,9 +701,14 @@ int msm_audio_ion_mmap(struct audio_buffer *abuff,
 	page = sg_page(table->sgl);
 	if (page) {
 		pr_debug("%s: page is NOT null\n", __func__);
-		for_each_sg(table->sgl, sg, table->nents, i) {
+		for_each_sg(table->sgl, sg, table->orig_nents, i) {
 			unsigned long remainder = vma->vm_end - addr;
-			unsigned long len = sg->length;
+			unsigned long len;
+			if (!sg) {
+				pr_err("%s: sg is NULL\n", __func__);
+				return -EINVAL;
+			}
+			len = sg->length;
 
 			page = sg_page(sg);
 
@@ -711,56 +740,6 @@ int msm_audio_ion_mmap(struct audio_buffer *abuff,
 	return ret;
 }
 EXPORT_SYMBOL(msm_audio_ion_mmap);
-
-/**
- * msm_audio_ion_cache_operations-
- *       Cache operations on cached Audio ION buffers
- *
- * @abuff: audio buf pointer
- * @cache_op: cache operation to be performed
- *
- * Returns 0 on success or error on failure
- */
-int msm_audio_ion_cache_operations(struct audio_buffer *abuff, int cache_op)
-{
-	unsigned long ionflag = 0;
-	int rc = 0;
-
-	if (!abuff) {
-		pr_err("%s: Invalid params: %pK\n", __func__, abuff);
-		return -EINVAL;
-	}
-	rc = dma_buf_get_flags(abuff->dma_buf, &ionflag);
-	if (rc) {
-		pr_err("%s: dma_buf_get_flags failed: %d\n", __func__, rc);
-		goto cache_op_failed;
-	}
-
-	/* Has to be CACHED */
-	if (ionflag & ION_FLAG_CACHED) {
-		/* MSM_AUDIO_ION_INV_CACHES or MSM_AUDIO_ION_CLEAN_CACHES */
-		switch (cache_op) {
-		case MSM_AUDIO_ION_INV_CACHES:
-		case MSM_AUDIO_ION_CLEAN_CACHES:
-			dma_buf_begin_cpu_access(abuff->dma_buf,
-						  DMA_BIDIRECTIONAL);
-			dma_buf_end_cpu_access(abuff->dma_buf,
-						  DMA_BIDIRECTIONAL);
-			break;
-		default:
-			pr_err("%s: Invalid cache operation %d\n",
-			       __func__, cache_op);
-		}
-	} else {
-		pr_err("%s: Cache ops called on uncached buffer: %pK\n",
-			__func__, abuff->dma_buf);
-		rc = -EINVAL;
-	}
-
-cache_op_failed:
-	return rc;
-}
-EXPORT_SYMBOL(msm_audio_ion_cache_operations);
 
 /**
  * msm_audio_populate_upper_32_bits -

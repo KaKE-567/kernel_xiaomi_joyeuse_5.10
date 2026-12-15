@@ -27,7 +27,7 @@
 #include <linux/i2c.h>
 #include <linux/kernel.h>
 #include <linux/gpio.h>
-#include <soc/internal.h>
+#include <internal.h>
 #include <linux/regmap.h>
 #include <asoc/msm-cdc-pinctrl.h>
 #include "wsa881x-analog.h"
@@ -274,8 +274,7 @@ static int wsa881x_i2c_read_device(struct wsa881x_pdata *wsa881x,
 		}
 		pr_debug("read success reg = %x val = %x\n",
 						reg, val);
-	} else if (wsa881x->client[wsa881x_index]) {
-
+	} else {
 		reg_addr = (u8)reg;
 		msg = &wsa881x->xfer_msg[0];
 		msg->addr = wsa881x->client[wsa881x_index]->addr;
@@ -303,9 +302,6 @@ static int wsa881x_i2c_read_device(struct wsa881x_pdata *wsa881x,
 			}
 		}
 		val = dest[0];
-	} else {
-		pr_err("failed for i2c client is not initilized\n");
-		return -EINVAL;
 	}
 	return val;
 }
@@ -420,7 +416,7 @@ static int wsa881x_boost_ctrl(struct snd_soc_component *component, bool enable)
 			snd_soc_component_update_bits(component,
 					WSA881X_BOOST_SLOPE_COMP_ISENSE_FB,
 					0x03, 0x00);
-			if (snd_soc_component_read32(component, WSA881X_OTP_REG_0))
+			if (snd_soc_component_read(component, WSA881X_OTP_REG_0))
 				snd_soc_component_update_bits(component,
 					WSA881X_BOOST_PRESET_OUT1,
 					0xF0, 0x70);
@@ -532,13 +528,13 @@ static int wsa881x_visense_adc_ctrl(struct snd_soc_component *component,
 			snd_soc_component_update_bits(component,
 					WSA881X_ADC_SEL_IBIAS,
 					0x70, 0x40);
-			snd_soc_component_update_bits(component,
-					WSA881X_ADC_EN_SEL_IBIAS,
-					0x07, 0x04);
-			snd_soc_component_update_bits(component,
-					WSA881X_ADC_EN_MODU_V, 0x80, 0x80);
-			snd_soc_component_update_bits(component,
-					WSA881X_ADC_EN_MODU_I, 0x80, 0x80);
+		snd_soc_component_update_bits(component,
+				WSA881X_ADC_EN_SEL_IBIAS,
+				0x07, 0x04);
+		snd_soc_component_update_bits(component,
+				WSA881X_ADC_EN_MODU_V, 0x80, 0x80);
+		snd_soc_component_update_bits(component,
+				WSA881X_ADC_EN_MODU_I, 0x80, 0x80);
 	} else {
 		/* Ensure: Speaker Protection has been stopped */
 		snd_soc_component_update_bits(component,
@@ -810,40 +806,7 @@ static int wsa881x_set_visense(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-static int wsa881x_get_t0_init(struct snd_kcontrol *kcontrol,
-							struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component =
-					snd_soc_kcontrol_component(kcontrol);
-	struct wsa881x_pdata *wsa881x =
-					snd_soc_component_get_drvdata(component);
-	struct wsa881x_tz_priv *pdata = &wsa881x->tz_pdata;
-
-	ucontrol->value.integer.value[0] = pdata->t0_init;
-	dev_dbg(component->dev, "%s: t0 init %d\n", __func__, pdata->t0_init);
-
-	return 0;
-}
-
-static int wsa881x_set_t0_init(struct snd_kcontrol *kcontrol,
-							struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component =
-					snd_soc_kcontrol_component(kcontrol);
-	struct wsa881x_pdata *wsa881x =
-					snd_soc_component_get_drvdata(component);
-	struct wsa881x_tz_priv *pdata = &wsa881x->tz_pdata;
-
-	pdata->t0_init = ucontrol->value.integer.value[0];
-	dev_dbg(component->dev, "%s: t0 init %d\n", __func__, pdata->t0_init);
-
-	return 0;
-}
-
 static const struct snd_kcontrol_new wsa881x_snd_controls[] = {
-	SOC_SINGLE_EXT("WSA T0 Init", SND_SOC_NOPM, 0, 1, 0,
-		wsa881x_get_t0_init, wsa881x_set_t0_init),
-
 	SOC_SINGLE_EXT("BOOST Switch", SND_SOC_NOPM, 0, 1, 0,
 		wsa881x_get_boost, wsa881x_set_boost),
 
@@ -1147,26 +1110,26 @@ static int32_t wsa881x_temp_reg_read(struct snd_soc_component *component,
 		snd_soc_component_update_bits(component,
 					WSA881X_TADC_VALUE_CTL, 0x01, 0x00);
 		wsa_temp_reg->dmeas_msb =
-				snd_soc_component_read32(component,
+				snd_soc_component_read(component,
 							 WSA881X_TEMP_MSB);
 		wsa_temp_reg->dmeas_lsb =
-				snd_soc_component_read32(component,
+				snd_soc_component_read(component,
 							 WSA881X_TEMP_LSB);
 		snd_soc_component_update_bits(component,
 					WSA881X_TADC_VALUE_CTL, 0x01, 0x01);
 	} else {
-		wsa_temp_reg->dmeas_msb = snd_soc_component_read32(component,
+		wsa_temp_reg->dmeas_msb = snd_soc_component_read(component,
 						   WSA881X_TEMP_DOUT_MSB);
-		wsa_temp_reg->dmeas_lsb = snd_soc_component_read32(component,
+		wsa_temp_reg->dmeas_lsb = snd_soc_component_read(component,
 						   WSA881X_TEMP_DOUT_LSB);
 	}
-	wsa_temp_reg->d1_msb = snd_soc_component_read32(component,
+	wsa_temp_reg->d1_msb = snd_soc_component_read(component,
 							WSA881X_OTP_REG_1);
-	wsa_temp_reg->d1_lsb = snd_soc_component_read32(component,
+	wsa_temp_reg->d1_lsb = snd_soc_component_read(component,
 							WSA881X_OTP_REG_2);
-	wsa_temp_reg->d2_msb = snd_soc_component_read32(component,
+	wsa_temp_reg->d2_msb = snd_soc_component_read(component,
 							WSA881X_OTP_REG_3);
-	wsa_temp_reg->d2_lsb = snd_soc_component_read32(component,
+	wsa_temp_reg->d2_lsb = snd_soc_component_read(component,
 							WSA881X_OTP_REG_4);
 
 	ret = wsa881x_resource_acquire(component, false);
@@ -1194,19 +1157,6 @@ static int wsa881x_probe(struct snd_soc_component *component)
 			"client failed\n", __func__);
 		return ret;
 	}
-
-	while (retry) {
-		if (wsa_pdata[wsa881x_index].regmap_flag)
-			break;
-		msleep(100);
-		retry--;
-	}
-	if (!retry) {
-		dev_err(&client->dev, "%s: max retry expired and regmap of\n"
-				"analog slave not initilized\n", __func__);
-		return -EPROBE_DEFER;
-	}
-
 	mutex_init(&wsa_pdata[wsa881x_index].bg_lock);
 	mutex_init(&wsa_pdata[wsa881x_index].res_lock);
 	snprintf(wsa_pdata[wsa881x_index].tz_pdata.name, 100, "%s",
@@ -1218,6 +1168,16 @@ static int wsa881x_probe(struct snd_soc_component *component)
 	wsa_pdata[wsa881x_index].tz_pdata.wsa_temp_reg_read =
 						wsa881x_temp_reg_read;
 	snd_soc_component_set_drvdata(component, &wsa_pdata[wsa881x_index]);
+	while (retry) {
+		if (wsa_pdata[wsa881x_index].regmap[WSA881X_ANALOG_SLAVE]
+							!= NULL)
+			break;
+		msleep(100);
+		retry--;
+	}
+	if (!retry)
+		dev_err(&client->dev, "%s: max retry expired and regmap of\n"
+				"analog slave not initilized\n", __func__);
 	wsa881x_init_thermal(&wsa_pdata[wsa881x_index].tz_pdata);
 	INIT_DELAYED_WORK(&wsa_pdata[wsa881x_index].ocp_ctl_work,
 				wsa881x_ocp_ctl_work);

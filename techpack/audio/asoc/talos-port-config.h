@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _TALOS_PORT_CONFIG
@@ -88,6 +88,7 @@ static struct port_params tx_frame_params_0p6MHz[SWR_MSTR_PORT_LEN] = {
 };
 
 static struct port_params tx_frame_params_wcd937x[SWR_MSTR_PORT_LEN] = {
+	{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00}, /* PCM_OUT */
 	{3, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 1, 0x00, 0x00}, /* TX1 */
 	{3, 1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x00, 0x00}, /* TX2 */
 	{3,  2,  0,  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0x00, 0x00}, /* TX3 */
@@ -101,7 +102,7 @@ static struct swr_mstr_port_map sm_port_map[] = {
 	{RX_MACRO, SWR_UC1, rx_frame_params_dsd},
 	{RX_MACRO, SWR_UC2, rx_frame_params_44p1KHz},
 	{WSA_MACRO, SWR_UC0, wsa_frame_params_default},
-	{WSA_MACRO, SWR_UC1, wsa_frame_params_receiver},
+	{WSA_MACRO, SWR_UC1, wsa_frame_params_default},
 };
 
 static struct swr_mstr_port_map sm_port_map_tavil[] = {
@@ -112,7 +113,7 @@ static struct swr_mstr_port_map sm_port_map_tavil[] = {
 	{RX_MACRO, SWR_UC1, rx_frame_params_dsd},
 	{RX_MACRO, SWR_UC2, rx_frame_params_44p1KHz},
 	{WSA_MACRO, SWR_UC0, wsa_frame_params_default},
-	{WSA_MACRO, SWR_UC1, wsa_frame_params_receiver},
+	{WSA_MACRO, SWR_UC1, wsa_frame_params_default},
 };
 
 static struct swr_mstr_port_map sm_port_map_tasha[] = {
@@ -123,12 +124,11 @@ static struct swr_mstr_port_map sm_port_map_tasha[] = {
 	{RX_MACRO, SWR_UC1, rx_frame_params_dsd},
 	{RX_MACRO, SWR_UC2, rx_frame_params_44p1KHz},
 	{WSA_MACRO, SWR_UC0, wsa_frame_params_default},
-	{WSA_MACRO, SWR_UC1, wsa_frame_params_receiver},
+	{WSA_MACRO, SWR_UC1, wsa_frame_params_default},
 };
 
 static struct swr_mstr_port_map sm_port_map_tavil_wsa[] = {
 	{WSA_MACRO, SWR_UC0, wsa_frame_params_default},
-	{WSA_MACRO, SWR_UC1, wsa_frame_params_receiver},
 };
 
 static struct swr_mstr_port_map sm_port_map_wcd937x[] = {

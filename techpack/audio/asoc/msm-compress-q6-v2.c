@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 
@@ -20,11 +21,11 @@
 #include <sound/initval.h>
 #include <sound/control.h>
 #include <sound/pcm_params.h>
-#include <audio/sound/audio_effects.h>
-#include <audio/sound/audio_compressed_formats.h>
+#include <sound/audio_effects.h>
+#include <sound/audio_compressed_formats.h>
 #include <asm/dma.h>
 #include <linux/dma-mapping.h>
-#include <audio/linux/msm_audio.h>
+#include <linux/msm_audio.h>
 
 #include <sound/timer.h>
 #include <sound/tlv.h>
@@ -39,6 +40,7 @@
 #include <dsp/msm-audio-effects-q6-v2.h>
 #include "msm-pcm-routing-v2.h"
 #include "msm-qti-pp-config.h"
+#include "compress_ext.h"
 
 #define DRV_NAME "msm-compress-q6-v2"
 
@@ -588,7 +590,7 @@ static void compr_event_handler(uint32_t opcode,
 	struct audio_client *ac;
 	uint32_t chan_mode = 0;
 	uint32_t sample_rate = 0;
-	uint64_t bytes_available;
+	uint64_t bytes_available = 0;
 	int stream_id;
 	uint32_t stream_index;
 	unsigned long flags;
@@ -743,7 +745,7 @@ static void compr_event_handler(uint32_t opcode,
 				pr_debug("%s:Send zero size buffer\n", __func__);
 				msm_compr_send_buffer(prtd);
 				prtd->zero_buffer = 1;
-			} else {
+			} else if (atomic_read(&prtd->drain)) {
 				/*
 				 * moving to next stream failed, so reset the gapless state
 				 * set next stream id for the same session so that the same
@@ -762,7 +764,11 @@ static void compr_event_handler(uint32_t opcode,
 				q6asm_stream_cmd_nowait(ac, CMD_EOS, ac->stream_id);
 
 				prtd->cmd_interrupt = 0;
+			} else {
+				pr_debug("%s:underrun, bytes_available is 0\n", __func__);
+				atomic_set(&prtd->xrun, 1);
 			}
+
 		} else if (bytes_available < cstream->runtime->fragment_size) {
 			pr_debug("%s:Partial Buffer Case \n", __func__);
 			atomic_set(&prtd->xrun, 1);
@@ -1977,6 +1983,9 @@ static int msm_compr_playback_open(struct snd_compr_stream *cstream)
 
 	pr_debug("%s: gapless mode %d", __func__, pdata->use_dsp_gapless_mode);
 
+	pr_debug("%s: Enable pause during drain", __func__);
+	snd_compr_use_pause_in_draining(cstream);
+
 	spin_lock_init(&prtd->lock);
 
 	atomic_set(&prtd->eos, 0);
@@ -2098,7 +2107,8 @@ static int msm_compr_capture_open(struct snd_compr_stream *cstream)
 	return 0;
 }
 
-static int msm_compr_open(struct snd_compr_stream *cstream)
+static int msm_compr_open(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream)
 {
 	int ret = 0;
 
@@ -2293,7 +2303,8 @@ static int msm_compr_capture_free(struct snd_compr_stream *cstream)
 	return 0;
 }
 
-static int msm_compr_free(struct snd_compr_stream *cstream)
+static int msm_compr_free(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream)
 {
 	int ret = 0;
 
@@ -2316,7 +2327,8 @@ static bool msm_compr_validate_codec_compr(__u32 codec_id)
 }
 
 /* compress stream operations */
-static int msm_compr_set_params(struct snd_compr_stream *cstream,
+static int msm_compr_set_params(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				struct snd_compr_params *params)
 {
 	struct snd_compr_runtime *runtime = cstream->runtime;
@@ -2549,12 +2561,12 @@ static int msm_compr_wait_for_stream_avail(struct msm_compr_audio *prtd,
 	return rc;
 }
 
-static int msm_compr_trigger(struct snd_compr_stream *cstream, int cmd)
+static int msm_compr_trigger(struct snd_soc_component *component,
+                            struct snd_compr_stream *cstream, int cmd)
 {
 	struct snd_compr_runtime *runtime = cstream->runtime;
 	struct msm_compr_audio *prtd = runtime->private_data;
 	struct snd_soc_pcm_runtime *rtd = cstream->private_data;
-	struct snd_soc_component *component = NULL;
 	struct msm_compr_pdata *pdata = NULL;
 	uint32_t *volume = NULL;
 	struct audio_client *ac = prtd->audio_client;
@@ -2566,7 +2578,6 @@ static int msm_compr_trigger(struct snd_compr_stream *cstream, int cmd)
 	uint32_t stream_index;
 	uint16_t bits_per_sample = 16;
 
-	component = snd_soc_rtdcom_lookup(rtd, DRV_NAME);
 	if (!component) {
 		pr_err("%s: component is NULL\n", __func__);
 		return -EINVAL;
@@ -2950,7 +2961,7 @@ static int msm_compr_trigger(struct snd_compr_stream *cstream, int cmd)
 		}
 #else
 		if ((prtd->bytes_received > prtd->copied_total) &&
-			(prtd->bytes_received < runtime->fragment_size)) {
+			((prtd->bytes_received - prtd->copied_total) < runtime->fragment_size)) {
 			pr_debug("%s: send the only partial buffer to dsp\n",
 					__func__);
 			bytes_to_write = prtd->bytes_received
@@ -3075,13 +3086,12 @@ static int msm_compr_trigger(struct snd_compr_stream *cstream, int cmd)
 	return rc;
 }
 
-static int msm_compr_pointer(struct snd_compr_stream *cstream,
-					struct snd_compr_tstamp *arg)
+static int msm_compr_pointer(struct snd_soc_component *component,
+			    struct snd_compr_stream *cstream,
+			    struct snd_compr_tstamp *arg)
 {
 	struct snd_compr_runtime *runtime = cstream->runtime;
-	struct snd_soc_pcm_runtime *rtd = cstream->private_data;
 	struct msm_compr_audio *prtd = runtime->private_data;
-	struct snd_soc_component *component = NULL;
 	struct msm_compr_pdata *pdata = NULL;
 	struct snd_compr_tstamp tstamp;
 	uint64_t timestamp = 0;
@@ -3089,7 +3099,6 @@ static int msm_compr_pointer(struct snd_compr_stream *cstream,
 	unsigned long flags;
 	uint32_t gapless_transition;
 
-	component = snd_soc_rtdcom_lookup(rtd, DRV_NAME);
 	if (!component) {
 		pr_err("%s: component is NULL\n", __func__);
 		return -EINVAL;
@@ -3166,7 +3175,8 @@ static int msm_compr_pointer(struct snd_compr_stream *cstream,
 	return 0;
 }
 
-static int msm_compr_ack(struct snd_compr_stream *cstream,
+static int msm_compr_ack(struct snd_soc_component *component,
+			struct snd_compr_stream *cstream,
 			size_t count)
 {
 	struct snd_compr_runtime *runtime = cstream->runtime;
@@ -3319,7 +3329,8 @@ static int msm_compr_capture_copy(struct snd_compr_stream *cstream,
 	return count;
 }
 
-static int msm_compr_copy(struct snd_compr_stream *cstream,
+static int msm_compr_copy(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				char __user *buf, size_t count)
 {
 	int ret = 0;
@@ -3332,7 +3343,8 @@ static int msm_compr_copy(struct snd_compr_stream *cstream,
 	return ret;
 }
 
-static int msm_compr_get_caps(struct snd_compr_stream *cstream,
+static int msm_compr_get_caps(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				struct snd_compr_caps *arg)
 {
 	struct snd_compr_runtime *runtime = cstream->runtime;
@@ -3350,7 +3362,8 @@ static int msm_compr_get_caps(struct snd_compr_stream *cstream,
 	return ret;
 }
 
-static int msm_compr_get_codec_caps(struct snd_compr_stream *cstream,
+static int msm_compr_get_codec_caps(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				struct snd_compr_codec_caps *codec)
 {
 	pr_debug("%s\n", __func__);
@@ -3404,7 +3417,8 @@ static int msm_compr_get_codec_caps(struct snd_compr_stream *cstream,
 	return 0;
 }
 
-static int msm_compr_set_metadata(struct snd_compr_stream *cstream,
+static int msm_compr_set_metadata(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				struct snd_compr_metadata *metadata)
 {
 	struct msm_compr_audio *prtd;
@@ -3464,7 +3478,8 @@ static int msm_compr_set_metadata(struct snd_compr_stream *cstream,
 	return 0;
 }
 
-static int msm_compr_get_metadata(struct snd_compr_stream *cstream,
+static int msm_compr_get_metadata(struct snd_soc_component *component,
+				struct snd_compr_stream *cstream,
 				struct snd_compr_metadata *metadata)
 {
 	struct msm_compr_audio *prtd;
@@ -4141,7 +4156,7 @@ static int msm_compr_channel_map_put(struct snd_kcontrol *kcontrol,
 
 	pr_debug("%s: fe_id- %llu\n", __func__, fe_id);
 
-	if (fe_id >= MSM_FRONTEND_DAI_MM_SIZE) {
+	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
 		pr_err("%s Received out of bounds fe_id %llu\n",
 			__func__, fe_id);
 		rc = -EINVAL;
@@ -4183,7 +4198,7 @@ static int msm_compr_channel_map_get(struct snd_kcontrol *kcontrol,
 	int rc = 0, i;
 
 	pr_debug("%s: fe_id- %llu\n", __func__, fe_id);
-	if (fe_id >= MSM_FRONTEND_DAI_MM_SIZE) {
+	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
 		pr_err("%s: Received out of bounds fe_id %llu\n",
 			__func__, fe_id);
 		rc = -EINVAL;
@@ -5721,7 +5736,7 @@ int msm_compr_new(struct snd_soc_pcm_runtime *rtd, int num)
 }
 EXPORT_SYMBOL(msm_compr_new);
 
-static struct snd_compr_ops msm_compr_ops = {
+static struct snd_compress_ops msm_compr_ops = {
 	.open			= msm_compr_open,
 	.free			= msm_compr_free,
 	.trigger		= msm_compr_trigger,
@@ -5729,9 +5744,6 @@ static struct snd_compr_ops msm_compr_ops = {
 	.set_params		= msm_compr_set_params,
 	.set_metadata		= msm_compr_set_metadata,
 	.get_metadata		= msm_compr_get_metadata,
-#if IS_ENABLED(CONFIG_AUDIO_QGKI)
-	.set_next_track_param	= msm_compr_set_next_track_param,
-#endif /* CONFIG_AUDIO_QGKI */
 	.ack			= msm_compr_ack,
 	.copy			= msm_compr_copy,
 	.get_caps		= msm_compr_get_caps,
@@ -5741,7 +5753,7 @@ static struct snd_compr_ops msm_compr_ops = {
 static struct snd_soc_component_driver msm_soc_component = {
 	.name		= DRV_NAME,
 	.probe		= msm_compr_probe,
-	.compr_ops	= &msm_compr_ops,
+	.compress_ops	= &msm_compr_ops,
 };
 
 static int msm_compr_dev_probe(struct platform_device *pdev)
