@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-only
+AUDIO_ROOT := $(srctree)/techpack/audio
+
+ifeq ($(CONFIG_SC_GCC_7180), y)
+include $(AUDIO_ROOT)/config/atollauto.conf
+LINUXINCLUDE += -include $(AUDIO_ROOT)/config/atollautoconf.h
+endif
+
+USERINCLUDE += -I$(AUDIO_ROOT)/include/uapi
+LINUXINCLUDE += -I$(AUDIO_ROOT)/include/uapi \
+		-I$(AUDIO_ROOT)/include/uapi/audio \
+		-I$(AUDIO_ROOT)/include/asoc \
+		-I$(AUDIO_ROOT)/include
+
+ccflags-y += -Wno-error -Wno-strict-prototypes
+
+obj-y += soc/
+obj-y += dsp/
+obj-y += ipc/
+obj-y += asoc/

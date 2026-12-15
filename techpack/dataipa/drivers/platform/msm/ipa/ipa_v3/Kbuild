@@ -1,0 +1,20 @@
+DATAIPADRVTOP := $(srctree)/techpack/dataipa/drivers/platform/msm
+include $(srctree)/techpack/dataipa/config/atoll_dataipa.conf
+ccflags-y += -include $(srctree)/techpack/dataipa/config/atoll_dataipa.h \
+	-I$(DATAIPADRVTOP)/include \
+	-I$(DATAIPADRVTOP)/include/linux \
+	-I$(DATAIPADRVTOP)/include/uapi \
+	-I$(DATAIPADRVTOP)/gsi \
+	-I$(DATAIPADRVTOP)/gsi/gsihal \
+	-I$(DATAIPADRVTOP)/ipa \
+	-I$(DATAIPADRVTOP)/ipa/ipa_v3 \
+	-I$(DATAIPADRVTOP)/ipa/ipa_v3/ipahal \
+	-I$(DATAIPADRVTOP)/ipa/ipa_clients \
+	-I$(DATAIPADRVTOP)/ipa/ipa_v3/dump \
+	-I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa4.5 \
+	-Wno-error -Wno-strict-prototypes
+
+# SPDX-License-Identifier: GPL-2.0-only
+
+obj-$(CONFIG_IPA3_MHI_PRIME_MANAGER) += ipampmm.o
+ipampmm-objs := ipa_mpm.o

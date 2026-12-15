@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# ignore all direct subdirs except stub and display
+# ignore all direct subdirs except stub, display, audio, camera, dataipa
 /*/
 !/stub/
 !/display/
+!/audio/
+!/camera/
+!/dataipa/

@@ -567,11 +567,11 @@
 };
 
 &venus {
-	status = "disabled";
+	status = "okay";
 };
 
 &videocc {
-	status = "disabled";
+	status = "okay";
 };
 
 &wifi {

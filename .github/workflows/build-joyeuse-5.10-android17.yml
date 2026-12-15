@@ -116,7 +116,13 @@ jobs:
             drivers/clk/qcom/dispcc-sc7180.o \
             drivers/clk/qcom/gpucc-sc7180.o \
             drivers/clk/qcom/mdss/ \
+            drivers/char/adsprpc.o \
+            drivers/net/ethernet/qualcomm/rmnet/ \
             techpack/display/msm/ \
+            techpack/dataipa/ \
+            techpack/camera/ \
+            techpack/audio/ \
+            drivers/staging/qcacld-3.0/ \
             qcom/cust-atoll-ab.dtb \
             2>&1 | tee logs/preflight.log
 
