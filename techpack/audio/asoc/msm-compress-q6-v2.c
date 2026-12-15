@@ -1,3 +1,4 @@
+#include <linux/version.h>
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
@@ -1984,7 +1985,9 @@ static int msm_compr_playback_open(struct snd_compr_stream *cstream)
 	pr_debug("%s: gapless mode %d", __func__, pdata->use_dsp_gapless_mode);
 
 	pr_debug("%s: Enable pause during drain", __func__);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 13, 0)
 	snd_compr_use_pause_in_draining(cstream);
+#endif
 
 	spin_lock_init(&prtd->lock);
 
