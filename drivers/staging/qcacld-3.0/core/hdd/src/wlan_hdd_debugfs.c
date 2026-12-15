@@ -25,7 +25,7 @@
  * wlan_wcnss/pattern_gen to configure periodic TX patterns.
  */
 
-#ifdef WLAN_OPEN_SOURCE
+#ifdef WLAN_DEBUGFS
 #include "osif_sync.h"
 #include <wlan_hdd_includes.h>
 #include <wlan_hdd_debugfs.h>
@@ -569,4 +569,4 @@ void hdd_debugfs_exit(struct hdd_adapter *adapter)
 {
 	debugfs_remove_recursive(adapter->debugfs_phy);
 }
-#endif /* #ifdef WLAN_OPEN_SOURCE */
+#endif /* #ifdef WLAN_DEBUGFS */
