@@ -1,0 +1,666 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Qualcomm CLO 5.10 Display (SDE + DSI v2.4 + 10nm PHY v3.0 + 10nm PLL)
+ * and GPU (KGSL Adreno 618 + GMU + SMMU v2) nodes for joyeuse (SM7125 / atoll).
+ */
+
+#include <dt-bindings/clock/mdss-10nm-pll-clk.h>
+
+&tlmm {
+	sde_te_active: sde-te-active {
+		pinmux {
+			pins = "gpio10";
+			function = "mdp_vsync";
+		};
+		pinconf {
+			pins = "gpio10";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+
+	sde_te_suspend: sde-te-suspend {
+		pinmux {
+			pins = "gpio10";
+			function = "mdp_vsync";
+		};
+		pinconf {
+			pins = "gpio10";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&pm6150l_gpio {
+	disp_reset_active: disp-reset-active {
+		pins = "gpio3";
+		function = "normal";
+		output-high;
+		power-source = <0>;
+	};
+};
+
+&dispcc {
+	clocks = <&rpmhcc RPMH_CXO_CLK>,
+		 <&gcc GCC_DISP_GPLL0_CLK_SRC>,
+		 <&mdss_dsi0_pll BYTECLK_MUX_0_CLK>,
+		 <&mdss_dsi0_pll PCLK_MUX_0_CLK>,
+		 <0>,
+		 <0>;
+	clock-names = "bi_tcxo",
+		      "gcc_disp_gpll0_clk_src",
+		      "dsi0_phy_pll_out_byteclk",
+		      "dsi0_phy_pll_out_dsiclk",
+		      "dp_phy_pll_link_clk",
+		      "dp_phy_pll_vco_div_clk";
+	status = "okay";
+};
+
+&gpucc {
+	status = "okay";
+};
+
+&adreno_smmu {
+	/delete-property/ power-domains;
+	status = "okay";
+};
+
+&soc {
+	/* ================= CLO GDSC Regulators ================= */
+	mdss_core_gdsc: qcom,gdsc@af03000 {
+		compatible = "qcom,gdsc";
+		regulator-name = "mdss_core_gdsc";
+		reg = <0 0x0af03000 0 0x4>;
+		qcom,poll-cfg-gdscr;
+		qcom,support-hw-trigger;
+		proxy-supply = <&mdss_core_gdsc>;
+		qcom,proxy-consumer-enable;
+		status = "okay";
+	};
+
+	gpu_cx_hw_ctrl: syscon@5091540 {
+		compatible = "syscon";
+		reg = <0 0x05091540 0 0x4>;
+	};
+
+	gpu_gx_domain_addr: syscon@5091508 {
+		compatible = "syscon";
+		reg = <0 0x05091508 0 0x4>;
+	};
+
+	gpu_gx_sw_reset: syscon@5091008 {
+		compatible = "syscon";
+		reg = <0 0x05091008 0 0x4>;
+	};
+
+	gpu_cx_gdsc: qcom,gdsc@509106c {
+		compatible = "qcom,gdsc";
+		regulator-name = "gpu_cx_gdsc";
+		reg = <0 0x0509106c 0 0x4>;
+		hw-ctrl-addr = <&gpu_cx_hw_ctrl>;
+		qcom,no-status-check-on-disable;
+		qcom,gds-timeout = <500>;
+		qcom,clk-dis-wait-val = <8>;
+		status = "okay";
+	};
+
+	gpu_gx_gdsc: qcom,gdsc@509100c {
+		compatible = "qcom,gdsc";
+		regulator-name = "gpu_gx_gdsc";
+		reg = <0 0x0509100c 0 0x4>;
+		qcom,poll-cfg-gdscr;
+		domain-addr = <&gpu_gx_domain_addr>;
+		sw-reset = <&gpu_gx_sw_reset>;
+		qcom,skip-disable-before-sw-enable;
+		status = "okay";
+	};
+
+	/* ================= CLO 10nm DSI PLL ================= */
+	mdss_dsi0_pll: qcom,mdss_dsi_pll@ae94a00 {
+		compatible = "qcom,mdss_dsi_pll_10nm";
+		label = "MDSS DSI 0 PLL";
+		cell-index = <0>;
+		#clock-cells = <1>;
+		reg = <0 0x0ae94a00 0 0x1e0>,
+		      <0 0x0ae94400 0 0x800>,
+		      <0 0x0af03000 0 0x8>,
+		      <0 0x0ae94200 0 0x100>;
+		reg-names = "pll_base", "phy_base", "gdsc_base",
+			    "dynamic_pll_base";
+		clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>;
+		clock-names = "iface_clk";
+		clock-rate = <0>;
+		memory-region = <&dfps_data_memory>;
+		gdsc-supply = <&mdss_core_gdsc>;
+		qcom,dsi-pll-ssc-en;
+		qcom,dsi-pll-ssc-mode = "down-spread";
+		qcom,platform-supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			qcom,platform-supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "gdsc";
+				qcom,supply-min-voltage = <0>;
+				qcom,supply-max-voltage = <0>;
+				qcom,supply-enable-load = <0>;
+				qcom,supply-disable-load = <0>;
+			};
+		};
+	};
+
+	/* ================= CLO SDE Display KMS ================= */
+	mdss_mdp: qcom,mdss_mdp@ae00000 {
+		compatible = "qcom,sde-kms";
+		reg = <0 0x0ae00000 0 0x84208>,
+		      <0 0x0aeb0000 0 0x2008>,
+		      <0 0x0aeac000 0 0x214>,
+		      <0 0x0ae8f000 0 0x02c>;
+		reg-names = "mdp_phys", "vbif_phys", "regdma_phys", "sid_phys";
+
+		clocks = <&gcc GCC_DISP_AHB_CLK>,
+			 <&gcc GCC_DISP_HF_AXI_CLK>,
+			 <&dispcc DISP_CC_MDSS_AHB_CLK>,
+			 <&dispcc DISP_CC_MDSS_MDP_CLK>,
+			 <&dispcc DISP_CC_MDSS_VSYNC_CLK>,
+			 <&dispcc DISP_CC_MDSS_MDP_LUT_CLK>,
+			 <&dispcc DISP_CC_MDSS_ROT_CLK>;
+		clock-names = "gcc_iface", "gcc_bus", "iface_clk",
+			      "core_clk", "vsync_clk", "lut_clk", "rot_clk";
+		clock-rate = <0 0 0 300000000 19200000 200000000 200000000>;
+		clock-max-rate = <0 0 0 460000000 19200000 460000000 460000000>;
+
+		gdsc-supply = <&mdss_core_gdsc>;
+		qcom,supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			qcom,supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "gdsc";
+				qcom,supply-min-voltage = <0>;
+				qcom,supply-max-voltage = <0>;
+				qcom,supply-enable-load = <0>;
+				qcom,supply-disable-load = <0>;
+			};
+		};
+
+		interconnects =
+			<&mmss_noc MASTER_MDP0 0 &mc_virt SLAVE_EBI1 0>,
+			<&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_DISPLAY_CFG 0>;
+		interconnect-names = "qcom,sde-data-bus", "qcom,sde-reg-bus";
+		qcom,sde-reg-bus,vectors-KBps =
+			<0 0>,
+			<0 76800>,
+			<0 150000>,
+			<0 300000>;
+
+		interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		iommus = <&apps_smmu 0x800 0x2>;
+		memory-region = <&cont_splash_memory>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#power-domain-cells = <0>;
+
+		connectors = <&sde_dsi>;
+
+		/* ATOLL / SM7125 SDE HW catalog */
+		qcom,sde-off = <0x1000>;
+		qcom,sde-len = <0x494>;
+
+		qcom,sde-ctl-off = <0x2000 0x2200 0x2400>;
+		qcom,sde-ctl-size = <0x1dc>;
+		qcom,sde-ctl-display-pref = "primary", "none", "none";
+
+		qcom,sde-mixer-off = <0x45000 0x46000>;
+		qcom,sde-mixer-size = <0x320>;
+		qcom,sde-mixer-display-pref = "primary", "none";
+		qcom,sde-mixer-cwb-pref = "none", "cwb";
+
+		qcom,sde-dspp-top-off = <0x1300>;
+		qcom,sde-dspp-top-size = <0x80>;
+		qcom,sde-dspp-off = <0x55000>;
+		qcom,sde-dspp-size = <0x1800>;
+
+		qcom,sde-intf-off = <0x6b000 0x6b800>;
+		qcom,sde-intf-size = <0x2c0>;
+		qcom,sde-intf-type = "dp", "dsi";
+		qcom,sde-intf-display-pref = "none", "primary";
+
+		qcom,sde-pp-off = <0x71000 0x71800>;
+		qcom,sde-pp-size = <0xd4>;
+		qcom,sde-pp-slave = <0x0 0x0>;
+		qcom,sde-te2-off = <0x0 0x0>;
+		qcom,sde-te2-size = <0x0>;
+		qcom,sde-dither-off = <0x30e0 0x30e0>;
+		qcom,sde-dither-version = <0x00010000>;
+		qcom,sde-dither-size = <0x20>;
+
+		qcom,sde-sspp-type = "vig", "dma", "dma", "dma";
+		qcom,sde-sspp-off = <0x5000 0x25000 0x27000 0x29000>;
+		qcom,sde-sspp-src-size = <0x1f0>;
+		qcom,sde-sspp-xin-id = <0 1 5 9>;
+		qcom,sde-sspp-excl-rect = <0 1 1 1>;
+		qcom,sde-sspp-smart-dma-priority = <0 1 2 3>;
+		qcom,sde-sspp-clk-ctrl = <0x2ac 0>, <0x2ac 8>,
+					 <0x2b4 8>, <0x2bc 8>;
+		qcom,sde-sspp-csc-off = <0x1a00>;
+		qcom,sde-csc-type = "csc-10bit";
+		qcom,sde-qseed-type = "qseedv3lite";
+		qcom,sde-sspp-qseed-off = <0xa00>;
+		qcom,sde-mixer-linewidth = <2560>;
+		qcom,sde-sspp-linewidth = <2160>;
+		qcom,sde-vig-sspp-linewidth = <4096>;
+		qcom,sde-wb-linewidth = <1920>;
+		qcom,sde-mixer-blendstages = <0x7>;
+		qcom,sde-highest-bank-bit = <0x1>;
+		qcom,sde-ubwc-version = <0x200>;
+		qcom,sde-ubwc-bw-calc-version = <0x1>;
+		qcom,sde-ubwc-static = <0x1e>;
+		qcom,sde-panic-per-pipe;
+		qcom,sde-smart-panel-align-mode = <0xc>;
+		qcom,sde-has-cdp;
+		qcom,sde-has-src-split;
+		qcom,sde-pipe-order-version = <0x1>;
+		qcom,sde-has-dim-layer;
+		qcom,sde-has-idle-pc;
+
+		qcom,sde-max-bw-low-kbps = <3900000>;
+		qcom,sde-max-bw-high-kbps = <5500000>;
+		qcom,sde-min-core-ib-kbps = <2400000>;
+		qcom,sde-min-llcc-ib-kbps = <800000>;
+		qcom,sde-min-dram-ib-kbps = <800000>;
+		qcom,sde-dram-channels = <2>;
+		qcom,sde-num-nrt-paths = <0>;
+
+		qcom,sde-vbif-off = <0>;
+		qcom,sde-vbif-size = <0x1040>;
+		qcom,sde-vbif-id = <0>;
+		qcom,sde-vbif-memtype-0 = <3 3 3 3 3 3 3 3>;
+		qcom,sde-vbif-memtype-1 = <3 3 3 3 3 3>;
+		qcom,sde-vbif-qos-rt-remap = <3 3 4 4 5 5 6 6>;
+		qcom,sde-vbif-qos-nrt-remap = <3 3 3 3 3 3 3 3>;
+		qcom,sde-vbif-qos-cwb-remap = <3 3 4 4 5 5 6 3>;
+		qcom,sde-vbif-qos-lutdma-remap = <3 3 3 3 4 4 4 4>;
+
+		qcom,sde-danger-lut = <0x000000ff 0x0000ffff
+				       0x00000000 0x00000000 0x0000ffff>;
+		qcom,sde-safe-lut-linear = <0 0xfff0>;
+		qcom,sde-safe-lut-macrotile = <0 0xff00>;
+		qcom,sde-safe-lut-macrotile-qseed = <0 0xff00>;
+		qcom,sde-safe-lut-nrt = <0 0xffff>;
+		qcom,sde-safe-lut-cwb = <0 0x3ff>;
+		qcom,sde-qos-lut-linear = <0 0x00112222 0x22335777>;
+		qcom,sde-qos-lut-macrotile = <0 0x00112233 0x44556677>;
+		qcom,sde-qos-lut-macrotile-qseed = <0 0x00112233 0x66777777>;
+		qcom,sde-qos-lut-nrt = <0 0x00000000 0x00000000>;
+		qcom,sde-qos-lut-cwb = <0 0x66666541 0x00000000>;
+		qcom,sde-cdp-setting = <1 1>, <1 0>;
+		qcom,sde-qos-cpu-mask = <0x3>;
+		qcom,sde-qos-cpu-dma-latency = <300>;
+
+		qcom,sde-reg-dma-off = <0>;
+		qcom,sde-reg-dma-version = <0x00010002>;
+		qcom,sde-reg-dma-trigger-off = <0x119c>;
+		qcom,sde-reg-dma-xin-id = <7>;
+		qcom,sde-reg-dma-clk-ctrl = <0x2bc 20>;
+		qcom,sde-secure-sid-mask = <0x801>;
+
+		smmu_sde_sec: qcom,smmu_sde_sec_cb {
+			compatible = "qcom,smmu_sde_sec";
+			iommus = <&apps_smmu 0x801 0x0>;
+		};
+	};
+
+	mdss_dsi0: qcom,mdss_dsi_ctrl0@ae94000 {
+		compatible = "qcom,dsi-ctrl-hw-v2.4";
+		label = "dsi-ctrl-0";
+		cell-index = <0>;
+		reg = <0 0x0ae94000 0 0x400>,
+		      <0 0x0af08000 0 0x4>;
+		reg-names = "dsi_ctrl", "disp_cc_base";
+		interrupt-parent = <&mdss_mdp>;
+		interrupts = <4 0>;
+		vdda-1p2-supply = <&vreg_l3c_1p2>;
+		clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
+			 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
+			 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
+			 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
+			 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>,
+			 <&dispcc DISP_CC_MDSS_ESC0_CLK>;
+		clock-names = "byte_clk", "byte_clk_rcg", "byte_intf_clk",
+			      "pixel_clk", "pixel_clk_rcg", "esc_clk";
+
+		qcom,ctrl-supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			qcom,ctrl-supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "vdda-1p2";
+				qcom,supply-min-voltage = <1200000>;
+				qcom,supply-max-voltage = <1200000>;
+				qcom,supply-enable-load = <21800>;
+				qcom,supply-disable-load = <0>;
+			};
+		};
+	};
+
+	mdss_dsi_phy0: qcom,mdss_dsi_phy0@ae94400 {
+		compatible = "qcom,dsi-phy-v3.0";
+		label = "dsi-phy-0";
+		cell-index = <0>;
+		reg = <0 0x0ae94400 0 0x7c0>,
+		      <0 0x0ae94200 0 0x100>;
+		reg-names = "dsi_phy", "dyn_refresh_base";
+		vdda-0p9-supply = <&vreg_l4a_0p8>;
+		qcom,platform-strength-ctrl = [55 03
+					       55 03
+					       55 03
+					       55 03
+					       55 00];
+		qcom,platform-lane-config = [00 00 00 00
+					     00 00 00 00
+					     00 00 00 00
+					     00 00 00 00
+					     00 00 00 80];
+		qcom,platform-regulator-settings = [1d 1d 1d 1d 1d];
+		qcom,panel-allow-phy-poweroff;
+		qcom,phy-supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			qcom,phy-supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "vdda-0p9";
+				qcom,supply-min-voltage = <880000>;
+				qcom,supply-max-voltage = <880000>;
+				qcom,supply-enable-load = <36000>;
+				qcom,supply-disable-load = <0>;
+			};
+		};
+	};
+
+	dsi_panel_pwr_supply: dsi-panel-pwr-supply {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,panel-supply-entry@0 {
+			reg = <0>;
+			qcom,supply-name = "vddio";
+			qcom,supply-min-voltage = <1800000>;
+			qcom,supply-max-voltage = <1904000>;
+			qcom,supply-enable-load = <32000>;
+			qcom,supply-disable-load = <80>;
+			qcom,supply-post-on-sleep = <1>;
+			qcom,supply-pre-off-sleep = <15>;
+		};
+
+		qcom,panel-supply-entry@1 {
+			reg = <1>;
+			qcom,supply-name = "lab";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-pre-off-sleep = <10>;
+			qcom,supply-post-on-sleep = <3>;
+		};
+
+		qcom,panel-supply-entry@2 {
+			reg = <2>;
+			qcom,supply-name = "ibb";
+			qcom,supply-min-voltage = <4600000>;
+			qcom,supply-max-voltage = <6000000>;
+			qcom,supply-enable-load = <100000>;
+			qcom,supply-disable-load = <100>;
+			qcom,supply-pre-off-sleep = <4>;
+		};
+	};
+
+	sde_dsi: qcom,dsi-display-primary {
+		compatible = "qcom,dsi-display";
+		label = "primary";
+		qcom,mdp = <&mdss_mdp>;
+		qcom,dsi-ctrl = <&mdss_dsi0>;
+		qcom,dsi-phy = <&mdss_dsi_phy0>;
+		qcom,dsi-default-panel = <&dsi_ft8756_huaxing_video>;
+
+		clocks = <&mdss_dsi0_pll BYTECLK_MUX_0_CLK>,
+			 <&mdss_dsi0_pll PCLK_MUX_0_CLK>;
+		clock-names = "pll_byte_clk0", "pll_dsi_clk0";
+
+		pinctrl-names = "panel_active", "panel_suspend";
+		pinctrl-0 = <&sde_te_active &disp_reset_active>;
+		pinctrl-1 = <&sde_te_suspend>;
+
+		qcom,platform-te-gpio = <&tlmm 10 0>;
+		qcom,platform-reset-gpio = <&pm6150l_gpio 3 0>;
+		qcom,panel-te-source = <0>;
+
+		vddio-supply = <&vreg_l18a_2p8>;
+		lab-supply = <&lcdb_ldo_vreg>;
+		ibb-supply = <&lcdb_ncp_vreg>;
+	};
+
+	/* ================= CLO KGSL Adreno 618 GPU ================= */
+	msm_gpu: qcom,kgsl-3d0@5000000 {
+		label = "kgsl-3d0";
+		compatible = "qcom,kgsl-3d0", "qcom,kgsl-3d";
+		status = "okay";
+
+		reg = <0 0x05000000 0 0x40000>,
+		      <0 0x05061000 0 0x800>,
+		      <0 0x0509e000 0 0x1000>,
+		      <0 0x00780000 0 0x6300>;
+		reg-names = "kgsl_3d0_reg_memory", "cx_dbgc",
+			    "cx_misc", "qfprom_memory";
+
+		interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "kgsl_3d0_irq";
+		qcom,id = <0>;
+		qcom,chipid = <0x06010800>;
+		qcom,gpu-model = "Adreno618v1";
+
+		qcom,idle-timeout = <64>;
+		qcom,no-nap;
+		qcom,highest-bank-bit = <14>;
+		qcom,min-access-length = <32>;
+		qcom,ubwc-mode = <2>;
+		qcom,snapshot-size = <0x100000>;
+		#cooling-cells = <2>;
+
+		clocks = <&gpucc GPU_CC_CXO_CLK>,
+			 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+			 <&gpucc GPU_CC_CX_GMU_CLK>;
+		clock-names = "rbbmtimer_clk", "mem_clk",
+			      "mem_iface_clk", "gmu_clk";
+
+		interconnects = <&gem_noc MASTER_GFX3D 0 &mc_virt SLAVE_EBI1 0>;
+		interconnect-names = "gpu_icc_path";
+		qcom,bus-table-ddr = <0 400000 800000 1200000 1804000
+				      2188000 2724000 3300000 4068000
+				      5412000 6220000 7216000 8532000>;
+
+		regulator-names = "vddcx", "vdd";
+		vddcx-supply = <&gpu_cx_gdsc>;
+		vdd-supply = <&gpu_gx_gdsc>;
+
+		qcom,gpu-speed-bin = <0x6004 0x1fe00000 21>;
+
+		qcom,gpu-mempools {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,gpu-mempools";
+
+			qcom,gpu-mempool@0 {
+				reg = <0>;
+				qcom,mempool-page-size = <4096>;
+				qcom,mempool-allocate;
+			};
+			qcom,gpu-mempool@1 {
+				reg = <1>;
+				qcom,mempool-page-size = <8192>;
+				qcom,mempool-allocate;
+			};
+			qcom,gpu-mempool@2 {
+				reg = <2>;
+				qcom,mempool-page-size = <65536>;
+				qcom,mempool-reserved = <256>;
+			};
+			qcom,gpu-mempool@3 {
+				reg = <3>;
+				qcom,mempool-page-size = <1048576>;
+				qcom,mempool-reserved = <32>;
+			};
+		};
+
+		qcom,gpu-pwrlevel-bins {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,gpu-pwrlevel-bins";
+
+			qcom,gpu-pwrlevels-0 {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				qcom,speed-bin = <0>;
+				qcom,initial-pwrlevel = <6>;
+
+				qcom,gpu-pwrlevel@0 {
+					reg = <0>;
+					qcom,gpu-freq = <825000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+					qcom,bus-freq = <12>;
+					qcom,bus-min = <10>;
+					qcom,bus-max = <12>;
+				};
+				qcom,gpu-pwrlevel@1 {
+					reg = <1>;
+					qcom,gpu-freq = <800000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_TURBO>;
+					qcom,bus-freq = <12>;
+					qcom,bus-min = <10>;
+					qcom,bus-max = <12>;
+				};
+				qcom,gpu-pwrlevel@2 {
+					reg = <2>;
+					qcom,gpu-freq = <650000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_NOM_L1>;
+					qcom,bus-freq = <10>;
+					qcom,bus-min = <8>;
+					qcom,bus-max = <12>;
+				};
+				qcom,gpu-pwrlevel@3 {
+					reg = <3>;
+					qcom,gpu-freq = <565000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_NOM>;
+					qcom,bus-freq = <9>;
+					qcom,bus-min = <8>;
+					qcom,bus-max = <10>;
+				};
+				qcom,gpu-pwrlevel@4 {
+					reg = <4>;
+					qcom,gpu-freq = <430000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+					qcom,bus-freq = <8>;
+					qcom,bus-min = <7>;
+					qcom,bus-max = <10>;
+				};
+				qcom,gpu-pwrlevel@5 {
+					reg = <5>;
+					qcom,gpu-freq = <355000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_SVS>;
+					qcom,bus-freq = <7>;
+					qcom,bus-min = <5>;
+					qcom,bus-max = <8>;
+				};
+				qcom,gpu-pwrlevel@6 {
+					reg = <6>;
+					qcom,gpu-freq = <267000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+					qcom,bus-freq = <6>;
+					qcom,bus-min = <4>;
+					qcom,bus-max = <7>;
+				};
+				qcom,gpu-pwrlevel@7 {
+					reg = <7>;
+					qcom,gpu-freq = <180000000>;
+					qcom,level = <RPMH_REGULATOR_LEVEL_MIN_SVS>;
+					qcom,bus-freq = <4>;
+					qcom,bus-min = <3>;
+					qcom,bus-max = <4>;
+				};
+			};
+		};
+	};
+
+	kgsl_msm_iommu: qcom,kgsl-iommu@5040000 {
+		compatible = "qcom,kgsl-smmu-v2";
+		reg = <0 0x05040000 0 0x10000>;
+		qcom,protect = <0x40000 0x10000>;
+		qcom,micro-mmu-control = <0x6000>;
+
+		clocks = <&gcc GCC_GPU_CFG_AHB_CLK>,
+			 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>;
+		clock-names = "iface_clk", "mem_clk", "mem_iface_clk";
+
+		qcom,secure_align_mask = <0xfff>;
+		qcom,retention;
+
+		gfx3d_user: gfx3d_user {
+			compatible = "qcom,smmu-kgsl-cb";
+			label = "gfx3d_user";
+			iommus = <&adreno_smmu 0>;
+			qcom,gpu-offset = <0x48000>;
+		};
+
+		gfx3d_secure: gfx3d_secure {
+			compatible = "qcom,smmu-kgsl-cb";
+			iommus = <&adreno_smmu 2>;
+		};
+	};
+
+	kgsl_gmu: qcom,gmu@506a000 {
+		label = "kgsl-gmu";
+		compatible = "qcom,gpu-gmu";
+
+		reg = <0 0x0506a000 0 0x31000>,
+		      <0 0x0b290000 0 0x10000>,
+		      <0 0x0b490000 0 0x10000>;
+		reg-names = "kgsl_gmu_reg",
+			    "kgsl_gmu_pdc_cfg",
+			    "kgsl_gmu_pdc_seq";
+
+		interrupts = <GIC_SPI 304 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 305 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "kgsl_hfi_irq", "kgsl_gmu_irq";
+
+		regulator-names = "vddcx", "vdd";
+		vddcx-supply = <&gpu_cx_gdsc>;
+		vdd-supply = <&gpu_gx_gdsc>;
+
+		clocks = <&gpucc GPU_CC_CX_GMU_CLK>,
+			 <&gpucc GPU_CC_CXO_CLK>,
+			 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
+			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>;
+		clock-names = "gmu_clk", "cxo_clk", "axi_clk", "memnoc_clk";
+
+		qcom,gmu-freq-table = <200000000 RPMH_REGULATOR_LEVEL_MIN_SVS
+				       500000000 RPMH_REGULATOR_LEVEL_SVS>;
+
+		gmu_user: gmu_user {
+			compatible = "qcom,smmu-gmu-user-cb";
+			iommus = <&adreno_smmu 4>;
+		};
+
+		gmu_kernel: gmu_kernel {
+			compatible = "qcom,smmu-gmu-kernel-cb";
+			iommus = <&adreno_smmu 5>;
+		};
+	};
+};
+
+#include "dsi-panel-ft8756-huaxing-fhd-video.dtsi"
+#include "dsi-panel-nt36675-tianma-fhd-video.dtsi"

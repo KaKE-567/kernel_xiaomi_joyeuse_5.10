@@ -685,8 +685,7 @@ static const struct qcom_cc_desc disp_cc_sc7180_desc = {
 	.config = &disp_cc_sc7180_regmap_config,
 	.clks = disp_cc_sc7180_clocks,
 	.num_clks = ARRAY_SIZE(disp_cc_sc7180_clocks),
-	.gdscs = disp_cc_sc7180_gdscs,
-	.num_gdscs = ARRAY_SIZE(disp_cc_sc7180_gdscs),
+	/* GDSC owned by qcom,gdsc regulator (mdss_core_gdsc) for CLO SDE */
 };
 
 static const struct of_device_id disp_cc_sc7180_match_table[] = {

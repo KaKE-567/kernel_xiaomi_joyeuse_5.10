@@ -40,7 +40,15 @@ require_y CONFIG_KSU_SUSFS_OPEN_REDIRECT
 require_y CONFIG_KSU_SUSFS_SUS_MAP
 
 # Non-mainline CAF/CLO + joyeuse boot-critical hardware
-require_not_y CONFIG_DRM_MSM
+# Ensure mainline drivers/gpu/drm/msm is NOT built (CLO techpack/display builds msm_drm)
+if grep -qE "^[[:space:]]*obj-\$\(CONFIG_DRM_MSM\)[[:space:]]*\+=[[:space:]]*msm/" drivers/gpu/drm/Makefile; then
+  echo "ERROR: Mainline drivers/gpu/drm/msm is still enabled in drivers/gpu/drm/Makefile!" >&2
+  exit 1
+fi
+require_y CONFIG_DRM
+require_y CONFIG_DRM_MSM
+require_y CONFIG_QCOM_GDSC_REGULATOR
+require_y CONFIG_QCOM_MDSS_PLL
 require_y CONFIG_ARCH_QCOM
 require_y CONFIG_SC_GCC_7180
 require_y CONFIG_PINCTRL_SC7180

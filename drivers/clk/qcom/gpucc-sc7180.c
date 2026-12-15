@@ -207,8 +207,7 @@ static const struct qcom_cc_desc gpu_cc_sc7180_desc = {
 	.config = &gpu_cc_sc7180_regmap_config,
 	.clks = gpu_cc_sc7180_clocks,
 	.num_clks = ARRAY_SIZE(gpu_cc_sc7180_clocks),
-	.gdscs = gpu_cc_sc7180_gdscs,
-	.num_gdscs = ARRAY_SIZE(gpu_cc_sc7180_gdscs),
+	/* GDSCs owned by qcom,gdsc regulators (gpu_cx_gdsc, gpu_gx_gdsc) for CLO KGSL */
 };
 
 static const struct of_device_id gpu_cc_sc7180_match_table[] = {

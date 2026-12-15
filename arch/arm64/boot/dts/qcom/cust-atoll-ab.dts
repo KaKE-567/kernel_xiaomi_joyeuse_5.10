@@ -39,7 +39,8 @@
 			height = <2400>;
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
-			status = "okay";
+			/* Disabled: CLO SDE (mdss_mdp) owns cont_splash_memory */
+			status = "disabled";
 		};
 	};
 
@@ -548,7 +549,7 @@
 	status = "disabled";
 };
 
-/* Disable mainline DRM/Freedreno/Venus/non-boot CC nodes while bringing up UFS + simplefb */
+/* Disable mainline Freedreno/MDSS/Venus nodes — CLO SDE + KGSL are in atoll-5.10-display-gpu.dtsi */
 &gpu {
 	status = "disabled";
 };
@@ -557,19 +558,7 @@
 	status = "disabled";
 };
 
-&gpucc {
-	status = "disabled";
-};
-
-&adreno_smmu {
-	status = "disabled";
-};
-
 &mdss {
-	status = "disabled";
-};
-
-&dispcc {
 	status = "disabled";
 };
 
@@ -599,3 +588,5 @@
 &qseecom {
 	status = "okay";
 };
+
+#include "atoll-5.10-display-gpu.dtsi"
