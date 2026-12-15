@@ -1,3 +1,6 @@
+LINUXINCLUDE := -I$(srctree)/techpack/dataipa/drivers/platform/msm/include \
+	-I$(srctree)/techpack/dataipa/drivers/platform/msm/include/uapi \
+	$(LINUXINCLUDE)
 DATAIPADRVTOP := $(srctree)/techpack/dataipa/drivers/platform/msm
 include $(srctree)/techpack/dataipa/config/atoll_dataipa.conf
 ccflags-y += -include $(srctree)/techpack/dataipa/config/atoll_dataipa.h \

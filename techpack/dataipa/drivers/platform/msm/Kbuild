@@ -1,3 +1,6 @@
+LINUXINCLUDE := -I$(srctree)/techpack/dataipa/drivers/platform/msm/include \
+	-I$(srctree)/techpack/dataipa/drivers/platform/msm/include/uapi \
+	$(LINUXINCLUDE)
 # SPDX-License-Identifier: GPL-2.0-only
 DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
 ccflags-y += -Wno-error -Wno-strict-prototypes
