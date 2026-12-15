@@ -31,6 +31,7 @@ on:
       - fs/Kconfig.susfs
       - drivers/**
       - include/**
+      - net/**
       - ci/**
 
 permissions:
@@ -107,6 +108,8 @@ jobs:
             drivers/bluetooth/btpower.o \
             drivers/regulator/qpnp-lcdb-regulator.o \
             drivers/video/backlight/qcom-spmi-wled.o \
+            drivers/power/supply/qcom/ \
+            net/qrtr/tun.o \
             sound/soc/codecs/tas2562.o \
             2>&1 | tee logs/preflight.log
 
