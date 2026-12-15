@@ -495,6 +495,7 @@
 		qcom,bus-table-ddr = <0 400000 800000 1200000 1804000
 				      2188000 2724000 3300000 4068000
 				      5412000 6220000 7216000 8532000>;
+		qcom,bus-table-cnoc = <0 100>;
 
 		regulator-names = "vddcx", "vdd";
 		vddcx-supply = <&gpu_cx_gdsc>;
