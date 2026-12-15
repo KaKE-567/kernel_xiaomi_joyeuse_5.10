@@ -30,6 +30,7 @@ on:
       - fs/susfs*
       - fs/Kconfig.susfs
       - drivers/**
+      - include/**
       - ci/**
 
 permissions:
