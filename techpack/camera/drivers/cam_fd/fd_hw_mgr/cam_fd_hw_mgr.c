@@ -163,7 +163,7 @@ static int cam_fd_mgr_util_put_frame_req(
 	req_ptr = *frame_req;
 	if (req_ptr) {
 		if (free_buffer)
-			cam_mem_put_cpu_buf(frame_req->hw_update_entries[0]->handle);
+			cam_mem_put_cpu_buf(req_ptr->hw_update_entries[0].handle);
 
 		list_del_init(&req_ptr->list);
 		list_add_tail(&req_ptr->list, src_list);
