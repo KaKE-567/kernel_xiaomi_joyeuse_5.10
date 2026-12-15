@@ -618,6 +618,7 @@
 			 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
 			 <&gcc GCC_GPU_MEMNOC_GFX_CLK>;
 		clock-names = "iface_clk", "mem_clk", "mem_iface_clk";
+		vddcx-supply = <&gpu_cx_gdsc>;
 
 		qcom,secure_align_mask = <0xfff>;
 		qcom,retention;
@@ -663,15 +664,7 @@
 		qcom,gmu-freq-table = <200000000 RPMH_REGULATOR_LEVEL_MIN_SVS
 				       500000000 RPMH_REGULATOR_LEVEL_SVS>;
 
-		gmu_user: gmu_user {
-			compatible = "qcom,smmu-gmu-user-cb";
-			iommus = <&adreno_smmu 4>;
-		};
-
-		gmu_kernel: gmu_kernel {
-			compatible = "qcom,smmu-gmu-kernel-cb";
-			iommus = <&adreno_smmu 5>;
-		};
+		iommus = <&adreno_smmu 5>;
 	};
 };
 
