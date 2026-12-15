@@ -23,7 +23,7 @@
 };
 
 &sdhc_2 {
-	status = "okay";
+	status = "disabled";
 };
 
 &usb_1 {
