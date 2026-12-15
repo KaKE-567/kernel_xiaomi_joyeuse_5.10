@@ -6,7 +6,7 @@ include $(srctree)/techpack/dataipa/config/atoll_dataipa.conf
 LINUXINCLUDE += -include $(srctree)/techpack/dataipa/config/atoll_dataipa.h
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/gsi -I$(DATAIPADRVTOP)/gsi/gsihal
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa -I$(DATAIPADRVTOP)/ipa/ipa_v3 -I$(DATAIPADRVTOP)/ipa/ipa_v3/ipahal -I$(DATAIPADRVTOP)/ipa/ipa_clients
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa4.5
+LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa5.0
 ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
 DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
@@ -121,8 +121,8 @@ ifneq (,$(filter $(CONFIG_IPA3_REGDUMP),y m))
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump
 endif
 
-ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_4_5),y m))
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa4.5
+ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_5_0),y m))
+LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa5.0
 endif
 
 ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_5_0),y m))
