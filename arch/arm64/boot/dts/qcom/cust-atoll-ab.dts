@@ -534,7 +534,18 @@
 	status = "disabled";
 };
 
-/* Disable mainline DRM/Freedreno/Venus/WiFi nodes (non-mainline CAF/CLO bring-up) */
+/* Disable ChromeOS SC7180-only nodes that do not exist on SM7125/atoll
+ * (lpasscc@62d00000 and lpass_hm@63000000 hang CPU in deferred_probe_work_func!)
+ */
+&lpasscc {
+	status = "disabled";
+};
+
+&lpass_hm {
+	status = "disabled";
+};
+
+/* Disable mainline DRM/Freedreno/Venus/non-boot CC nodes while bringing up UFS + simplefb */
 &gpu {
 	status = "disabled";
 };
@@ -543,11 +554,27 @@
 	status = "disabled";
 };
 
+&gpucc {
+	status = "disabled";
+};
+
+&adreno_smmu {
+	status = "disabled";
+};
+
 &mdss {
 	status = "disabled";
 };
 
+&dispcc {
+	status = "disabled";
+};
+
 &venus {
+	status = "disabled";
+};
+
+&videocc {
 	status = "disabled";
 };
 
@@ -562,7 +589,7 @@
 };
 
 &remoteproc_mpss {
-	status = "okay";
+	status = "disabled";
 };
 
 &qseecom {

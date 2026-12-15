@@ -24,15 +24,12 @@ on:
     paths:
       - .github/workflows/build-joyeuse-5.10-android17.yml
       - arch/arm64/configs/vendor/joyeuse_5.10.config
-      - arch/arm64/boot/dts/qcom/atoll-5.10.dtsi
-      - arch/arm64/boot/dts/qcom/cust-atoll-ab.dts
-      - arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso
       - fs/susfs*
       - fs/Kconfig.susfs
       - drivers/**
       - include/**
       - net/**
-      - ci/**
+      - ci/verify-config.sh
 
 permissions:
   contents: read

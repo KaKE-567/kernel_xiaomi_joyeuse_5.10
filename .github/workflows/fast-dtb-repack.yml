@@ -1,0 +1,112 @@
+name: Fast DTB Repack (45s - Reuse Compiled 5.10 Kernel Image)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: Full build run ID to pull Image.gz from (leave blank for latest green Build #19+)
+        required: false
+        default: "49534999180"
+        type: string
+  push:
+    branches:
+      - android17-5.10-joyeuse
+    paths:
+      - arch/arm64/boot/dts/qcom/atoll-5.10.dtsi
+      - arch/arm64/boot/dts/qcom/cust-atoll-ab.dts
+      - arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso
+      - ci/anykernel.sh
+      - .github/workflows/fast-dtb-repack.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  repack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install DTC and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl device-tree-compiler gcc git python3 zip
+
+      - name: Download prebuilt Image.gz from latest full kernel build
+        run: |
+          set -euo pipefail
+          mkdir -p dist/kernel dist/dtbs dist/anykernel3
+          RUN_ID="${{ inputs.kernel_run_id }}"
+          if [[ -z "${RUN_ID}" ]]; then
+            RUN_ID="$(gh run list --repo "${{ github.repository }}" \
+              --workflow build-joyeuse-5.10-android17.yml \
+              --branch android17-5.10-joyeuse \
+              --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+          fi
+          echo "Using prebuilt Image.gz from run ID: ${RUN_ID}"
+          gh run download "${RUN_ID}" --repo "${{ github.repository }}" \
+            -p 'joyeuse-5.10-kernel-image-*' -D /tmp/prebuilt
+          cp /tmp/prebuilt/joyeuse-5.10-kernel-image-*/Image.gz dist/kernel/Image.gz
+          cp /tmp/prebuilt/joyeuse-5.10-kernel-image-*/kernel.release dist/kernel/kernel.release || echo "5.10.257-joyeuse" > dist/kernel/kernel.release
+          ls -lh dist/kernel/
+
+      - name: Compile cust-atoll-ab.dtb and joyeuse dtbo.img (fast, no kernel recompile)
+        run: |
+          set -euo pipefail
+          INC="-I arch/arm64/boot/dts -I arch/arm64/boot/dts/qcom -I include -I scripts/dtc/include-prefixes"
+
+          cpp -nostdinc $INC -undef -x assembler-with-cpp \
+            arch/arm64/boot/dts/qcom/cust-atoll-ab.dts /tmp/cust-atoll-ab.dts.pp
+          dtc -@ -O dtb -o dist/dtbs/cust-atoll-ab.dtb \
+            -b 0 -i arch/arm64/boot/dts/qcom -Wno-unit_address_vs_reg -Wno-simple_bus_reg \
+            -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address \
+            -Wno-graph_port -Wno-unique_unit_address -Wno-pci_device_reg \
+            /tmp/cust-atoll-ab.dts.pp
+
+          cpp -nostdinc $INC -undef -x assembler-with-cpp \
+            arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso /tmp/joyeuse-overlay.dtso.pp
+          dtc -@ -O dtb -o dist/dtbs/joyeuse-atoll-ab-idp-overlay.dtbo \
+            -b 0 -i arch/arm64/boot/dts/qcom -Wno-unit_address_vs_reg -Wno-simple_bus_reg \
+            -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-graph_child_address \
+            -Wno-graph_port -Wno-unique_unit_address -Wno-pci_device_reg \
+            /tmp/joyeuse-overlay.dtso.pp
+
+          curl --fail --location --silent --show-error \
+            'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT' \
+            | base64 --decode > /tmp/mkdtboimg.py
+          python3 /tmp/mkdtboimg.py create dist/dtbs/dtbo.img \
+            --page_size=4096 dist/dtbs/joyeuse-atoll-ab-idp-overlay.dtbo
+
+          ls -lh dist/dtbs/
+
+      - name: Package AnyKernel3 flashable ZIP
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/AnyKernel3
+          rm -rf /tmp/AnyKernel3/.git /tmp/AnyKernel3/README.md /tmp/AnyKernel3/modules /tmp/AnyKernel3/patch /tmp/AnyKernel3/ramdisk
+          cp ci/anykernel.sh /tmp/AnyKernel3/anykernel.sh
+          chmod +x /tmp/AnyKernel3/anykernel.sh
+          cp dist/kernel/Image.gz /tmp/AnyKernel3/Image.gz
+          cp dist/dtbs/cust-atoll-ab.dtb /tmp/AnyKernel3/dtb
+          cp dist/dtbs/dtbo.img /tmp/AnyKernel3/dtbo
+
+          KREL="$(cat dist/kernel/kernel.release)"
+          ZIP_NAME="AnyKernel3-joyeuse-${KREL}-fastdtb-${GITHUB_RUN_NUMBER}.zip"
+          (cd /tmp/AnyKernel3 && zip -r9 "${GITHUB_WORKSPACE}/dist/anykernel3/${ZIP_NAME}" .)
+          ls -lh dist/anykernel3/
+
+      - name: Upload Fast DTB AnyKernel3 ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-fastdtb-anykernel3-${{ github.run_number }}
+          path: dist/anykernel3/
+          retention-days: 30
+          if-no-files-found: error
