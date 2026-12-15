@@ -755,7 +755,7 @@ static int fts_irq_registration(struct fts_ts_data *ts_data)
 	struct fts_ts_platform_data *pdata = ts_data->pdata;
 
 	ts_data->irq = gpio_to_irq(pdata->irq_gpio);
-	pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_PERF_AFFINE;
+	pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING | IRQF_ONESHOT;
 	FTS_INFO("irq:%d, flag:%x", ts_data->irq, pdata->irq_gpio_flags);
 	ret = request_threaded_irq(ts_data->irq, NULL, fts_irq_handler, pdata->irq_gpio_flags, FTS_DRIVER_NAME, ts_data);
 
@@ -1283,7 +1283,7 @@ static int fb_notifier_callback(struct notifier_block *self, unsigned long event
 	if (!evdata || !evdata->data)
 		return 0;
 
-	if (!(event == FB_EARLY_EVENT_BLANK || event == FB_EVENT_BLANK)) {
+	if (event != FB_EVENT_BLANK) {
 		FTS_INFO("event(%lu) do not need process\n", event);
 		return 0;
 	}
@@ -1292,19 +1292,11 @@ static int fb_notifier_callback(struct notifier_block *self, unsigned long event
 	FTS_INFO("FB event:%lu,blank:%d", event, *blank);
 	switch (*blank) {
 	case FB_BLANK_UNBLANK:
-		if (FB_EARLY_EVENT_BLANK == event) {
-			FTS_INFO("resume: event = %lu, not care\n", event);
-		} else if (FB_EVENT_BLANK == event) {
-			queue_work(fts_data->ts_workqueue, &fts_data->resume_work);
-		}
+		queue_work(fts_data->ts_workqueue, &fts_data->resume_work);
 		break;
 	case FB_BLANK_POWERDOWN:
-		if (FB_EARLY_EVENT_BLANK == event) {
-			cancel_work_sync(&fts_data->resume_work);
-			fts_ts_suspend(ts_data->dev);
-		} else if (FB_EVENT_BLANK == event) {
-			FTS_INFO("suspend: event = %lu, not care\n", event);
-		}
+		cancel_work_sync(&fts_data->resume_work);
+		fts_ts_suspend(ts_data->dev);
 		break;
 	default:
 		FTS_INFO("FB BLANK(%d) do not need process\n", *blank);
