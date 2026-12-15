@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_DEFS_H__
@@ -240,11 +239,6 @@ struct cam_iommu_handle {
 #define CAM_REG_DUMP_BASE_TYPE_ISP_LEFT         1
 #define CAM_REG_DUMP_BASE_TYPE_ISP_RIGHT        2
 #define CAM_REG_DUMP_BASE_TYPE_CAMNOC           3
-#define CAM_REG_DUMP_BASE_TYPE_CSID_WRAPPER     4
-#define CAM_REG_DUMP_BASE_TYPE_CSID_LEFT        5
-#define CAM_REG_DUMP_BASE_TYPE_CSID_RIGHT       6
-#define CAM_REG_DUMP_BASE_TYPE_SFE_LEFT         7
-#define CAM_REG_DUMP_BASE_TYPE_SFE_RIGHT        8
 
 /* Register dump read type */
 #define CAM_REG_DUMP_READ_TYPE_CONT_RANGE       1
@@ -335,10 +329,6 @@ struct cam_ubwc_plane_cfg_v1 {
  * @lossy_threshold0            UBWC lossy threshold 0
  * @lossy_threshold1            UBWC lossy threshold 1
  * @lossy_var_offset            UBWC offset variance thrshold
- * @bandwidth_limit:            BW counter limit
- *                              BW limiter config skipped if value is 0xFFFF or more
- *                              If skipped here, use generic BW limiter blob to
- *                              configure the appropriate value.
  *
  */
 struct cam_ubwc_plane_cfg_v2 {
@@ -499,10 +489,7 @@ struct cam_packet {
 	__u32                        num_patches;
 	__u32                        kmd_cmd_buf_index;
 	__u32                        kmd_cmd_buf_offset;
-	union {
-		__u64                        payload[1];
-		__DECLARE_FLEX_ARRAY(__u64, payload_flex);
-	};
+	__u64                        payload[1];
 
 };
 
@@ -730,15 +717,8 @@ struct cam_flush_dev_cmd {
 struct cam_ubwc_config {
 	__u32   api_version;
 	__u32   num_ports;
-	union {
-		struct cam_ubwc_plane_cfg_v1
-			ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
-		struct {
-			struct { } __empty_ubwc_plane_cfg_array_flex;
-			struct cam_ubwc_plane_cfg_v1
-				ubwc_plane_cfg_array_flex[][CAM_PACKET_MAX_PLANES - 1];
-		};
-	};
+	struct cam_ubwc_plane_cfg_v1
+		   ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
 };
 
 /**
@@ -755,15 +735,8 @@ struct cam_ubwc_config {
 struct cam_ubwc_config_v2 {
 	__u32   api_version;
 	__u32   num_ports;
-	union {
-		struct cam_ubwc_plane_cfg_v2
-			ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
-		struct {
-			struct { } __empty_ubwc_plane_cfg_array_flex;
-			struct cam_ubwc_plane_cfg_v2
-				ubwc_plane_cfg_array_flex[][CAM_PACKET_MAX_PLANES - 1];
-		};
-	};
+	struct cam_ubwc_plane_cfg_v2
+	   ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
 };
 
 /**
@@ -794,10 +767,7 @@ struct cam_cmd_mem_region_info {
 struct cam_cmd_mem_regions {
 	__u32 version;
 	__u32 num_regions;
-	union {
-		struct cam_cmd_mem_region_info map_info_array[1];
-		__DECLARE_FLEX_ARRAY(struct cam_cmd_mem_region_info, map_info_array_flex);
-	};
+	struct cam_cmd_mem_region_info map_info_array[1];
 };
 
 /**
@@ -869,10 +839,7 @@ struct cam_reg_read_info {
 struct cam_reg_dump_out_buffer {
 	__u64   req_id;
 	__u32   bytes_written;
-	union {
-		__u32   dump_data[1];
-		__DECLARE_FLEX_ARRAY(__u32, dump_data_flex);
-	};
+	__u32   dump_data[1];
 };
 
 /**
@@ -890,10 +857,7 @@ struct cam_reg_dump_desc {
 	__u32                    dump_buffer_offset;
 	__u32                    dump_buffer_size;
 	__u32                    num_read_range;
-	union {
-		struct cam_reg_read_info read_range[1];
-		__DECLARE_FLEX_ARRAY(struct cam_reg_read_info, read_range_flex);
-	};
+	struct cam_reg_read_info read_range[1];
 };
 
 /**
@@ -905,10 +869,7 @@ struct cam_reg_dump_desc {
  */
 struct cam_reg_dump_input_info {
 	__u32                   num_dump_sets;
-	union {
-		__u32                   dump_set_offsets[1];
-		__DECLARE_FLEX_ARRAY(__u32, dump_set_offsets_flex);
-	};
+	__u32                   dump_set_offsets[1];
 };
 
 /**

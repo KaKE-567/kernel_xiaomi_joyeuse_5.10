@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 
@@ -9,7 +9,7 @@
 #define _APR_AUDIO_V2_H_
 
 #include <ipc/apr.h>
-#include <linux/msm_audio.h>
+#include <audio/linux/msm_audio.h>
 
 /* number of threshold levels in speaker protection module */
 #define MAX_CPS_LEVELS 3
@@ -29,11 +29,6 @@ struct param_outband {
 /* Common structures and definitions used for instance ID support */
 /* Instance ID definitions */
 #define INSTANCE_ID_0 0x0000
-
-struct adm_register_event {
-	struct apr_hdr hdr;
-	__u8 payload[];
-} __packed;
 
 struct mem_mapping_hdr {
 	/*
@@ -140,10 +135,6 @@ struct module_instance_info {
 
 #define ADM_CMD_MATRIX_MAP_ROUTINGS_V5 0x00010325
 #define ADM_CMD_STREAM_DEVICE_MAP_ROUTINGS_V5 0x0001033D
-
-#define ADM_CMD_REGISTER_EVENT  0x00010365
-#define ADM_PP_EVENT            0x00010366
-
 /* Enumeration for an audio Rx matrix ID.*/
 #define ADM_MATRIX_ID_AUDIO_RX              0
 
@@ -675,26 +666,6 @@ struct dsp_stream_callback_list {
 };
 
 struct dsp_stream_callback_prtd {
-	uint16_t event_count;
-	struct list_head event_queue;
-	spinlock_t prtd_spin_lock;
-};
-
-#define DSP_ADM_CALLBACK "ADSP COPP Callback Event"
-#define DSP_ADM_CALLBACK_QUEUE_SIZE 1024
-
-struct dsp_adm_callback_list {
-	struct list_head list;
-	struct msm_adsp_event_data event;
-};
-
-struct adm_usr_info {
-	u32 service_id;
-	u32 reserved;
-	u32 token_coppidx;
-};
-
-struct dsp_adm_callback_prtd {
 	uint16_t event_count;
 	struct list_head event_queue;
 	spinlock_t prtd_spin_lock;
@@ -8673,7 +8644,7 @@ struct asm_stream_cmd_set_pp_params {
 	 * must be pre-packed with parameter header and then copied here. Use
 	 * q6core_pack_pp_params to pack the header and param data correctly.
 	 */
-	u32 param_data[];
+	u32 param_data[0];
 } __packed;
 
 #define ASM_STREAM_CMD_GET_PP_PARAMS_V2		0x00010DA2
@@ -11996,7 +11967,7 @@ struct avs_svc_api_info {
 
 struct avcs_fwk_ver_info {
 	struct avcs_get_fwk_version avcs_fwk_version;
-	struct avs_svc_api_info services[];
+	struct avs_svc_api_info services[0];
 } __packed;
 
 /* LSM Specific */

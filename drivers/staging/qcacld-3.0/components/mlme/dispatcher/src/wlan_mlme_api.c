@@ -4086,6 +4086,22 @@ char *mlme_get_roam_status_str(uint32_t roam_status)
 	}
 }
 
+char *mlme_get_roam_scan_type_str(uint32_t roam_scan_type)
+{
+	switch (roam_scan_type) {
+	case 0:
+		return "PARTIAL";
+	case 1:
+		return "FULL";
+	case 2:
+		return "NO SCAN";
+	case 3:
+		return "Higher Band";
+	default:
+		return "UNKNOWN";
+	}
+}
+
 char *mlme_get_roam_trigger_str(uint32_t roam_scan_trigger)
 {
 	switch (roam_scan_trigger) {
@@ -4413,7 +4429,7 @@ wlan_mlme_get_mgmt_6ghz_rate_support(struct wlan_objmgr_psoc *psoc,
 
 QDF_STATUS
 wlan_mlme_get_status_ring_buffer(struct wlan_objmgr_psoc *psoc,
-				 uint32_t *enable_ring_buffer)
+				 bool *enable_ring_buffer)
 {
 	struct wlan_mlme_psoc_ext_obj *mlme_obj;
 
@@ -5674,89 +5690,4 @@ wlan_mlme_is_vendor_roam_score_algo_set(struct wlan_objmgr_psoc *psoc)
 	if (score_config->vendor_roam_score_algorithm)
 		return true;
 	return false;
-}
-
-void wlan_mlme_set_keepalive_period(struct wlan_objmgr_vdev *vdev,
-				    uint16_t keep_alive_period)
-{
-	struct mlme_legacy_priv *mlme_priv;
-
-	mlme_priv = wlan_vdev_mlme_get_ext_hdl(vdev);
-	if (!mlme_priv) {
-		mlme_err("vdev legacy private object is NULL");
-		return;
-	}
-
-	mlme_priv->keep_alive_period = keep_alive_period;
-}
-
-uint16_t wlan_mlme_get_keepalive_period(struct wlan_objmgr_vdev *vdev)
-{
-	struct mlme_legacy_priv *mlme_priv;
-
-	mlme_priv = wlan_vdev_mlme_get_ext_hdl(vdev);
-	if (!mlme_priv) {
-		mlme_err("vdev legacy private object is NULL");
-		return 0;
-	}
-
-	return mlme_priv->keep_alive_period;
-}
-
-void wlan_mlme_reset_sta_keepalive_period(struct wlan_objmgr_psoc *psoc,
-					  struct wlan_objmgr_vdev *vdev)
-{
-	struct mlme_legacy_priv *mlme_priv;
-	struct wlan_mlme_psoc_ext_obj *mlme_obj;
-
-	mlme_obj = mlme_get_psoc_ext_obj(psoc);
-	if (!mlme_obj) {
-		mlme_err("invalid mlem object");
-		return;
-	}
-	mlme_obj->cfg.sta.sta_keep_alive_period =
-		cfg_default(CFG_INFRA_STA_KEEP_ALIVE_PERIOD);
-	mlme_priv = wlan_vdev_mlme_get_ext_hdl(vdev);
-	if (!mlme_priv) {
-		mlme_err("vdev legacy private object is NULL");
-		return;
-	}
-
-	mlme_priv->keep_alive_period =
-		cfg_default(CFG_INFRA_STA_KEEP_ALIVE_PERIOD);
-}
-
-QDF_STATUS
-wlan_mlme_get_sta_keep_alive_period(struct wlan_objmgr_psoc *psoc,
-				    uint32_t *keep_alive_period)
-{
-	struct wlan_mlme_psoc_ext_obj *mlme_obj;
-
-	mlme_obj = mlme_get_psoc_ext_obj(psoc);
-	if (!mlme_obj) {
-		*keep_alive_period =
-				cfg_default(CFG_INFRA_STA_KEEP_ALIVE_PERIOD);
-		return QDF_STATUS_E_INVAL;
-	}
-
-	*keep_alive_period = mlme_obj->cfg.sta.sta_keep_alive_period;
-
-	return QDF_STATUS_SUCCESS;
-}
-
-QDF_STATUS
-wlan_mlme_get_reduce_pwr_scan_mode(struct wlan_objmgr_psoc *psoc,
-				   bool *scan_mode)
-{
-	struct wlan_mlme_psoc_ext_obj *mlme_obj;
-
-	mlme_obj = mlme_get_psoc_ext_obj(psoc);
-	if (!mlme_obj) {
-		*scan_mode =
-			cfg_default(CFG_REDUCE_PWR_SCAN_MODE);
-		return QDF_STATUS_E_FAILURE;
-	}
-
-	*scan_mode = mlme_obj->cfg.reduce_pwr_scan_mode;
-	return QDF_STATUS_SUCCESS;
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -22,7 +21,6 @@
 #include "cam_jpeg_dma_hw_info_ver_4_2_0.h"
 #include "cam_jpeg_dma_165_hw_info_ver_4_2_0.h"
 #include "cam_jpeg_dma_580_hw_info_ver_4_2_0.h"
-#include "cam_jpeg_dma_680_hw_info_ver_4_2_0.h"
 #include "camera_main.h"
 
 static int cam_jpeg_dma_register_cpas(struct cam_hw_soc_info *soc_info,
@@ -219,9 +217,10 @@ const static struct component_ops cam_jpeg_dma_component_ops = {
 	.unbind = cam_jpeg_dma_component_unbind,
 };
 
-static void cam_jpeg_dma_remove(struct platform_device *pdev)
+static int cam_jpeg_dma_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_jpeg_dma_component_ops);
+	return 0;
 }
 
 static int cam_jpeg_dma_probe(struct platform_device *pdev)
@@ -248,10 +247,6 @@ static const struct of_device_id cam_jpeg_dma_dt_match[] = {
 	{
 		.compatible = "qcom,cam_jpeg_dma_580",
 		.data = &cam_jpeg_dma_580_hw_info,
-	},
-	{
-		.compatible = "qcom,cam_jpeg_dma_680",
-		.data = &cam_jpeg_dma_680_hw_info,
 	},
 	{}
 };

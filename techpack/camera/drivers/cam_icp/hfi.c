@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/io.h>
@@ -20,7 +19,6 @@
 #include "hfi_intf.h"
 #include "cam_icp_hw_mgr_intf.h"
 #include "cam_debug_util.h"
-#include "cam_compat.h"
 
 #define HFI_VERSION_INFO_MAJOR_VAL  1
 #define HFI_VERSION_INFO_MINOR_VAL  1
@@ -33,13 +31,12 @@
 #define HFI_VERSION_INFO_STEP_BMSK   0xFF
 #define HFI_VERSION_INFO_STEP_SHFT  0
 
-/* TO DO Lower timeout value */
-#define HFI_POLL_DELAY_US 10
-#define HFI_POLL_TIMEOUT_US 1500000
+#define HFI_MAX_POLL_TRY 5
+#define HFI_POLL_DELAY_US 100
+#define HFI_POLL_TIMEOUT_US 10000
 
 static struct hfi_info *g_hfi;
 unsigned int g_icp_mmu_hdl;
-
 static DEFINE_MUTEX(hfi_cmd_q_mutex);
 static DEFINE_MUTEX(hfi_msg_q_mutex);
 
@@ -89,7 +86,7 @@ static void hfi_queue_dump(uint32_t *dwords, int count)
 			rows * 4, dwords[0], dwords[1], dwords[2]);
 }
 
-void cam_hfi_mini_dump(struct hfi_mini_dump_info *dst)
+void cam_hfi_queue_dump(void)
 {
 	struct hfi_mem_info *hfi_mem = &g_hfi->map;
 	struct hfi_qtbl *qtbl;
@@ -103,33 +100,7 @@ void cam_hfi_mini_dump(struct hfi_mini_dump_info *dst)
 	}
 
 	qtbl = (struct hfi_qtbl *)hfi_mem->qtbl.kva;
-	q_hdr = &qtbl->q_hdr[Q_CMD];
-	dwords = (uint32_t *)hfi_mem->cmd_q.kva;
-	num_dwords = ICP_CMD_Q_SIZE_IN_BYTES >> BYTE_WORD_SHIFT;
-	memcpy(dst->cmd_q, dwords, ICP_CMD_Q_SIZE_IN_BYTES);
-
-	q_hdr = &qtbl->q_hdr[Q_MSG];
-	dwords = (uint32_t *)hfi_mem->msg_q.kva;
-	memcpy(dst->msg_q, dwords, ICP_CMD_Q_SIZE_IN_BYTES);
-	dst->msg_q_state = g_hfi->msg_q_state;
-	dst->cmd_q_state = g_hfi->cmd_q_state;
-}
-
-void cam_hfi_queue_dump(bool dump_queue_data)
-{
-	struct hfi_mem_info *hfi_mem = &g_hfi->map;
-	struct hfi_qtbl *qtbl;
-	struct hfi_q_hdr *q_hdr;
-	uint32_t *dwords;
-	int num_dwords;
-
-	if (!hfi_mem) {
-		CAM_ERR(CAM_HFI, "hfi mem info NULL... unable to dump queues");
-		return;
-	}
-
-	qtbl = (struct hfi_qtbl *)hfi_mem->qtbl.kva;
-	CAM_INFO(CAM_HFI,
+	CAM_DBG(CAM_HFI,
 		"qtbl header: version=0x%08x tbl_size=%u numq=%u qhdr_size=%u",
 		qtbl->q_tbl_hdr.qtbl_version,
 		qtbl->q_tbl_hdr.qtbl_size,
@@ -137,7 +108,7 @@ void cam_hfi_queue_dump(bool dump_queue_data)
 		qtbl->q_tbl_hdr.qtbl_qhdr_size);
 
 	q_hdr = &qtbl->q_hdr[Q_CMD];
-	CAM_INFO(CAM_HFI,
+	CAM_DBG(CAM_HFI,
 		"cmd_q: addr=0x%08x size=%u read_idx=%u write_idx=%u",
 		hfi_mem->cmd_q.iova,
 		q_hdr->qhdr_q_size,
@@ -147,11 +118,10 @@ void cam_hfi_queue_dump(bool dump_queue_data)
 	dwords = (uint32_t *)hfi_mem->cmd_q.kva;
 	num_dwords = ICP_CMD_Q_SIZE_IN_BYTES >> BYTE_WORD_SHIFT;
 
-	if (dump_queue_data)
-		hfi_queue_dump(dwords, num_dwords);
+	hfi_queue_dump(dwords, num_dwords);
 
 	q_hdr = &qtbl->q_hdr[Q_MSG];
-	CAM_INFO(CAM_HFI,
+	CAM_DBG(CAM_HFI,
 		"msg_q: addr=0x%08x size=%u read_idx=%u write_idx=%u",
 		hfi_mem->msg_q.iova,
 		q_hdr->qhdr_q_size,
@@ -161,8 +131,7 @@ void cam_hfi_queue_dump(bool dump_queue_data)
 	dwords = (uint32_t *)hfi_mem->msg_q.kva;
 	num_dwords = ICP_MSG_Q_SIZE_IN_BYTES >> BYTE_WORD_SHIFT;
 
-	if (dump_queue_data)
-		hfi_queue_dump(dwords, num_dwords);
+	hfi_queue_dump(dwords, num_dwords);
 }
 
 int hfi_write_cmd(void *cmd_ptr)
@@ -244,9 +213,6 @@ int hfi_write_cmd(void *cmd_ptr)
 	 */
 	wmb();
 	hfi_irq_raise(g_hfi);
-
-	/* Ensure HOST2ICP trigger is received by FW */
-	wmb();
 err:
 	mutex_unlock(&hfi_cmd_q_mutex);
 	return rc;
@@ -357,7 +323,6 @@ int hfi_cmd_ubwc_config(uint32_t *ubwc_cfg)
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
-	uint32_t *prop_ref_data;
 
 	size = sizeof(struct hfi_cmd_prop) +
 		sizeof(struct hfi_cmd_ubwc_cfg);
@@ -374,10 +339,9 @@ int hfi_cmd_ubwc_config(uint32_t *ubwc_cfg)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	prop_ref_data = &dbg_prop->prop_data_flex[0];
-	prop_ref_data[0] = HFI_PROP_SYS_UBWC_CFG;
-	prop_ref_data[1] = ubwc_cfg[0];
-	prop_ref_data[2] = ubwc_cfg[1];
+	dbg_prop->prop_data[0] = HFI_PROP_SYS_UBWC_CFG;
+	dbg_prop->prop_data[1] = ubwc_cfg[0];
+	dbg_prop->prop_data[2] = ubwc_cfg[1];
 
 	hfi_write_cmd(prop);
 	kfree(prop);
@@ -391,7 +355,6 @@ int hfi_cmd_ubwc_config_ext(uint32_t *ubwc_ipe_cfg,
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
-	uint32_t *prop_ref_data;
 
 	size = sizeof(struct hfi_cmd_prop) +
 		sizeof(struct hfi_cmd_ubwc_cfg_ext);
@@ -409,12 +372,12 @@ int hfi_cmd_ubwc_config_ext(uint32_t *ubwc_ipe_cfg,
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	prop_ref_data = &dbg_prop->prop_data_flex[0];
-	prop_ref_data[0] = HFI_PROPERTY_SYS_UBWC_CONFIG_EX;
-	prop_ref_data[1] = ubwc_bps_cfg[0];
-	prop_ref_data[2] = ubwc_bps_cfg[1];
-	prop_ref_data[3] = ubwc_ipe_cfg[0];
-	prop_ref_data[4] = ubwc_ipe_cfg[1];
+	dbg_prop->prop_data[0] = HFI_PROPERTY_SYS_UBWC_CONFIG_EX;
+	dbg_prop->prop_data[1] = ubwc_bps_cfg[0];
+	dbg_prop->prop_data[2] = ubwc_bps_cfg[1];
+	dbg_prop->prop_data[3] = ubwc_ipe_cfg[0];
+	dbg_prop->prop_data[4] = ubwc_ipe_cfg[1];
+
 	hfi_write_cmd(prop);
 	kfree(prop);
 
@@ -427,7 +390,6 @@ int hfi_enable_ipe_bps_pc(bool enable, uint32_t core_info)
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
-	uint32_t *prop_ref_data;
 
 	size = sizeof(struct hfi_cmd_prop) +
 		sizeof(struct hfi_ipe_bps_pc);
@@ -440,10 +402,9 @@ int hfi_enable_ipe_bps_pc(bool enable, uint32_t core_info)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	prop_ref_data = &dbg_prop->prop_data[0];
-	prop_ref_data[0] = HFI_PROP_SYS_IPEBPS_PC;
-	prop_ref_data[1] = enable;
-	prop_ref_data[2] = core_info;
+	dbg_prop->prop_data[0] = HFI_PROP_SYS_IPEBPS_PC;
+	dbg_prop->prop_data[1] = enable;
+	dbg_prop->prop_data[2] = core_info;
 
 	hfi_write_cmd(prop);
 	kfree(prop);
@@ -456,7 +417,6 @@ int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl)
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0, val;
-	uint32_t *prop_ref_data;
 
 	val = HFI_DEBUG_MSG_LOW |
 		HFI_DEBUG_MSG_MEDIUM |
@@ -470,9 +430,6 @@ int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl)
 	if (lvl > val)
 		return -EINVAL;
 
-	if (g_hfi)
-		g_hfi->dbg_lvl = lvl;
-
 	size = sizeof(struct hfi_cmd_prop) +
 		sizeof(struct hfi_debug);
 
@@ -484,10 +441,9 @@ int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	prop_ref_data = &dbg_prop->prop_data_flex[0];
-	prop_ref_data[0] = HFI_PROP_SYS_DEBUG_CFG;
-	prop_ref_data[1] = lvl;
-	prop_ref_data[2] = icp_dbg_type;
+	dbg_prop->prop_data[0] = HFI_PROP_SYS_DEBUG_CFG;
+	dbg_prop->prop_data[1] = lvl;
+	dbg_prop->prop_data[2] = icp_dbg_type;
 	hfi_write_cmd(prop);
 
 	kfree(prop);
@@ -500,7 +456,6 @@ int hfi_set_fw_dump_level(uint32_t lvl)
 	uint8_t *prop = NULL;
 	struct hfi_cmd_prop *fw_dump_level_switch_prop = NULL;
 	uint32_t size = 0;
-	uint32_t *prop_ref_data;
 
 	CAM_DBG(CAM_HFI, "fw dump ENTER");
 
@@ -513,9 +468,8 @@ int hfi_set_fw_dump_level(uint32_t lvl)
 	fw_dump_level_switch_prop->size = size;
 	fw_dump_level_switch_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	fw_dump_level_switch_prop->num_prop = 1;
-	prop_ref_data = &fw_dump_level_switch_prop->prop_data_flex[0];
-	prop_ref_data[0] = HFI_PROP_SYS_FW_DUMP_CFG;
-	prop_ref_data[1] = lvl;
+	fw_dump_level_switch_prop->prop_data[0] = HFI_PROP_SYS_FW_DUMP_CFG;
+	fw_dump_level_switch_prop->prop_data[1] = lvl;
 
 	CAM_DBG(CAM_HFI, "prop->size = %d\n"
 			 "prop->pkt_type = %d\n"
@@ -525,54 +479,8 @@ int hfi_set_fw_dump_level(uint32_t lvl)
 			 fw_dump_level_switch_prop->size,
 			 fw_dump_level_switch_prop->pkt_type,
 			 fw_dump_level_switch_prop->num_prop,
-			 prop_ref_data[0],
-			 prop_ref_data[1]);
-
-	hfi_write_cmd(prop);
-	kfree(prop);
-	return 0;
-}
-
-int hfi_send_freq_info(int32_t freq)
-{
-	uint8_t *prop = NULL;
-	struct hfi_cmd_prop *dbg_prop = NULL;
-	uint32_t size = 0;
-	uint32_t *prof_ref_data;
-
-	if (!g_hfi) {
-		CAM_ERR(CAM_HFI, "HFI interface not setup");
-		return -ENODEV;
-	}
-
-	if (!(g_hfi->dbg_lvl & HFI_DEBUG_MSG_PERF))
-		return -EINVAL;
-
-	size = sizeof(struct hfi_cmd_prop) + sizeof(freq);
-	prop = kzalloc(size, GFP_KERNEL);
-	if (!prop)
-		return -ENOMEM;
-
-	dbg_prop = (struct hfi_cmd_prop *)prop;
-	dbg_prop->size = size;
-	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
-	dbg_prop->num_prop = 1;
-	prof_ref_data = &dbg_prop->prop_data_flex[0];
-	prof_ref_data[0] = HFI_PROPERTY_SYS_ICP_HW_FREQUENCY;
-	prof_ref_data[1] = freq;
-
-	CAM_DBG(CAM_HFI, "prop->size = %d\n"
-			 "prop->pkt_type = %d\n"
-			 "prop->num_prop = %d\n"
-			 "prop->prop_data[0] = %d\n"
-			 "prop->prop_data[1] = %d\n"
-			 "dbg_lvl = 0x%x\n",
-			 dbg_prop->size,
-			 dbg_prop->pkt_type,
-			 dbg_prop->num_prop,
-			 prof_ref_data[0],
-			 prof_ref_data[1],
-			 g_hfi->dbg_lvl);
+			 fw_dump_level_switch_prop->prop_data[0],
+			 fw_dump_level_switch_prop->prop_data[1]);
 
 	hfi_write_cmd(prop);
 	kfree(prop);
@@ -607,7 +515,7 @@ void hfi_send_system_cmd(uint32_t type, uint64_t data, uint32_t size)
 			prop.size = sizeof(struct hfi_cmd_prop);
 			prop.pkt_type = type;
 			prop.num_prop = 1;
-			prop.prop_data_flex[0] = HFI_PROP_SYS_DEBUG_CFG;
+			prop.prop_data[0] = HFI_PROP_SYS_DEBUG_CFG;
 			hfi_write_cmd(&prop);
 		}
 	}
@@ -693,13 +601,12 @@ int cam_hfi_resume(struct hfi_mem_info *hfi_mem)
 		return -EINVAL;
 	}
 
-	if (cam_common_read_poll_timeout(icp_base +
-		    HFI_REG_ICP_HOST_INIT_RESPONSE,
-		    HFI_POLL_DELAY_US, HFI_POLL_TIMEOUT_US,
-		    (uint32_t)UINT_MAX, ICP_INIT_RESP_SUCCESS, &status)) {
-	    CAM_ERR(CAM_HFI, "response poll timed out: status=0x%08x",
-		    status);
-	    return -ETIMEDOUT;
+	if (readl_poll_timeout(icp_base + HFI_REG_ICP_HOST_INIT_RESPONSE,
+			       status, status == ICP_INIT_RESP_SUCCESS,
+			       HFI_POLL_DELAY_US, HFI_POLL_TIMEOUT_US)) {
+		CAM_ERR(CAM_HFI, "response poll timed out: status=0x%08x",
+			status);
+		return -ETIMEDOUT;
 	}
 
 	hfi_irq_enable(g_hfi);
@@ -715,9 +622,9 @@ int cam_hfi_resume(struct hfi_mem_info *hfi_mem)
 	cam_io_w_mb((uint32_t)hfi_mem->shmem.len,
 		icp_base + HFI_REG_SHARED_MEM_SIZE);
 	cam_io_w_mb((uint32_t)hfi_mem->sec_heap.iova,
-		icp_base + HFI_REG_SECONDARY_HEAP_PTR);
+		icp_base + HFI_REG_UNCACHED_HEAP_PTR);
 	cam_io_w_mb((uint32_t)hfi_mem->sec_heap.len,
-		icp_base + HFI_REG_SECONDARY_HEAP_SIZE);
+		icp_base + HFI_REG_UNCACHED_HEAP_SIZE);
 	cam_io_w_mb((uint32_t)hfi_mem->qdss.iova,
 		icp_base + HFI_REG_QDSS_IOVA);
 	cam_io_w_mb((uint32_t)hfi_mem->qdss.len,
@@ -732,26 +639,9 @@ int cam_hfi_resume(struct hfi_mem_info *hfi_mem)
 	cam_io_w_mb((uint32_t)hfi_mem->io_mem2.len,
 		icp_base + HFI_REG_IO2_REGION_SIZE);
 
-	cam_io_w_mb((uint32_t)hfi_mem->fw_uncached.iova,
-		icp_base + HFI_REG_FWUNCACHED_REGION_IOVA);
-	cam_io_w_mb((uint32_t)hfi_mem->fw_uncached.len,
-		icp_base + HFI_REG_FWUNCACHED_REGION_SIZE);
-
-	CAM_DBG(CAM_HFI, "IO1 : [0x%x 0x%x] IO2 [0x%x 0x%x]",
+	CAM_INFO(CAM_HFI, "Resume IO1 : [0x%x 0x%x] IO2 [0x%x 0x%x]",
 		hfi_mem->io_mem.iova, hfi_mem->io_mem.len,
 		hfi_mem->io_mem2.iova, hfi_mem->io_mem2.len);
-
-	CAM_DBG(CAM_HFI, "FwUncached : [0x%x 0x%x] Shared [0x%x 0x%x]",
-		hfi_mem->fw_uncached.iova, hfi_mem->fw_uncached.len,
-		hfi_mem->shmem.iova, hfi_mem->shmem.len);
-
-	CAM_DBG(CAM_HFI, "SecHeap : [0x%x 0x%x] QDSS [0x%x 0x%x]",
-		hfi_mem->sec_heap.iova, hfi_mem->sec_heap.len,
-		hfi_mem->qdss.iova, hfi_mem->qdss.len);
-
-	CAM_DBG(CAM_HFI, "QTbl : [0x%x 0x%x] Sfr [0x%x 0x%x]",
-		hfi_mem->qtbl.iova, hfi_mem->qtbl.len,
-		hfi_mem->sfr_buf.iova, hfi_mem->sfr_buf.len);
 
 	return rc;
 }
@@ -760,10 +650,11 @@ int cam_hfi_init(struct hfi_mem_info *hfi_mem, const struct hfi_ops *hfi_ops,
 		void *priv, uint8_t event_driven_mode)
 {
 	int rc = 0;
-	uint32_t status = 0;
 	struct hfi_qtbl *qtbl;
 	struct hfi_qtbl_hdr *qtbl_hdr;
 	struct hfi_q_hdr *cmd_q_hdr, *msg_q_hdr, *dbg_q_hdr;
+	uint32_t fw_version, status = 0;
+	uint32_t retry_cnt = 0;
 	struct sfr_buf *sfr_buffer;
 	void __iomem *icp_base;
 
@@ -927,9 +818,11 @@ int cam_hfi_init(struct hfi_mem_info *hfi_mem, const struct hfi_ops *hfi_ops,
 	cam_io_w_mb((uint32_t)hfi_mem->shmem.len,
 		icp_base + HFI_REG_SHARED_MEM_SIZE);
 	cam_io_w_mb((uint32_t)hfi_mem->sec_heap.iova,
-		icp_base + HFI_REG_SECONDARY_HEAP_PTR);
+		icp_base + HFI_REG_UNCACHED_HEAP_PTR);
 	cam_io_w_mb((uint32_t)hfi_mem->sec_heap.len,
-		icp_base + HFI_REG_SECONDARY_HEAP_SIZE);
+		icp_base + HFI_REG_UNCACHED_HEAP_SIZE);
+	cam_io_w_mb((uint32_t)ICP_INIT_REQUEST_SET,
+		icp_base + HFI_REG_HOST_ICP_INIT_REQUEST);
 	cam_io_w_mb((uint32_t)hfi_mem->qdss.iova,
 		icp_base + HFI_REG_QDSS_IOVA);
 	cam_io_w_mb((uint32_t)hfi_mem->qdss.len,
@@ -942,41 +835,41 @@ int cam_hfi_init(struct hfi_mem_info *hfi_mem, const struct hfi_ops *hfi_ops,
 		icp_base + HFI_REG_IO2_REGION_IOVA);
 	cam_io_w_mb((uint32_t)hfi_mem->io_mem2.len,
 		icp_base + HFI_REG_IO2_REGION_SIZE);
-	cam_io_w_mb((uint32_t)hfi_mem->fw_uncached.iova,
-		icp_base + HFI_REG_FWUNCACHED_REGION_IOVA);
-	cam_io_w_mb((uint32_t)hfi_mem->fw_uncached.len,
-		icp_base + HFI_REG_FWUNCACHED_REGION_SIZE);
-	cam_io_w_mb((uint32_t)ICP_INIT_REQUEST_SET,
-		icp_base + HFI_REG_HOST_ICP_INIT_REQUEST);
 
-	CAM_DBG(CAM_HFI, "IO1 : [0x%x 0x%x] IO2 [0x%x 0x%x]",
+	CAM_INFO(CAM_HFI, "Init IO1 : [0x%x 0x%x] IO2 [0x%x 0x%x]",
 		hfi_mem->io_mem.iova, hfi_mem->io_mem.len,
 		hfi_mem->io_mem2.iova, hfi_mem->io_mem2.len);
 
-	CAM_DBG(CAM_HFI, "FwUncached : [0x%x 0x%x] Shared [0x%x 0x%x]",
-		hfi_mem->fw_uncached.iova, hfi_mem->fw_uncached.len,
-		hfi_mem->shmem.iova, hfi_mem->shmem.len);
+	fw_version = cam_io_r(icp_base + HFI_REG_FW_VERSION);
 
-	CAM_DBG(CAM_HFI, "SecHeap : [0x%x 0x%x] QDSS [0x%x 0x%x]",
-		hfi_mem->sec_heap.iova, hfi_mem->sec_heap.len,
-		hfi_mem->qdss.iova, hfi_mem->qdss.len);
+	while (retry_cnt < HFI_MAX_POLL_TRY) {
+		readw_poll_timeout((icp_base + HFI_REG_ICP_HOST_INIT_RESPONSE),
+			       status, status == ICP_INIT_RESP_SUCCESS,
+			       HFI_POLL_DELAY_US, HFI_POLL_TIMEOUT_US);
+		CAM_DBG(CAM_HFI, "1: status = %u rc = %d", status, rc);
+		status = cam_io_r_mb(icp_base + HFI_REG_ICP_HOST_INIT_RESPONSE);
+		CAM_DBG(CAM_HFI, "2: status = %u rc = %d", status, rc);
+		if (status == ICP_INIT_RESP_SUCCESS)
+			break;
 
-	CAM_DBG(CAM_HFI, "QTbl : [0x%x 0x%x] Sfr [0x%x 0x%x]",
-		hfi_mem->qtbl.iova, hfi_mem->qtbl.len,
-		hfi_mem->sfr_buf.iova, hfi_mem->sfr_buf.len);
+		if (status == ICP_INIT_RESP_FAILED) {
+			CAM_ERR(CAM_HFI,
+				"ICP Init Failed. status %u fw version :[%x]",
+				status, fw_version);
+			goto regions_fail;
+		}
+		retry_cnt++;
+	}
 
-	if (cam_common_read_poll_timeout(icp_base +
-		    HFI_REG_ICP_HOST_INIT_RESPONSE,
-		    HFI_POLL_DELAY_US, HFI_POLL_TIMEOUT_US,
-		    (uint32_t)UINT_MAX, ICP_INIT_RESP_SUCCESS, &status)) {
-		CAM_ERR(CAM_HFI, "response poll timed out: status=0x%08x",
-			status);
-		rc = -ETIMEDOUT;
+	if ((retry_cnt == HFI_MAX_POLL_TRY) &&
+		(status != ICP_INIT_RESP_SUCCESS)) {
+		CAM_ERR(CAM_HFI,
+			"Reached Max retries. status = %u fw version : [%x]",
+				status, fw_version);
 		goto regions_fail;
 	}
 
-	CAM_DBG(CAM_HFI, "ICP fw version: 0x%x",
-		cam_io_r(icp_base + HFI_REG_FW_VERSION));
+	CAM_INFO(CAM_HFI, "fw version : [%x]", fw_version);
 
 	g_hfi->hfi_state = HFI_READY;
 	g_hfi->cmd_q_state = true;
@@ -1010,7 +903,7 @@ void cam_hfi_deinit(void)
 	g_hfi->cmd_q_state = false;
 	g_hfi->msg_q_state = false;
 
-	cam_free_clear((void *)g_hfi);
+	kzfree(g_hfi);
 	g_hfi = NULL;
 
 err:

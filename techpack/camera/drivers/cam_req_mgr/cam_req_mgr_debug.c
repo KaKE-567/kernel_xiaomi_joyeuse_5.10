@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
 
 #include "cam_req_mgr_debug.h"
@@ -126,14 +126,20 @@ int cam_req_mgr_debug_register(struct cam_req_mgr_core_device *core_dev)
 	/* Store parent inode for cleanup in caller */
 	debugfs_root = dbgfileptr;
 
-	debugfs_create_file("sessions_info", 0644, debugfs_root,
+	dbgfileptr = debugfs_create_file("sessions_info", 0644, debugfs_root,
 		core_dev, &session_info);
-	debugfs_create_file("bubble_recovery", 0644,
+	dbgfileptr = debugfs_create_file("bubble_recovery", 0644,
 		debugfs_root, core_dev, &bubble_recovery);
-	debugfs_create_bool("recovery_on_apply_fail", 0644,
+	dbgfileptr = debugfs_create_bool("recovery_on_apply_fail", 0644,
 		debugfs_root, &core_dev->recovery_on_apply_fail);
-	debugfs_create_u32("delay_detect_count", 0644, debugfs_root,
-		&cam_debug_mgr_delay_detect);
+	dbgfileptr = debugfs_create_u32("delay_detect_count", 0644,
+		debugfs_root, &cam_debug_mgr_delay_detect);
+	if (IS_ERR(dbgfileptr)) {
+		if (PTR_ERR(dbgfileptr) == -ENODEV)
+			CAM_WARN(CAM_MEM, "DebugFS not enabled in kernel!");
+		else
+			rc = PTR_ERR(dbgfileptr);
+	}
 end:
 	return rc;
 }
@@ -141,7 +147,6 @@ end:
 int cam_req_mgr_debug_unregister(void)
 {
 	debugfs_remove_recursive(debugfs_root);
-	debugfs_root = NULL;
 	return 0;
 }
 

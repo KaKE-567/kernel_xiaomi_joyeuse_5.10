@@ -1,31 +1,24 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CPAS_HW_H_
 #define _CAM_CPAS_HW_H_
 
-#include <dt-bindings/msm-camera.h>
-
+#include <dt-bindings/msm/msm-camera.h>
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
 #include "cam_soc_bus.h"
 
 #define CAM_CPAS_INFLIGHT_WORKS              5
-#define CAM_CPAS_MAX_CLIENTS                 42
+#define CAM_CPAS_MAX_CLIENTS                 40
 #define CAM_CPAS_MAX_AXI_PORTS               6
 #define CAM_CPAS_MAX_TREE_LEVELS             4
-#define CAM_CPAS_MAX_RT_WR_NIU_NODES         10
 #define CAM_CPAS_MAX_GRAN_PATHS_PER_CLIENT   32
-#define CAM_CPAS_PATH_DATA_MAX               41
+#define CAM_CPAS_PATH_DATA_MAX               38
 #define CAM_CPAS_TRANSACTION_MAX             2
-#define CAM_CAMNOC_FILL_LVL_REG_INFO_MAX     6
-
-/* Number of camera (CAM_SS) instances */
-#define CAM_CPAS_CAMERA_INSTANCES            1
 
 #define CAM_CPAS_AXI_MIN_MNOC_AB_BW   (2048 * 1024)
 #define CAM_CPAS_AXI_MIN_MNOC_IB_BW   (2048 * 1024)
@@ -34,8 +27,6 @@
 
 #define CAM_CPAS_GET_CLIENT_IDX(handle) (handle)
 #define CAM_CPAS_GET_CLIENT_HANDLE(indx) (indx)
-
-#define CAM_CPAS_WORKQUEUE_NAME "cam-cpas"
 
 #define CAM_CPAS_CLIENT_VALID(indx) \
 	((indx >= 0) && (indx < CAM_CPAS_MAX_CLIENTS))
@@ -54,7 +45,7 @@
 #define CAM_RPMH_BCM_MNOC_INDEX 4
 #define CAM_RPMH_BCM_INFO_MAX   5
 
-#define CAM_CPAS_MONITOR_MAX_ENTRIES   100
+#define CAM_CPAS_MONITOR_MAX_ENTRIES   60
 #define CAM_CPAS_INC_MONITOR_HEAD(head, ret) \
 	div_u64_rem(atomic64_add_return(1, head),\
 	CAM_CPAS_MONITOR_MAX_ENTRIES, (ret))
@@ -66,17 +57,6 @@ enum cam_cpas_access_type {
 	CAM_REG_TYPE_READ,
 	CAM_REG_TYPE_WRITE,
 	CAM_REG_TYPE_READ_WRITE,
-};
-
-/**
- * struct cam_cpas_kobj_map: wrapper structure for base kobject
- *                               and cam cpas private soc info
- * @base_kobj: kernel object for camera sysfs
- * @cpas_hw: pointer to cam_hw_info structure
- */
-struct cam_cpas_kobj_map {
-	struct kobject base_kobj;
-	struct cam_hw_info *cpas_hw;
 };
 
 /**
@@ -92,7 +72,6 @@ struct cam_cpas_kobj_map {
  * @print_poweron_settings: Function pointer for hw to print poweron settings
  * @qchannel_handshake: Function pointer for hw core specific qchannel
  *                      handshake settings
- * @set_tpg_mux_sel: Set tpg mux select on CPAS TOP register
  *
  */
 struct cam_cpas_internal_ops {
@@ -109,13 +88,13 @@ struct cam_cpas_internal_ops {
 		uint32_t selection_mask);
 	int (*print_poweron_settings)(struct cam_hw_info *cpas_hw);
 	int (*qchannel_handshake)(struct cam_hw_info *cpas_hw, bool power_on);
-	int (*set_tpg_mux_sel)(struct cam_hw_info *cpas_hw, uint32_t tpg_num);
 };
 
 /**
  * struct cam_cpas_reg : CPAS register info
  *
  * @enable: Whether this reg info need to be enabled
+ * @is_fuse_based : Whether this reg info need to be enabled based on fuse
  * @access_type: Register access type
  * @masked_value: Whether this register write/read is based on mask, shift
  * @mask: Mask for this register value
@@ -125,6 +104,7 @@ struct cam_cpas_internal_ops {
  */
 struct cam_cpas_reg {
 	bool enable;
+	bool is_fuse_based;
 	enum cam_cpas_access_type access_type;
 	bool masked_value;
 	uint32_t offset;
@@ -182,7 +162,6 @@ struct cam_cpas_bus_client {
  * @axi_port_name: Name of this AXI port
  * @bus_client: bus client info for this port
  * @ib_bw_voting_needed: if this port can update ib bw dynamically
- * @is_rt: if this port represents a real time axi port
  * @axi_port_node: Node representing AXI Port info in device tree
  * @ab_bw: AB bw value for this port
  * @ib_bw: IB bw value for this port
@@ -195,7 +174,6 @@ struct cam_cpas_axi_port {
 	const char *axi_port_name;
 	struct cam_cpas_bus_client bus_client;
 	bool ib_bw_voting_needed;
-	bool is_rt;
 	struct device_node *axi_port_node;
 	uint64_t ab_bw;
 	uint64_t ib_bw;
@@ -241,30 +219,20 @@ struct cam_cpas_axi_port_debug_info {
  *           This indicates requested clock plan
  * @be_mnoc: RPMH MNOC BCM BE (back-end) status register value.
  *           This indicates actual current clock plan
- * @be_shub: RPMH SHUB BCM BE (back-end) status register value.
- *           This indicates actual current clock plan
- * @num_camnoc_lvl_regs: Number of enabled camnoc fill level
- *           monitoring registers
- * @camnoc_port_name: Camnoc port names
  * @camnoc_fill_level: Camnoc fill level register info
- * @rt_wr_niu_pri_lut: priority lut low values of RT Wr NIUs
  */
 struct cam_cpas_monitor {
-	struct timespec64   timestamp;
-	char                identifier_string[128];
-	int32_t             identifier_value;
+	struct timespec64                   timestamp;
+	char                                identifier_string[128];
+	int32_t                             identifier_value;
 	struct cam_cpas_axi_port_debug_info axi_info[CAM_CPAS_MAX_AXI_PORTS];
-	uint64_t            applied_camnoc_clk;
-	unsigned int        applied_ahb_level;
-	uint32_t            fe_ddr;
-	uint32_t            be_ddr;
-	uint32_t            fe_mnoc;
-	uint32_t            be_mnoc;
-	uint32_t            be_shub;
-	uint32_t            num_camnoc_lvl_regs;
-	const char          *camnoc_port_name[CAM_CAMNOC_FILL_LVL_REG_INFO_MAX];
-	uint32_t            camnoc_fill_level[CAM_CAMNOC_FILL_LVL_REG_INFO_MAX];
-	uint32_t            rt_wr_niu_pri_lut[CAM_CPAS_MAX_RT_WR_NIU_NODES];
+	uint64_t                            applied_camnoc_clk;
+	unsigned int                        applied_ahb_level;
+	uint32_t                            fe_ddr;
+	uint32_t                            be_ddr;
+	uint32_t                            fe_mnoc;
+	uint32_t                            be_mnoc;
+	uint32_t                            camnoc_fill_level[5];
 };
 
 /**
@@ -283,7 +251,6 @@ struct cam_cpas_monitor {
  * @ahb_bus_client: AHB Bus client info
  * @axi_port: AXI port info for a specific axi index
  * @camnoc_axi_port: CAMNOC AXI port info for a specific camnoc axi index
- * @cam_subpart_info: camera subparts fuse description
  * @internal_ops: CPAS HW internal ops
  * @work_queue: Work queue handle
  * @irq_count: atomic irq count
@@ -294,8 +261,6 @@ struct cam_cpas_monitor {
  * @monitor_head: Monitor array head
  * @monitor_entries: cpas monitor array
  * @full_state_dump: Whether to enable full cpas state dump or not
- * @smart_qos_dump: Whether to dump smart qos information on update
- * @camnoc_info: Pointer to camnoc header info
  */
 struct cam_cpas {
 	struct cam_cpas_hw_caps hw_caps;
@@ -311,7 +276,6 @@ struct cam_cpas {
 	struct cam_cpas_bus_client ahb_bus_client;
 	struct cam_cpas_axi_port axi_port[CAM_CPAS_MAX_AXI_PORTS];
 	struct cam_cpas_axi_port camnoc_axi_port[CAM_CPAS_MAX_AXI_PORTS];
-	struct cam_cpas_subpart_info *cam_subpart_info;
 	struct cam_cpas_internal_ops internal_ops;
 	struct workqueue_struct *work_queue;
 	atomic_t irq_count;
@@ -322,8 +286,6 @@ struct cam_cpas {
 	atomic64_t  monitor_head;
 	struct cam_cpas_monitor monitor_entries[CAM_CPAS_MONITOR_MAX_ENTRIES];
 	bool full_state_dump;
-	bool smart_qos_dump;
-	void *camnoc_info;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

@@ -1,15 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _WCD938X_H
 #define _WCD938X_H
 
-#include <bindings/audio-codec-port-types.h>
+#include <dt-bindings/sound/audio-codec-port-types.h>
 
-#define WCD938X_MAX_SLAVE_CH_TYPES 26
+#define WCD938X_MAX_SLAVE_CH_TYPES 13
 #define ZERO 0
 #define WCD938X_DRV_NAME "wcd938x_codec"
 
@@ -59,19 +58,7 @@ static int swr_master_ch_map[] = {
 	SWRM_TX3_CH2,
 	SWRM_TX3_CH3,
 	SWRM_TX3_CH4,
-	SWRM_TX_PCM_IN,
-	ADC1,
-	ADC2,
-	ADC3,
-	ADC4,
-	DMIC0,
-	DMIC1,
-	DMIC2,
-	DMIC3,
-	DMIC4,
-	DMIC5,
-	DMIC6,
-	DMIC7,
+	SWRM_PCM_IN,
 };
 
 #if IS_ENABLED(CONFIG_SND_SOC_WCD938X)
@@ -84,7 +71,6 @@ int wcd938x_codec_force_enable_micbias_v2(struct snd_soc_component *wcd938x,
 int wcd938x_swr_dmic_register_notifier(struct snd_soc_component *wcd938x,
                                         struct notifier_block *nblock,
                                         bool enable);
-int wcd938x_codec_get_dev_num(struct snd_soc_component *component);
 
 static inline int wcd938x_slave_get_master_ch_val(int ch)
 {
@@ -138,10 +124,6 @@ static inline int wcd938x_slave_get_master_ch(int idx)
 	return 0;
 }
 static inline int wcd938x_slave_get_slave_ch_val(int ch)
-{
-	return 0;
-}
-static int wcd938x_codec_get_dev_num(struct snd_soc_component *component)
 {
 	return 0;
 }

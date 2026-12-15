@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/string.h>
 #include <linux/skbuff.h>
 #include <linux/workqueue.h>
-#include "ipa.h"
+#include <linux/ipa.h>
 #include <uapi/linux/msm_rmnet.h>
 #include "ipa_i.h"
 
@@ -82,14 +81,14 @@ int ipa3_rmnet_ctl_init(void)
 	char buff[IPA_RESOURCE_NAME_MAX];
 
 	if (!ipa3_ctx) {
-		IPAERR_BOOTUP("ipa3_ctx was not initialized\n");
+		IPAERR("ipa3_ctx was not initialized\n");
 		return -EINVAL;
 	}
 
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD) == -1 ||
-		ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_CONS) == -1)
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD) == -1 ||
+		ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_CONS) == -1)
 	{
-		IPAERR_BOOTUP("invalid low lat endpoints\n");
+		IPAERR("invalid low lat endpoints\n");
 		return -EINVAL;
 	}
 
@@ -97,12 +96,16 @@ int ipa3_rmnet_ctl_init(void)
 			GFP_KERNEL);
 
 	if (!rmnet_ctl_ipa3_ctx)
+	{
+		IPAERR("rmnet_ctl_ipa3_ctx allocation failed\n");
 		return -ENOMEM;
+	}
 
 	snprintf(buff, IPA_RESOURCE_NAME_MAX, "rmnet_ctlwq");
 	rmnet_ctl_ipa3_ctx->wq = alloc_workqueue(buff,
 		WQ_MEM_RECLAIM | WQ_UNBOUND | WQ_SYSFS, 1);
 	if (!rmnet_ctl_ipa3_ctx->wq) {
+		IPAERR("rmnet_ctl_ipa3_ctx work-queue creation failed\n");
 		kfree(rmnet_ctl_ipa3_ctx);
 		rmnet_ctl_ipa3_ctx = NULL;
 		return -ENOMEM;
@@ -119,7 +122,7 @@ int ipa3_rmnet_ctl_init(void)
 	return 0;
 }
 
-int ipa_register_rmnet_ctl_cb(
+int ipa3_register_rmnet_ctl_cb(
 	void (*ipa_rmnet_ctl_ready_cb)(void *user_data1),
 	void *user_data1,
 	void (*ipa_rmnet_ctl_stop_cb)(void *user_data2),
@@ -147,7 +150,7 @@ int ipa_register_rmnet_ctl_cb(
 	mutex_lock(&rmnet_ctl_ipa3_ctx->lock);
 	if (rmnet_ctl_ipa3_ctx->state != IPA_RMNET_CTL_NOT_REG &&
 		rmnet_ctl_ipa3_ctx->state != IPA_RMNET_CTL_PIPE_READY) {
-		IPADBG("rmnet_ctl registered already\n");
+		IPADBG("rmnet_ctl registered already\n", __func__);
 		mutex_unlock(&rmnet_ctl_ipa3_ctx->lock);
 		return -EEXIST;
 	}
@@ -168,9 +171,8 @@ int ipa_register_rmnet_ctl_cb(
 	IPADBG("rmnet_ctl registered successfually\n");
 	return 0;
 }
-EXPORT_SYMBOL(ipa_register_rmnet_ctl_cb);
 
-int ipa_unregister_rmnet_ctl_cb(void)
+int ipa3_unregister_rmnet_ctl_cb(void)
 {
 	/* check ipa3_ctx existed or not */
 	if (!ipa3_ctx) {
@@ -191,7 +193,7 @@ int ipa_unregister_rmnet_ctl_cb(void)
 	mutex_lock(&rmnet_ctl_ipa3_ctx->lock);
 	if (rmnet_ctl_ipa3_ctx->state != IPA_RMNET_CTL_REGD &&
 		rmnet_ctl_ipa3_ctx->state != IPA_RMNET_CTL_START) {
-		IPADBG("rmnet_ctl unregistered already\n");
+		IPADBG("rmnet_ctl unregistered already\n", __func__);
 		mutex_unlock(&rmnet_ctl_ipa3_ctx->lock);
 		return 0;
 	}
@@ -212,7 +214,6 @@ int ipa_unregister_rmnet_ctl_cb(void)
 	IPADBG("rmnet_ctl unregistered successfually\n");
 	return 0;
 }
-EXPORT_SYMBOL(ipa_unregister_rmnet_ctl_cb);
 
 int ipa3_setup_apps_low_lat_cons_pipe(bool rmnet_config,
 	struct rmnet_ingress_param *ingress_param)
@@ -388,13 +389,10 @@ int ipa3_setup_apps_low_lat_prod_pipe(bool rmnet_config,
 		/* modem want offset at 0! */
 		ipa_low_lat_ep_cfg->ipa_ep_cfg.hdr.hdr_ofst_metadata = 0;
 	}
-
-	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		ipa_low_lat_ep_cfg->ipa_ep_cfg.mode.mode = IPA_BASIC;
-	} else {
-		ipa_low_lat_ep_cfg->ipa_ep_cfg.mode.mode = IPA_DMA;
-		ipa_low_lat_ep_cfg->ipa_ep_cfg.mode.dst = IPA_CLIENT_Q6_WAN_CONS;
-	}
+	ipa_low_lat_ep_cfg->ipa_ep_cfg.mode.dst =
+		IPA_CLIENT_Q6_WAN_CONS;
+	ipa_low_lat_ep_cfg->ipa_ep_cfg.mode.mode =
+		IPA_DMA;
 	ipa_low_lat_ep_cfg->client =
 		IPA_CLIENT_APPS_WAN_LOW_LAT_PROD;
 	ipa_low_lat_ep_cfg->notify =
@@ -439,7 +437,7 @@ int ipa3_teardown_apps_low_lat_pipes(void)
 			rmnet_ctl_ipa3_ctx->state = IPA_RMNET_CTL_REGD;
 	}
 	if (rmnet_ctl_ipa3_ctx->pipe_state & IPA_RMNET_CTL_PIPE_RX_READY) {
-		ret = ipa_teardown_sys_pipe(
+		ret = ipa3_teardown_sys_pipe(
 			rmnet_ctl_ipa3_ctx->ipa3_to_apps_low_lat_hdl);
 		if (ret < 0) {
 			IPAERR("Failed to teardown APPS->IPA low lat pipe\n");
@@ -450,7 +448,7 @@ int ipa3_teardown_apps_low_lat_pipes(void)
 	}
 
 	if (rmnet_ctl_ipa3_ctx->pipe_state & IPA_RMNET_CTL_PIPE_TX_READY) {
-		ret = ipa_teardown_sys_pipe(
+		ret = ipa3_teardown_sys_pipe(
 			rmnet_ctl_ipa3_ctx->apps_to_ipa3_low_lat_hdl);
 		if (ret < 0) {
 			return ret;
@@ -462,12 +460,11 @@ int ipa3_teardown_apps_low_lat_pipes(void)
 	return ret;
 }
 
-int ipa_rmnet_ctl_xmit(struct sk_buff *skb)
+int ipa3_rmnet_ctl_xmit(struct sk_buff *skb)
 {
 	int ret;
 	int len;
 	unsigned long flags;
-	struct ipa_tx_meta meta;
 
 	if (!ipa3_ctx->rmnet_ctl_enable) {
 		IPAERR("low lat pipe not supported\n");
@@ -509,9 +506,6 @@ int ipa_rmnet_ctl_xmit(struct sk_buff *skb)
 		return 0;
 	}
 
-	if (atomic_read(&ipa3_ctx->is_suspend_mode_enabled))
-		IPAERR("User %s sent data in suspend mode.\n", current->comm);
-
 	/* rmnet_ctl is calling from atomic context */
 	ret = ipa_pm_activate(rmnet_ctl_ipa3_ctx->rmnet_ctl_pm_hdl);
 	if (ret == -EINPROGRESS) {
@@ -538,18 +532,12 @@ int ipa_rmnet_ctl_xmit(struct sk_buff *skb)
 	}
 	spin_unlock_irqrestore(&rmnet_ctl_ipa3_ctx->tx_lock, flags);
 
-	memset(&meta, 0, sizeof(meta));
-	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		meta.pkt_init_dst_ep_valid = true;
-		meta.pkt_init_dst_ep = ipa_get_ep_mapping(IPA_CLIENT_Q6_WAN_CONS);
-		meta.pkt_ex_init_valid = true;
-		meta.pkt_init_dst_ep_remote = true;
-	}
 	len = skb->len;
 	/*
+	 * both data packets and command will be routed to
 	 * IPA_CLIENT_Q6_WAN_CONS based on DMA settings
 	 */
-	ret = ipa_tx_dp(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD, skb, &meta);
+	ret = ipa3_tx_dp(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD, skb, NULL);
 	if (ret) {
 		if (ret == -EPIPE) {
 			IPAERR("Low lat fatal: pipe is not valid\n");
@@ -583,7 +571,6 @@ out:
 	spin_unlock_irqrestore(&rmnet_ctl_ipa3_ctx->tx_lock, flags);
 	return ret;
 }
-EXPORT_SYMBOL(ipa_rmnet_ctl_xmit);
 
 static void rmnet_ctl_wakeup_ipa(struct work_struct *work)
 {
@@ -591,7 +578,6 @@ static void rmnet_ctl_wakeup_ipa(struct work_struct *work)
 	unsigned long flags;
 	struct sk_buff *skb;
 	int len = 0;
-	struct ipa_tx_meta meta;
 
 	/* calling from WQ */
 	ret = ipa_pm_activate_sync(rmnet_ctl_ipa3_ctx->rmnet_ctl_pm_hdl);
@@ -602,14 +588,6 @@ static void rmnet_ctl_wakeup_ipa(struct work_struct *work)
 			&rmnet_ctl_wakeup_work,
 			msecs_to_jiffies(1));
 		return;
-	}
-
-	memset(&meta, 0, sizeof(meta));
-	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		meta.pkt_init_dst_ep_valid = true;
-		meta.pkt_init_dst_ep = ipa_get_ep_mapping(IPA_CLIENT_Q6_WAN_CONS);
-		meta.pkt_ex_init_valid = true;
-		meta.pkt_init_dst_ep_remote = true;
 	}
 
 	spin_lock_irqsave(&rmnet_ctl_ipa3_ctx->tx_lock, flags);
@@ -624,7 +602,7 @@ static void rmnet_ctl_wakeup_ipa(struct work_struct *work)
 		 * both data packets and command will be routed to
 		 * IPA_CLIENT_Q6_WAN_CONS based on DMA settings
 		 */
-		ret = ipa_tx_dp(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD, skb, &meta);
+		ret = ipa3_tx_dp(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD, skb, NULL);
 		if (ret) {
 			if (ret == -EPIPE) {
 				/* try to drain skb from queue if pipe teardown */

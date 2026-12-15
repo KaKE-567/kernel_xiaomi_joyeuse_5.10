@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
- *
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 /*
@@ -24,24 +23,16 @@
 #include <linux/workqueue.h>
 #include <linux/debugfs.h>
 #include <net/pkt_sched.h>
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0))
 #include <soc/qcom/subsystem_restart.h>
 #include <soc/qcom/subsystem_notif.h>
-#endif
 #include <linux/remoteproc/qcom_rproc.h>
 #include "ipa_qmi_service.h"
 #include <linux/rmnet_ipa_fd_ioctl.h>
-#include "ipa.h"
-#include "ipa_elf_dump.h"
-
+#include <linux/ipa.h>
 #include <uapi/linux/ip.h>
 #include <uapi/linux/msm_rmnet.h>
 #include <net/ipv6.h>
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
-#include <linux/if_rmnet.h>
-#else
 #include <net/rmnet_config.h>
-#endif
 #include "ipa_mhi_proxy.h"
 
 #include "ipa_trace.h"
@@ -92,9 +83,6 @@ enum ipa_ap_ingress_ep_enum {
 #define RMNET_IPA_ULSO_FEATURE \
 	(NETIF_F_SG | NETIF_F_ALL_TSO)
 #define RMNET_IPA_ULSO_SIZE_LIMIT 64000
-#define MAX_WIGIG_CLIENTS_IPA_5_5 3
-#define MAX_WIGIG_CLIENTS_IPA_4_11 0
-#define MAX_WIGIG_CLIENTS 4
 
 static void rmnet_ipa_free_msg(void *buff, u32 len, u32 type);
 static void rmnet_ipa_get_stats_and_update(void);
@@ -135,8 +123,6 @@ struct ipa3_rmnet_plat_drv_res {
 	bool ipa_napi_enable;
 	u32 wan_rx_desc_size;
 };
-
-
 
 /**
  * struct ipa3_wwan_private - WWAN private data
@@ -212,7 +198,6 @@ struct rmnet_ipa3_context {
 	struct ipa3_netmgr_clock_vote clock_vote;
 	int ingress_eps_mask;
 	bool wan_rt_table_setup;
-	struct mutex ioctl_guard;
 };
 
 static struct rmnet_ipa3_context *rmnet_ipa3_ctx;
@@ -228,18 +213,6 @@ static struct rmnet_ipa_pipe_setup_status egress_pipe_status[
 	RMNET_EGRESS_MAX];
 static struct rmnet_ipa_pipe_setup_status ingress_pipe_status[
 	RMNET_INGRESS_MAX];
-
-static struct egress_format_v2 egress_ioctl_v2_data;
-static struct rmnet_egress_param egress_param[RMNET_EGRESS_MAX];
-static struct ingress_format_v2 ingress_ioctl_v2_data;
-static struct rmnet_ingress_param ingress_param[RMNET_INGRESS_MAX];
-
-/*
- * These should be mutex protected. WWAN_OPEN & IOCTL in quick succession
- * will result in setting up pipes twice, resulting in failures
- */
-static bool prod_pipes_setup_complete;
-static bool cons_pipes_setup_complete;
 
 /**
  * ipa3_setup_a7_qmap_hdr() - Setup default a7 qmap hdr
@@ -268,7 +241,7 @@ static int ipa3_setup_a7_qmap_hdr(void)
 	hdr_entry = &hdr->hdr[0];
 	hdr_entry->status = IPA_HDR_TO_DDR_PATTERN;
 
-	strscpy(hdr_entry->name, IPA_A7_QMAP_HDR_NAME,
+	strlcpy(hdr_entry->name, IPA_A7_QMAP_HDR_NAME,
 				IPA_RESOURCE_NAME_MAX);
 	if (ipa3_ctx_get_type(IPA_HW_TYPE) >= IPA_HW_v4_5 &&
 		rmnet_ipa3_ctx->dl_csum_offload_enabled) {
@@ -289,7 +262,7 @@ static int ipa3_setup_a7_qmap_hdr(void)
 	} else
 		hdr_entry->hdr_len = IPA_QMAP_HEADER_LENGTH; /* 4 bytes */
 
-	if (ipa_add_hdr(hdr)) {
+	if (ipa3_add_hdr(hdr)) {
 		IPAWANERR("fail to add IPA_A7_QMAP hdr\n");
 		ret = -EPERM;
 		goto bail;
@@ -319,7 +292,7 @@ static void ipa3_del_a7_qmap_hdr(void)
 		      sizeof(struct ipa_hdr_del);
 	del_hdr = kzalloc(pyld_sz, GFP_KERNEL);
 	if (!del_hdr) {
-		IPAWANERR_RL("fail to alloc exception hdr_del\n");
+		IPAWANERR("fail to alloc exception hdr_del\n");
 		return;
 	}
 
@@ -328,9 +301,9 @@ static void ipa3_del_a7_qmap_hdr(void)
 	hdl_entry = &del_hdr->hdl[0];
 	hdl_entry->hdl = rmnet_ipa3_ctx->qmap_hdr_hdl;
 
-	ret = ipa_del_hdr(del_hdr);
+	ret = ipa3_del_hdr(del_hdr);
 	if (ret || hdl_entry->status)
-		IPAWANERR_RL("ipa_del_hdr failed\n");
+		IPAWANERR("ipa3_del_hdr failed\n");
 	else
 		IPAWANDBG("hdrs deletion done\n");
 
@@ -363,9 +336,9 @@ static void ipa3_del_qmap_hdr(uint32_t hdr_hdl)
 	hdl_entry = &del_hdr->hdl[0];
 	hdl_entry->hdl = hdr_hdl;
 
-	ret = ipa_del_hdr(del_hdr);
+	ret = ipa3_del_hdr(del_hdr);
 	if (ret || hdl_entry->status)
-		IPAWANERR("ipa_del_hdr failed\n");
+		IPAWANERR("ipa3_del_hdr failed\n");
 	else
 		IPAWANDBG("header deletion done\n");
 
@@ -405,7 +378,7 @@ static int ipa3_add_qmap_hdr(uint32_t mux_id, uint32_t *hdr_hdl)
 	snprintf(hdr_name, IPA_RESOURCE_NAME_MAX, "%s%d",
 		 A2_MUX_HDR_NAME_V4_PREF,
 		 mux_id);
-	 strscpy(hdr_entry->name, hdr_name,
+	 strlcpy(hdr_entry->name, hdr_name,
 				IPA_RESOURCE_NAME_MAX);
 
 	if (rmnet_ipa3_ctx->dl_csum_offload_enabled) {
@@ -440,7 +413,7 @@ static int ipa3_add_qmap_hdr(uint32_t mux_id, uint32_t *hdr_hdl)
 	IPAWANDBG("header (%s) with mux-id: (%d)\n",
 		hdr_name,
 		hdr_entry->hdr[1]);
-	if (ipa_add_hdr(hdr)) {
+	if (ipa3_add_hdr(hdr)) {
 		IPAWANERR("fail to add IPA_QMAP hdr\n");
 		ret = -EPERM;
 		goto bail;
@@ -491,7 +464,7 @@ static int ipa3_setup_dflt_wan_rt_tables(void)
 	rt_rule->commit = 1;
 	rt_rule->rule_add_ext_size = sizeof(struct ipa_rt_rule_add_ext_v2);
 	rt_rule->ip = IPA_IP_v4;
-	strscpy(rt_rule->rt_tbl_name, IPA_DFLT_WAN_RT_TBL_NAME,
+	strlcpy(rt_rule->rt_tbl_name, IPA_DFLT_WAN_RT_TBL_NAME,
 			IPA_RESOURCE_NAME_MAX);
 
 	rt_rule_entry = (struct ipa_rt_rule_add_ext_v2 *)rt_rule->rules;
@@ -593,7 +566,7 @@ static int ipa3_setup_low_lat_rt_rules(void)
 	rt_rule->commit = 1;
 	rt_rule->rule_add_ext_size = sizeof(struct ipa_rt_rule_add_ext_v2);
 	rt_rule->ip = IPA_IP_v4;
-	strscpy(rt_rule->rt_tbl_name, IPA_DFLT_WAN_RT_TBL_NAME,
+	strlcpy(rt_rule->rt_tbl_name, IPA_DFLT_WAN_RT_TBL_NAME,
 			IPA_RESOURCE_NAME_MAX);
 
 	rt_rule_entry = (struct ipa_rt_rule_add_ext_v2 *)rt_rule->rules;
@@ -606,7 +579,7 @@ static int ipa3_setup_low_lat_rt_rules(void)
 		IPA_FLT_META_DATA;
 	/* Low lat routing is based on metadata */
 	rt_rule_entry[WAN_RT_COMMON].rule.attrib.meta_data =
-		ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS);
+		ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS);
 	rt_rule_entry[WAN_RT_COMMON].rule.attrib.meta_data_mask =
 		0xFF;
 
@@ -618,7 +591,7 @@ static int ipa3_setup_low_lat_rt_rules(void)
 	rt_rule_entry[WAN_RT_ICMP].rule.attrib.attrib_mask =
 		IPA_FLT_META_DATA;
 	rt_rule_entry[WAN_RT_ICMP].rule.attrib.meta_data =
-		ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS);
+		ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS);
 	rt_rule_entry[WAN_RT_ICMP].rule.attrib.meta_data_mask =
 		0xFF;
 	rt_rule_entry[WAN_RT_ICMP].rule.attrib.attrib_mask |=
@@ -761,8 +734,8 @@ static void ipa3_copy_qmi_flt_rule_ex(
 	 */
 	flt_spec_ptr = (struct ipa_filter_spec_ex_type_v01 *) flt_spec_ptr_void;
 
-	q6_ul_flt_rule_ptr->ip = (enum ipa_ip_type)flt_spec_ptr->ip_type;
-	q6_ul_flt_rule_ptr->action = (enum ipa_flt_action)flt_spec_ptr->filter_action;
+	q6_ul_flt_rule_ptr->ip = flt_spec_ptr->ip_type;
+	q6_ul_flt_rule_ptr->action = flt_spec_ptr->filter_action;
 	if (flt_spec_ptr->is_routing_table_index_valid == true)
 		q6_ul_flt_rule_ptr->rt_tbl_idx =
 		flt_spec_ptr->route_table_index;
@@ -1192,7 +1165,7 @@ static int ipa3_wwan_register_to_ipa(int index)
 			rmnet_ipa3_ctx->mux_channel[index].mux_id,
 			&rmnet_ipa3_ctx->mux_channel[index].hdr_hdl);
 		if (ret) {
-			IPAWANERR_RL("ipa_add_mux_hdr failed (%d)\n", index);
+			IPAWANERR("ipa_add_mux_hdr failed (%d)\n", index);
 			return ret;
 		}
 		rmnet_ipa3_ctx->mux_channel[index].mux_hdr_set = true;
@@ -1263,7 +1236,7 @@ static int ipa3_wwan_register_to_ipa(int index)
 			&rx_properties,
 			&ext_properties);
 		if (ret) {
-			IPAWANERR_RL("[%d]ipa3_register_intf failed %d\n",
+			IPAWANERR("[%d]ipa3_register_intf failed %d\n",
 				index,
 				ret);
 			goto fail;
@@ -1300,7 +1273,7 @@ static int ipa3_wwan_register_to_ipa(int index)
 		&rx_properties,
 		&ext_properties);
 	if (ret) {
-		IPAWANERR_RL("[%s]:ipa3_register_intf failed %d\n",
+		IPAWANERR("[%s]:ipa3_register_intf failed %d\n",
 			rmnet_ipa3_ctx->mux_channel[index].vchannel_name,
 				ret);
 		goto fail;
@@ -1322,7 +1295,7 @@ static void ipa3_cleanup_deregister_intf(void)
 		v_name = rmnet_ipa3_ctx->mux_channel[i].vchannel_name;
 
 		if (rmnet_ipa3_ctx->mux_channel[i].ul_flt_reg) {
-			ret = ipa_deregister_intf(v_name);
+			ret = ipa3_deregister_intf(v_name);
 			if (ret < 0) {
 				IPAWANERR("de-register device %s(%d) failed\n",
 					v_name,
@@ -1341,6 +1314,244 @@ static void ipa3_cleanup_deregister_intf(void)
 #define reinit_completion(x) INIT_COMPLETION(*(x))
 #endif /* INIT_COMPLETION */
 
+static int __ipa_wwan_open(struct net_device *dev)
+{
+	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+
+	IPAWANDBG("[%s] __wwan_open()\n", dev->name);
+	if (wwan_ptr->device_status != WWAN_DEVICE_ACTIVE)
+		reinit_completion(&wwan_ptr->resource_granted_completion);
+	wwan_ptr->device_status = WWAN_DEVICE_ACTIVE;
+
+	if (ipa3_rmnet_res.ipa_napi_enable)
+		napi_enable(&(wwan_ptr->napi));
+	return 0;
+}
+
+/**
+ * wwan_open() - Opens the wwan network interface. Opens logical
+ * channel on A2 MUX driver and starts the network stack queue
+ *
+ * @dev: network device
+ *
+ * Return codes:
+ * 0: success
+ * -ENODEV: Error while opening logical channel on A2 MUX driver
+ */
+static int ipa3_wwan_open(struct net_device *dev)
+{
+	int rc = 0;
+
+	IPAWANDBG("[%s] wwan_open()\n", dev->name);
+	rc = __ipa_wwan_open(dev);
+	if (rc == 0)
+		netif_start_queue(dev);
+	return rc;
+}
+
+static int __ipa_wwan_close(struct net_device *dev)
+{
+	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+	int rc = 0;
+
+	if (wwan_ptr->device_status == WWAN_DEVICE_ACTIVE) {
+		wwan_ptr->device_status = WWAN_DEVICE_INACTIVE;
+		/* do not close wwan port once up,  this causes
+		 * remote side to hang if tried to open again
+		 */
+		reinit_completion(&wwan_ptr->resource_granted_completion);
+		rc = ipa3_deregister_intf(dev->name);
+		if (rc) {
+			IPAWANERR("[%s]: ipa3_deregister_intf failed %d\n",
+			       dev->name, rc);
+			return rc;
+		}
+		return rc;
+	} else {
+		return -EBADF;
+	}
+}
+
+/**
+ * ipa3_wwan_stop() - Stops the wwan network interface. Closes
+ * logical channel on A2 MUX driver and stops the network stack
+ * queue
+ *
+ * @dev: network device
+ *
+ * Return codes:
+ * 0: success
+ * -ENODEV: Error while opening logical channel on A2 MUX driver
+ */
+static int ipa3_wwan_stop(struct net_device *dev)
+{
+	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+
+	IPAWANDBG("[%s]\n", dev->name);
+	__ipa_wwan_close(dev);
+	if (ipa3_rmnet_res.ipa_napi_enable)
+		napi_disable(&(wwan_ptr->napi));
+	netif_stop_queue(dev);
+	return 0;
+}
+
+static int ipa3_wwan_change_mtu(struct net_device *dev, int new_mtu)
+{
+	if (0 > new_mtu || WWAN_DATA_LEN < new_mtu)
+		return -EINVAL;
+	IPAWANDBG("[%s] MTU change: old=%d new=%d\n",
+		dev->name, dev->mtu, new_mtu);
+	dev->mtu = new_mtu;
+	return 0;
+}
+
+/**
+ * ipa3_wwan_xmit() - Transmits an skb.
+ *
+ * @skb: skb to be transmitted
+ * @dev: network device
+ *
+ * Return codes:
+ * 0: success
+ * NETDEV_TX_BUSY: Error while transmitting the skb. Try again
+ * later
+ * -EFAULT: Error while transmitting the skb
+ */
+static netdev_tx_t ipa3_wwan_xmit(struct sk_buff *skb, struct net_device *dev)
+{
+	int ret = 0;
+	bool qmap_check;
+	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+	unsigned long flags;
+
+	if (rmnet_ipa3_ctx->ipa_config_is_apq) {
+		IPAWANERR_RL("IPA embedded data on APQ platform\n");
+		dev_kfree_skb_any(skb);
+		dev->stats.tx_dropped++;
+		return NETDEV_TX_OK;
+	}
+
+	if (skb->protocol != htons(ETH_P_MAP)) {
+		IPAWANDBG_LOW
+		("SW filtering out none QMAP packet received from %s",
+		current->comm);
+		dev_kfree_skb_any(skb);
+		dev->stats.tx_dropped++;
+		return NETDEV_TX_OK;
+	}
+
+	qmap_check = RMNET_MAP_GET_CD_BIT(skb);
+	spin_lock_irqsave(&wwan_ptr->lock, flags);
+	/* There can be a race between enabling the wake queue and
+	 * suspend in progress. Check if suspend is pending and
+	 * return from here itself.
+	 */
+	if (atomic_read(&rmnet_ipa3_ctx->ap_suspend)) {
+		netif_stop_queue(dev);
+		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+		return NETDEV_TX_BUSY;
+	}
+	if (netif_queue_stopped(dev)) {
+		if (qmap_check &&
+			atomic_read(&wwan_ptr->outstanding_pkts) <
+				rmnet_ipa3_ctx->outstanding_high_ctl) {
+			IPAWANERR("[%s]Queue stop, send ctrl pkts\n",
+							dev->name);
+			goto send;
+		} else {
+			IPAWANERR("[%s]fatal: %s stopped\n", dev->name,
+							__func__);
+			spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+			return NETDEV_TX_BUSY;
+		}
+	}
+	/* checking High WM hit */
+	if (atomic_read(&wwan_ptr->outstanding_pkts) >=
+		rmnet_ipa3_ctx->outstanding_high) {
+		if (!qmap_check) {
+			IPAWANDBG_LOW("pending(%d)/(%d)- stop(%d)\n",
+				atomic_read(&wwan_ptr->outstanding_pkts),
+				rmnet_ipa3_ctx->outstanding_high,
+				netif_queue_stopped(dev));
+			IPAWANDBG_LOW("qmap_chk(%d)\n", qmap_check);
+			netif_stop_queue(dev);
+			spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+			return NETDEV_TX_BUSY;
+		}
+	}
+
+send:
+	/* IPA_PM checking start */
+	/* activate the modem pm for clock scaling */
+	ipa_pm_activate(rmnet_ipa3_ctx->q6_pm_hdl);
+	ret = ipa_pm_activate(rmnet_ipa3_ctx->pm_hdl);
+
+	if (ret == -EINPROGRESS) {
+		netif_stop_queue(dev);
+		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+		return NETDEV_TX_BUSY;
+	}
+	if (ret) {
+		IPAWANERR("[%s] fatal: ipa pm activate failed %d\n",
+		       dev->name, ret);
+		dev_kfree_skb_any(skb);
+		dev->stats.tx_dropped++;
+		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+		return NETDEV_TX_OK;
+	}
+	/* IPA_PM checking end */
+
+	/*
+	 * increase the outstanding_pkts count first
+	 * to avoid suspend happens in parallel
+	 * after unlock
+	 */
+	atomic_inc(&wwan_ptr->outstanding_pkts);
+	spin_unlock_irqrestore(&wwan_ptr->lock, flags);
+
+	/*
+	 * both data packets and command will be routed to
+	 * IPA_CLIENT_Q6_WAN_CONS based on status configuration
+	 */
+	ret = ipa3_tx_dp(IPA_CLIENT_APPS_WAN_PROD, skb, NULL);
+	if (ret) {
+		atomic_dec(&wwan_ptr->outstanding_pkts);
+		if (ret == -EPIPE) {
+			IPAWANERR_RL("[%s] fatal: pipe is not valid\n",
+				dev->name);
+			dev_kfree_skb_any(skb);
+			dev->stats.tx_dropped++;
+			return NETDEV_TX_OK;
+		}
+		ret = NETDEV_TX_BUSY;
+		goto out;
+	}
+
+	dev->stats.tx_packets++;
+	dev->stats.tx_bytes += skb->len;
+	ret = NETDEV_TX_OK;
+out:
+	if (atomic_read(&wwan_ptr->outstanding_pkts) == 0) {
+		ipa_pm_deferred_deactivate(rmnet_ipa3_ctx->pm_hdl);
+		ipa_pm_deferred_deactivate(rmnet_ipa3_ctx->q6_pm_hdl);
+
+	}
+	return ret;
+}
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
+static void ipa3_wwan_tx_timeout(struct net_device *dev,
+	unsigned int txqueue)
+#else /* Legacy API. */
+static void ipa3_wwan_tx_timeout(struct net_device *dev)
+#endif
+{
+	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
+
+	if (atomic_read(&wwan_ptr->outstanding_pkts) != 0)
+		IPAWANERR("[%s] data stall in UL, %d outstanding\n",
+			dev->name, atomic_read(&wwan_ptr->outstanding_pkts));
+}
 /**
  * apps_ipa_tx_complete_notify() - Rx notify
  *
@@ -1410,7 +1621,7 @@ static void apps_ipa_packet_receive_notify(void *priv,
 
 	if (evt == IPA_RECEIVE) {
 		struct sk_buff *skb = (struct sk_buff *)data;
-		int result = 0;
+		int result;
 		unsigned int packet_len = skb->len;
 
 		IPAWANDBG_LOW("Rx packet was received");
@@ -1426,11 +1637,9 @@ static void apps_ipa_packet_receive_notify(void *priv,
 		} else {
 			if (dev->stats.rx_packets % IPA_WWAN_RX_SOFTIRQ_THRESH
 					== 0) {
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 18, 0))
 				trace_rmnet_ipa_netifni3(dev->stats.rx_packets);
 				result = netif_rx_ni(skb);
 			} else {
-#endif
 				trace_rmnet_ipa_netifrx3(dev->stats.rx_packets);
 				result = netif_rx(skb);
 			}
@@ -1476,7 +1685,7 @@ static int ipa_send_wan_pipe_ind_to_modem(int ingress_eps_mask)
 		req.num_eps_valid = true;
 		req.num_eps++;
 		ep_info = &req.ep_info[req.ep_info_len - 1];
-		ep_info->ep_id = ipa_get_ep_mapping(
+		ep_info->ep_id = ipa3_get_ep_mapping(
 			IPA_CLIENT_APPS_WAN_LOW_LAT_CONS);
 		ep_info->ic_type = DATA_IC_TYPE_AP_V01;
 		ep_info->ep_type = DATA_EP_DESC_TYPE_EMB_FLOW_CTL_PROD_V01;
@@ -1484,7 +1693,7 @@ static int ipa_send_wan_pipe_ind_to_modem(int ingress_eps_mask)
 		req.ep_info_len++;
 		req.num_eps++;
 		ep_info = &req.ep_info[req.ep_info_len - 1];
-		ep_info->ep_id = ipa_get_ep_mapping(
+		ep_info->ep_id = ipa3_get_ep_mapping(
 			IPA_CLIENT_APPS_WAN_LOW_LAT_PROD);
 		ep_info->ic_type = DATA_IC_TYPE_AP_V01;
 		ep_info->ep_type = DATA_EP_DESC_TYPE_EMB_FLOW_CTL_CONS_V01;
@@ -1620,7 +1829,7 @@ low_lat_fail:
 	ipa_send_wan_pipe_ind_to_modem(ingress_eps_mask);
 end:
 	if (ret)
-		IPAWANERR_RL("failed to configure ingress\n");
+		IPAWANERR("failed to configure ingress\n");
 
 	return ret;
 }
@@ -1721,7 +1930,7 @@ static int handle3_egress_format(struct net_device *dev,
 	rc = ipa_setup_sys_pipe(
 		ipa_wan_ep_cfg, &rmnet_ipa3_ctx->apps_to_ipa3_hdl);
 	if (rc) {
-		IPAWANERR_RL("failed to setup egress endpoint\n");
+		IPAWANERR("failed to setup egress endpoint\n");
 		mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
 		return rc;
 	}
@@ -1730,7 +1939,7 @@ static int handle3_egress_format(struct net_device *dev,
 		rmnet_config = false;
 		rc = ipa3_setup_apps_low_lat_prod_pipe(rmnet_config, NULL);
 		if (rc) {
-			IPAWANERR_RL("failed to setup egress low lat endpoint\n");
+			IPAWANERR("failed to setup egress low lat endpoint\n");
 			mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
 			goto low_lat_fail;
 		}
@@ -1749,7 +1958,7 @@ low_lat_fail:
 				&rmnet_ipa3_ctx->add_mux_channel_lock);
 		}
 		if (rc)
-			IPAWANERR_RL("install UL rules failed\n");
+			IPAWANERR("install UL rules failed\n");
 		else
 			rmnet_ipa3_ctx->a7_ul_flt_set = true;
 	} else {
@@ -1788,15 +1997,8 @@ static int ipa3_setup_apps_wan_cons_pipes(
 	}
 
 	ipa_wan_ep_cfg = &rmnet_ipa3_ctx->ipa_to_apps_ep_cfg;
-	if (ipa3_ctx_get_type(IPA_HW_TYPE) >= IPA_HW_v4_5)
-		ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_offload_en =
-			IPA_ENABLE_CS_DL_QMAP;
-	else
-		ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_offload_en =
-			IPA_ENABLE_CS_OFFLOAD_DL;
-
-	IPAWANDBG("DL chksum set\n");
-
+	ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_offload_en =
+		IPA_ENABLE_CS_DL_QMAP;
 
 	if (!ipa3_disable_apps_wan_cons_deaggr(
 		ingress_param->agg_byte_limit,
@@ -1814,8 +2016,7 @@ static int ipa3_setup_apps_wan_cons_pipes(
 		}
 	}
 
-	if (ingress_param->cs_offload_en &&
-			ipa3_ctx_get_type(IPA_HW_TYPE) >= IPA_HW_v4_5) {
+	if (ingress_param->cs_offload_en) {
 		ipa_wan_ep_cfg->ipa_ep_cfg.hdr.hdr_len = 8;
 		rmnet_ipa3_ctx->dl_csum_offload_enabled = true;
 	} else {
@@ -1914,20 +2115,50 @@ static int ipa3_setup_apps_wan_cons_pipes(
 }
 
 /**
- * ipa_setup_cons_pipes() - Setup the WAN Consumer Pipes
+ * handle3_ingress_format_v2() - Ingress data format configuration
+ *
+ * Setup IPA Ingress system pipes and Configure them:
  *
  * @dev: network device
- * @copy_to_user_needed: Copy the IOCTL data back to user space
- *
- * Return codes:
- * 0: success
- * -ENODEV: Error while opening logical channel on A2 MUX driver
+ * @ioctl_ptr: Pointer to ingress pipes' config info
  */
-static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed)
+static int handle3_ingress_format_v2(struct net_device *dev,
+			__u64 ioctl_ptr)
 {
+	struct ingress_format_v2 ingress_ioctl_v2_data;
+	struct rmnet_ingress_param ingress_param[RMNET_INGRESS_MAX];
 	int i, j;
-	int rc = 0;
 	bool rmnet_config;
+	int rc = 0;
+
+	if(copy_from_user(&ingress_ioctl_v2_data, u64_to_user_ptr(ioctl_ptr),
+		sizeof(struct ingress_format_v2))) {
+		IPAWANERR("failed to copy ingress extended ioctl v2 data\n");
+		return -EFAULT;
+	}
+
+	if(ingress_ioctl_v2_data.number_of_eps >
+		RMNET_INGRESS_MAX) {
+		IPAWANERR("Ingress pipe count mismatch\n");
+		return -EFAULT;
+	}
+
+	if(ingress_ioctl_v2_data.ingress_param_size !=
+		sizeof(struct rmnet_ingress_param)) {
+		IPAWANERR("Ingress pipe param size mismatch\n");
+		return -EFAULT;
+	}
+
+	if(copy_from_user(&ingress_param, u64_to_user_ptr(
+		ingress_ioctl_v2_data.ingress_param_ptr),
+		sizeof(struct rmnet_ingress_param) *
+		ingress_ioctl_v2_data.number_of_eps)) {
+		IPAWANERR("Failed to copy all ingress pipes' params\n");
+		return -EFAULT;
+	}
+
+	IPAWANDBG("ingress_ioctl_v2_data.number_of_eps = %d\n",
+		ingress_ioctl_v2_data.number_of_eps);
 
 	mutex_lock(&rmnet_ipa3_ctx->pipe_handle_guard);
 
@@ -1958,7 +2189,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 					ingress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					ingress_param[i].pipe_setup_status =
 						IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving ingress wan default ioctl again\n");
+					IPAWANERR("Receiving ingress wan default ioctl again\n");
 					break;
 				}
 			}
@@ -1970,7 +2201,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 					ingress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					ingress_param[i].pipe_setup_status =
 					IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving ingress coal ioctl again\n");
+					IPAWANERR("Receiving ingress coal ioctl again\n");
 					break;
 				}
 			}
@@ -1981,7 +2212,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 				dev);
 
 			if (rc == -EFAULT) {
-				IPAWANERR_RL("Failed to setup wan/coal cons pipes\n");
+				IPAWANERR("Failed to setup wan/coal cons pipes\n");
 				mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
 				return rc;
 			}
@@ -1995,7 +2226,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 					ingress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					ingress_param[i].pipe_setup_status
 						= IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving ingress low lat ctrl ioctl again");
+					IPAWANERR("Receiving ingress low lat ctrl ioctl again");
 					break;
 				}
 			}
@@ -2009,7 +2240,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 			rc = ipa3_setup_apps_low_lat_cons_pipe(rmnet_config,
 					&ingress_param[i]);
 			if (rc) {
-				IPAWANERR_RL("failed to setup ingress low lat endpoint\n");
+				IPAWANERR("failed to setup ingress low lat endpoint\n");
 				ingress_pipe_status[i].status = IPA_PIPE_SETUP_FAILURE;
 				continue;
 			}
@@ -2028,7 +2259,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 					ingress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					ingress_param[i].pipe_setup_status
 						= IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving ingress low lat data ioctl again");
+					IPAWANERR("Receiving ingress low lat data ioctl again");
 					break;
 				}
 			}
@@ -2041,7 +2272,7 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 			rc = ipa3_setup_apps_low_lat_data_cons_pipe(
 					&ingress_param[i], dev);
 			if (rc) {
-				IPAWANERR_RL("failed to setup ingress low lat data endpoint\n");
+				IPAWANERR("failed to setup ingress low lat data endpoint\n");
 				ingress_pipe_status[i].status = IPA_PIPE_SETUP_FAILURE;
 				continue;
 			}
@@ -2051,35 +2282,31 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 			/* caching the success status of the pipe */
 			ingress_pipe_status[i].status = IPA_PIPE_SETUP_EXISTS;
 		} else {
-			IPAWANERR_RL("Ingress ep_type not defined\n");
+			IPAWANERR("Ingress ep_type not defined\n");
 		}
 	}
 
-	if (copy_to_user_needed) {
-		if (copy_to_user(u64_to_user_ptr(ingress_ioctl_v2_data.ingress_param_ptr),
-			&ingress_param,
-			sizeof(struct rmnet_ingress_param) *
-				ingress_ioctl_v2_data.number_of_eps)) {
-			IPAWANERR_RL("Ingress copy to user failed\n");
-			mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
-			return -EFAULT;
-		}
+	if(copy_to_user(u64_to_user_ptr(ingress_ioctl_v2_data.ingress_param_ptr),
+		&ingress_param,
+		sizeof(struct rmnet_ingress_param) *
+			ingress_ioctl_v2_data.number_of_eps)) {
+		IPAWANERR("Ingress copy to user failed\n");
+		return -EFAULT;
 	}
 
-	cons_pipes_setup_complete = true;
 	mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
 
 	if ((dev->features & NETIF_F_GRO_HW) ? (rmnet_ipa3_ctx->ingress_eps_mask &
 		(IPA_AP_INGRESS_EP_DEFAULT | IPA_AP_INGRESS_EP_COALS)) : (
 		rmnet_ipa3_ctx->ingress_eps_mask & IPA_AP_INGRESS_EP_DEFAULT)) {
 		if (rmnet_ipa3_ctx->wan_rt_table_setup) {
-			IPAWANERR_RL("WAN rt table already exists\n");
+			IPAWANERR("WAN rt table already exists\n");
 			return -EPERM;
 		}
 		/* construct default WAN RT tbl for IPACM */
 		rc = ipa3_setup_a7_qmap_hdr();
 		if (rc) {
-			IPAWANERR_RL("A7 QMAP header setup failed\n");
+			IPAWANERR("A7 QMAP header setup failed\n");
 			return -EFAULT;
 		}
 
@@ -2092,107 +2319,13 @@ static int ipa_setup_cons_pipes(struct net_device *dev, bool copy_to_user_needed
 		if(ipa3_ctx->rmnet_ll_enable) {
 			rc = ipa3_setup_low_lat_rt_rules();
 			if (rc)
-				IPAWANERR_RL("low lat rt rule add failed = %d\n", rc);
+				IPAWANERR("low lat rt rule add failed = %d\n", rc);
 		}
 		/* Sending QMI indication message share RSC/QMAP pipe details*/
 		IPAWANDBG("ingress_ep_mask = %d\n", rmnet_ipa3_ctx->ingress_eps_mask);
 		ipa_send_wan_pipe_ind_to_modem(rmnet_ipa3_ctx->ingress_eps_mask);
 		rmnet_ipa3_ctx->wan_rt_table_setup = true;
 	}
-
-	return rc;
-}
-
-static void ipa_teardown_pipes(void)
-{
-	int ret, j;
-
-	mutex_lock(&rmnet_ipa3_ctx->pipe_handle_guard);
-	if (ipa3_ctx->rmnet_ctl_enable) {
-		ret = ipa3_teardown_apps_low_lat_pipes();
-		if (ret < 0)
-			IPAWANERR("Failed to teardown IPA->APPS qmap pipe\n");
-	}
-	if (ipa3_ctx->rmnet_ll_enable) {
-		ret = ipa3_teardown_apps_low_lat_data_pipes();
-		if (ret < 0)
-			IPAWANERR("Failed to teardown IPA->APPS LL pipe\n");
-	}
-	ret = ipa_teardown_sys_pipe(rmnet_ipa3_ctx->ipa3_to_apps_hdl);
-	if (ret < 0)
-		IPAWANERR("Failed to teardown IPA->APPS pipe\n");
-	else
-		rmnet_ipa3_ctx->ipa3_to_apps_hdl = -1;
-	ret = ipa_teardown_sys_pipe(rmnet_ipa3_ctx->apps_to_ipa3_hdl);
-	if (ret < 0)
-		IPAWANERR("Failed to teardown APPS->IPA pipe\n");
-	else
-		rmnet_ipa3_ctx->apps_to_ipa3_hdl = -1;
-	/* Clear pipe setup info */
-	for (j = 0; j < RMNET_INGRESS_MAX; j++) {
-		ingress_pipe_status[j].ep_type = 0;
-		ingress_pipe_status[j].status = 0;
-	}
-	for (j = 0; j < RMNET_EGRESS_MAX; j++) {
-		egress_pipe_status[j].ep_type = 0;
-		egress_pipe_status[j].status = 0;
-	}
-	rmnet_ipa3_ctx->ingress_eps_mask = IPA_AP_INGRESS_NONE;
-	rmnet_ipa3_ctx->wan_rt_table_setup = false;
-	prod_pipes_setup_complete = false;
-	cons_pipes_setup_complete = false;
-	mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
-}
-
-/**
- * handle3_ingress_format_v2() - Ingress data format configuration
- *
- * Setup IPA Ingress system pipes and Configure them:
- *
- * @dev: network device
- * @ioctl_ptr: Pointer to ingress pipes' config info
- */
-static int handle3_ingress_format_v2(struct net_device *dev,
-			__u64 ioctl_ptr)
-{
-	int rc = 0;
-
-	mutex_lock(&rmnet_ipa3_ctx->ioctl_guard);
-	if (copy_from_user(&ingress_ioctl_v2_data, u64_to_user_ptr(ioctl_ptr),
-		sizeof(struct ingress_format_v2))) {
-		IPAWANERR_RL("failed to copy ingress extended ioctl v2 data\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (ingress_ioctl_v2_data.number_of_eps >
-		RMNET_INGRESS_MAX) {
-		IPAWANERR_RL("Ingress pipe count mismatch\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (ingress_ioctl_v2_data.ingress_param_size !=
-		sizeof(struct rmnet_ingress_param)) {
-		IPAWANERR_RL("Ingress pipe param size mismatch\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (copy_from_user(&ingress_param, u64_to_user_ptr(
-		ingress_ioctl_v2_data.ingress_param_ptr),
-		sizeof(struct rmnet_ingress_param) *
-		ingress_ioctl_v2_data.number_of_eps)) {
-		IPAWANERR_RL("Failed to copy all ingress pipes' params\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (!cons_pipes_setup_complete)
-		rc = ipa_setup_cons_pipes(dev, true);
-
-	mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-
 	return 0;
 }
 
@@ -2226,26 +2359,25 @@ static int ipa3_setup_apps_wan_prod_pipes(
 		return rc;
 	}
 	ipa_wan_ep_cfg = &rmnet_ipa3_ctx->apps_to_ipa_ep_cfg;
-	if (egress_param->cs_offload_en) {
+	if (egress_param->cs_offload_en &&
+		(dev->features & RMNET_IPA_ULCS_FEATURE)) {
 		IPAWANDBG("UL Chksum set\n");
 		ipa_wan_ep_cfg->ipa_ep_cfg.hdr.hdr_len = 8;
 		ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_offload_en
 			= IPA_ENABLE_CS_OFFLOAD_UL;
 		ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_metadata_hdr_offset
 			= 1;
+		if (egress_param->ulso_en &&
+			(dev->features & RMNET_IPA_ULSO_FEATURE)) {
+			IPAWANDBG("ULSO set\n");
+			ipa_wan_ep_cfg->ipa_ep_cfg.ulso.ipid_min_max_idx =
+				egress_param->ipid_min_max_idx;
+			ipa_wan_ep_cfg->ipa_ep_cfg.ulso.is_ulso_pipe = true;
+		}
 	} else {
 		ipa_wan_ep_cfg->ipa_ep_cfg.hdr.hdr_len = 4;
 		ipa_wan_ep_cfg->ipa_ep_cfg.cfg.cs_offload_en
 			= IPA_DISABLE_CS_OFFLOAD;
-	}
-
-	if (egress_param->ulso_en &&
-			(dev->features & RMNET_IPA_ULSO_FEATURE) &&
-			(dev->features & RMNET_IPA_ULCS_FEATURE)) {
-		IPAWANDBG("ULSO set\n");
-		ipa_wan_ep_cfg->ipa_ep_cfg.ulso.ipid_min_max_idx =
-			egress_param->ipid_min_max_idx;
-		ipa_wan_ep_cfg->ipa_ep_cfg.ulso.is_ulso_pipe = true;
 	}
 
 	if (egress_param->aggr_en) {
@@ -2306,11 +2438,52 @@ static int ipa3_setup_apps_wan_prod_pipes(
 	return rc;
 }
 
-static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed)
+/**
+ * handle3_egress_format_v2() - Egress data format configuration
+ *
+ * Setup IPA egress system pipes and Configure them:
+ *
+ * @dev: network device
+ * @ioctl_ptr: Pointer to egress pipes' config info
+ */
+static int handle3_egress_format_v2(struct net_device *dev,
+			__u64 ioctl_ptr)
 {
+	struct egress_format_v2 egress_ioctl_v2_data;
+	struct rmnet_egress_param egress_param[RMNET_EGRESS_MAX];
 	int i, j;
 	int rc = 0;
 	bool rmnet_config;
+
+	if(copy_from_user(&egress_ioctl_v2_data, u64_to_user_ptr(ioctl_ptr),
+		sizeof(struct egress_format_v2))) {
+		IPAWANERR("failed to copy egress extended ioctl v2 data\n");
+		return -EFAULT;
+	}
+
+	if(egress_ioctl_v2_data.number_of_eps >
+		RMNET_EGRESS_MAX) {
+		IPAWANERR("Egress pipe count mismatch = %d\n",
+			egress_ioctl_v2_data.number_of_eps);
+		return -EFAULT;
+	}
+
+	if(egress_ioctl_v2_data.egress_param_size !=
+		sizeof(struct rmnet_egress_param)) {
+		IPAWANERR("Egress pipe param size mismatch\n");
+		return -EFAULT;
+	}
+
+	if(copy_from_user(&egress_param, u64_to_user_ptr(
+		egress_ioctl_v2_data.egress_param_ptr),
+		sizeof(struct rmnet_egress_param) *
+			egress_ioctl_v2_data.number_of_eps)) {
+		IPAWANERR("Failed to copy all egress pipes' params\n");
+		return -EFAULT;
+	}
+
+	IPAWANDBG("egress_ioctl_v2_data.number_of_eps = %d\n",
+		egress_ioctl_v2_data.number_of_eps);
 
 	mutex_lock(&rmnet_ipa3_ctx->pipe_handle_guard);
 
@@ -2329,7 +2502,7 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 			for (j = 0; j < RMNET_EGRESS_MAX; j++) {
 				if (egress_pipe_status[j].ep_type == RMNET_EGRESS_DEFAULT &&
 					egress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
-					IPAWANERR_RL("Receiving egress default ioctl again");
+					IPAWANERR("Receiving egress default ioctl again");
 					egress_param[i].pipe_setup_status = IPA_PIPE_SETUP_EXISTS;
 					break;
 				}
@@ -2340,8 +2513,7 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 					dev);
 
 			if (rc == -EFAULT) {
-				IPAWANERR_RL("Failed to setup wan prod pipes\n");
-				mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
+				IPAWANERR("Failed to setup wan prod pipes\n");
 				return rc;
 			}
 
@@ -2353,7 +2525,7 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 					RMNET_EGRESS_LOW_LAT_CTRL &&
 					egress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					egress_param[i].pipe_setup_status = IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving egress low lat ioctl again");
+					IPAWANERR("Receiving egress low lat ioctl again");
 					break;
 				}
 			}
@@ -2368,7 +2540,7 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 			rc = ipa3_setup_apps_low_lat_prod_pipe(
 					rmnet_config, &egress_param[i]);
 			if (rc) {
-				IPAWANERR_RL("failed to setup egress low lat endpoint\n");
+				IPAWANERR("failed to setup egress low lat endpoint\n");
 				egress_pipe_status[i].status = IPA_PIPE_SETUP_FAILURE;
 				continue;
 			}
@@ -2385,7 +2557,7 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 					RMNET_EGRESS_LOW_LAT_DATA &&
 					egress_pipe_status[j].status == IPA_PIPE_SETUP_EXISTS) {
 					egress_param[i].pipe_setup_status = IPA_PIPE_SETUP_EXISTS;
-					IPAWANERR_RL("Receiving egress low lat data ioctl again");
+					IPAWANERR("Receiving egress low lat data ioctl again");
 					break;
 				}
 			}
@@ -2408,79 +2580,21 @@ static int ipa_setup_prod_pipes(struct net_device *dev, bool copy_to_user_needed
 			/* caching the success status of the pipe */
 			egress_pipe_status[i].status = IPA_PIPE_SETUP_EXISTS;
 		} else {
-			IPAWANERR_RL("Egress ep type not defined");
+			IPAWANERR("Egress ep type not defined");
 		}
 	}
 
-	if (copy_to_user_needed) {
-		if (copy_to_user(u64_to_user_ptr(egress_ioctl_v2_data.egress_param_ptr),
-			&egress_param,
-			sizeof(struct rmnet_egress_param) * egress_ioctl_v2_data.number_of_eps)) {
-			IPAWANERR_RL("Egress copy to user failed\n");
-			mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
-			return -EFAULT;
-		}
+	if(copy_to_user(u64_to_user_ptr(egress_ioctl_v2_data.egress_param_ptr),
+		&egress_param,
+		sizeof(struct rmnet_egress_param) * egress_ioctl_v2_data.number_of_eps)) {
+		IPAWANERR("Egress copy to user failed\n");
+		mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
+		return -EFAULT;
 	}
-	prod_pipes_setup_complete = true;
 	mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
-
 	rmnet_ipa3_ctx->egress_set = true;
-	return rc;
-}
 
-/**
- * handle3_egress_format_v2() - Egress data format configuration
- *
- * Setup IPA egress system pipes and Configure them:
- *
- * @dev: network device
- * @ioctl_ptr: Pointer to egress pipes' config info
- */
-static int handle3_egress_format_v2(struct net_device *dev,
-			__u64 ioctl_ptr)
-{
-	int rc = 0;
-
-	mutex_lock(&rmnet_ipa3_ctx->ioctl_guard);
-	if (copy_from_user(&egress_ioctl_v2_data, u64_to_user_ptr(ioctl_ptr),
-		sizeof(struct egress_format_v2))) {
-		IPAWANERR_RL("failed to copy egress extended ioctl v2 data\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (egress_ioctl_v2_data.number_of_eps >
-		RMNET_EGRESS_MAX) {
-		IPAWANERR_RL("Egress pipe count mismatch = %d\n",
-			egress_ioctl_v2_data.number_of_eps);
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (egress_ioctl_v2_data.egress_param_size !=
-		sizeof(struct rmnet_egress_param)) {
-		IPAWANERR_RL("Egress pipe param size mismatch\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	if (copy_from_user(&egress_param, u64_to_user_ptr(
-		egress_ioctl_v2_data.egress_param_ptr),
-		sizeof(struct rmnet_egress_param) *
-			egress_ioctl_v2_data.number_of_eps)) {
-		IPAWANERR_RL("Failed to copy all egress pipes' params\n");
-		mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-		return -EFAULT;
-	}
-
-	IPAWANDBG("egress_ioctl_v2_data.number_of_eps = %d\n",
-		egress_ioctl_v2_data.number_of_eps);
-
-	if (!prod_pipes_setup_complete)
-		rc = ipa_setup_prod_pipes(dev, true);
-
-	mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-	return rc;
+	return 0;
 }
 
 /**
@@ -2498,11 +2612,7 @@ static int handle3_egress_format_v2(struct net_device *dev,
  * later
  * -EFAULT: Error while transmitting the skb
  */
-#if (LINUX_VERSION_CODE <= KERNEL_VERSION(5, 14, 14))
 static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
-#else
-static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __user *data, int cmd)
-#endif
 {
 	int rc = 0;
 	int mru = 1000, epid = 1, mux_index, len, epid_ll = 5;
@@ -2564,12 +2674,12 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 		break;
 	/*  Flow enable  */
 	case RMNET_IOCTL_FLOW_ENABLE:
-		IPAWANERR_RL("RMNET_IOCTL_FLOW_ENABLE not supported\n");
+		IPAWANERR("RMNET_IOCTL_FLOW_ENABLE not supported\n");
 		rc = -EFAULT;
 		break;
 	/*  Flow disable  */
 	case RMNET_IOCTL_FLOW_DISABLE:
-		IPAWANERR_RL("RMNET_IOCTL_FLOW_DISABLE not supported\n");
+		IPAWANERR("RMNET_IOCTL_FLOW_DISABLE not supported\n");
 		rc = -EFAULT;
 		break;
 	/*  Set flow handle  */
@@ -2584,7 +2694,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 		if (copy_from_user(&ext_ioctl_data,
 			(u8 *)ifr->ifr_ifru.ifru_data,
 			sizeof(struct rmnet_ioctl_extended_s))) {
-			IPAWANERR_RL("failed to copy extended ioctl data\n");
+			IPAWANERR("failed to copy extended ioctl data\n");
 			rc = -EFAULT;
 			break;
 		}
@@ -2635,7 +2745,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			if (copy_from_user(&ext_ioctl_data,
 				(u8 *)ifr->ifr_ifru.ifru_data,
 				sizeof(struct rmnet_ioctl_extended_s))) {
-				IPAWANERR_RL("copy extended ioctl data failed\n");
+				IPAWANERR("copy extended ioctl data failed\n");
 				rc = -EFAULT;
 			break;
 			}
@@ -2647,7 +2757,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			IPAWANDBG("get ioctl: RMNET_IOCTL_GET_EP_PAIR\n");
 			wan_ep = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_CONS);
 			if (wan_ep == IPA_EP_NOT_ALLOCATED) {
-				IPAWANERR_RL("Embedded datapath not supported\n");
+				IPAWANERR("Embedded datapath not supported\n");
 				rc = -EFAULT;
 				break;
 			}
@@ -2656,7 +2766,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 
 			wan_ep = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_PROD);
 			if (wan_ep == IPA_EP_NOT_ALLOCATED) {
-				IPAWANERR_RL("Embedded datapath not supported\n");
+				IPAWANERR("Embedded datapath not supported\n");
 				rc = -EFAULT;
 				break;
 			}
@@ -2669,7 +2779,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			if (copy_from_user(&ext_ioctl_data,
 				(u8 *)ifr->ifr_ifru.ifru_data,
 				sizeof(struct rmnet_ioctl_extended_s))) {
-				IPAWANERR_RL("copy extended ioctl data failed\n");
+				IPAWANERR("copy extended ioctl data failed\n");
 				rc = -EFAULT;
 				break;
 			}
@@ -2694,7 +2804,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			rmnet_ll_ep =
 				ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS);
 			if (rmnet_ll_ep == IPA_EP_NOT_ALLOCATED) {
-				IPAWANERR_RL("Embedded datapath not supported\n");
+				IPAWANERR("Embedded datapath not supported\n");
 				rc = -EFAULT;
 				break;
 			}
@@ -2704,7 +2814,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			rmnet_ll_ep =
 				ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_PROD);
 			if (rmnet_ll_ep == IPA_EP_NOT_ALLOCATED) {
-				IPAWANERR_RL("Embedded datapath not supported\n");
+				IPAWANERR("Embedded datapath not supported\n");
 				rc = -EFAULT;
 				break;
 			}
@@ -2745,7 +2855,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			mutex_lock(&rmnet_ipa3_ctx->add_mux_channel_lock);
 			if (rmnet_ipa3_ctx->rmnet_index
 				>= MAX_NUM_OF_MUX_CHANNEL) {
-				IPAWANERR_RL("Exceed mux_channel limit(%d)\n",
+				IPAWANERR("Exceed mux_channel limit(%d)\n",
 				rmnet_ipa3_ctx->rmnet_index);
 				mutex_unlock(
 					&rmnet_ipa3_ctx->add_mux_channel_lock);
@@ -2785,7 +2895,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 				rc = ipa3_wwan_register_to_ipa(
 						rmnet_ipa3_ctx->rmnet_index);
 				if (rc < 0) {
-					IPAWANERR_RL("device %s reg IPA failed\n",
+					IPAWANERR("device %s reg IPA failed\n",
 						v_name);
 					mutex_unlock(mux_mutex_ptr);
 					return -ENODEV;
@@ -2821,7 +2931,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			sizeof(ext_ioctl_data.u.if_name) ?
 				sizeof(ext_ioctl_data.u.if_name) :
 				sizeof(wan_msg->upstream_ifname);
-			strscpy(wan_msg->upstream_ifname,
+			strlcpy(wan_msg->upstream_ifname,
 				ext_ioctl_data.u.if_name, len);
 			wan_msg->upstream_ifname[len-1] = '\0';
 			memset(&msg_meta, 0, sizeof(struct ipa_msg_meta));
@@ -2830,7 +2940,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 			rc = ipa_send_msg(&msg_meta, wan_msg,
 						ipa3_wwan_msg_free_cb);
 			if (rc) {
-				IPAWANERR_RL("Failed to send XLAT_CONNECT msg\n");
+				IPAWANERR("Failed to send XLAT_CONNECT msg\n");
 				kfree(wan_msg);
 			}
 			break;
@@ -2900,7 +3010,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 				find_vchannel_name_index(ext_ioctl_data.u.mtu_params.if_name);
 
 			if (rmnet_index == MAX_NUM_OF_MUX_CHANNEL) {
-				IPAWANERR_RL("%s is an invalid iface name\n",
+				IPAWANERR("%s is an invalid iface name\n",
 					ext_ioctl_data.u.mtu_params.if_name);
 				return -ENODEV;
 			}
@@ -2922,7 +3032,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 				find_vchannel_name_index(ext_ioctl_data.u.mtu_params.if_name);
 
 			if (rmnet_index == MAX_NUM_OF_MUX_CHANNEL) {
-				IPAWANERR_RL("%s is an invalid iface name\n",
+				IPAWANERR("%s is an invalid iface name\n",
 					ext_ioctl_data.u.mtu_params.if_name);
 				return -ENODEV;
 			}
@@ -2956,7 +3066,7 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 
 			break;
 		default:
-			IPAWANERR_RL("[%s] unsupported extended cmd[%d]",
+			IPAWANERR("[%s] unsupported extended cmd[%d]",
 				dev->name,
 				ext_ioctl_data.extended_ioctl);
 			rc = -EINVAL;
@@ -2967,326 +3077,44 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, void __use
 		if (copy_from_user(&ext_ioctl_v2_data,
 			(u8 *)ifr->ifr_ifru.ifru_data,
 			sizeof(struct rmnet_ioctl_extended_s_v2))) {
-			IPAWANERR_RL("failed to copy extended ioctl data\n");
+			IPAWANERR("failed to copy extended ioctl data\n");
 			rc = -EFAULT;
 			break;
 		}
 		switch (ext_ioctl_v2_data.extended_v2_ioctl_type) {
-		case RMNET_IOCTL_SET_EGRESS_DATA_FORMAT_V2:
-			if (ext_ioctl_v2_data.ioctl_data_size !=
-				sizeof(struct egress_format_v2)) {
-				IPAWANERR_RL("Egress ioctl v2 format size mismatch\n");
-				rc = -EFAULT;
+			case RMNET_IOCTL_SET_EGRESS_DATA_FORMAT_V2:
+				if (ext_ioctl_v2_data.ioctl_data_size !=
+					sizeof(struct egress_format_v2)) {
+					IPAWANERR("Egress ioctl v2 format size mismatch\n");
+					rc = -EFAULT;
+					break;
+				}
+				rc = handle3_egress_format_v2(dev,
+						ext_ioctl_v2_data.ioctl_ptr);
 				break;
-			}
-			rc = handle3_egress_format_v2(dev,
-					ext_ioctl_v2_data.ioctl_ptr);
-			break;
-		case RMNET_IOCTL_SET_INGRESS_DATA_FORMAT_V2:
-			if (ext_ioctl_v2_data.ioctl_data_size !=
-				sizeof(struct ingress_format_v2)) {
-				IPAWANERR_RL("ingress ioctl v2 format size mismatch\n");
-				rc = -EFAULT;
+			case RMNET_IOCTL_SET_INGRESS_DATA_FORMAT_V2:
+				if (ext_ioctl_v2_data.ioctl_data_size !=
+					sizeof(struct ingress_format_v2)) {
+					IPAWANERR("ingress ioctl v2 format size mismatch\n");
+					rc = -EFAULT;
+					break;
+				}
+				rc = handle3_ingress_format_v2(dev,
+						ext_ioctl_v2_data.ioctl_ptr);
 				break;
-			}
-			rc = handle3_ingress_format_v2(dev,
-					ext_ioctl_v2_data.ioctl_ptr);
-			break;
-		default:
-			IPAWANERR_RL("%d is Unsupported extended ioctl v2\n",
-				ext_ioctl_v2_data.extended_v2_ioctl_type);
-			rc = -EINVAL;
-			break;
+			default:
+				IPAWANERR("%d is Unsupported extended ioctl v2\n",
+					ext_ioctl_v2_data.extended_v2_ioctl_type);
+				rc = -EINVAL;
+				break;
 		}
 		break;
 	default:
-			IPAWANERR_RL("[%s] unsupported cmd[%d]",
+			IPAWANERR("[%s] unsupported cmd[%d]",
 				dev->name, cmd);
 			rc = -EINVAL;
 	}
 	return rc;
-}
-
-
-static int __ipa_wwan_open(struct net_device *dev)
-{
-	int rc = 0;
-	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
-
-	IPAWANDBG("[%s] __wwan_open() NAPI\n", dev->name);
-	if (wwan_ptr->device_status != WWAN_DEVICE_ACTIVE)
-		reinit_completion(&wwan_ptr->resource_granted_completion);
-	wwan_ptr->device_status = WWAN_DEVICE_ACTIVE;
-
-	if (egress_ioctl_v2_data.number_of_eps > 0 && !prod_pipes_setup_complete)  {
-		rc = ipa_setup_prod_pipes(dev, false);
-		if (rc) {
-			IPAWANERR("Setup WWAN Producer Pipes failed\n");
-			return rc;
-		}
-	}
-	if (ingress_ioctl_v2_data.number_of_eps > 0 && !cons_pipes_setup_complete) {
-		rc = ipa_setup_cons_pipes(dev, false);
-		if (rc) {
-			IPAWANERR("Setup WWAN Consumer Pipes failed\n");
-			return rc;
-		}
-	}
-
-	if (ipa3_rmnet_res.ipa_napi_enable) {
-#if (LINUX_VERSION_CODE > KERNEL_VERSION(6, 0, 14))
-		netif_napi_add(dev, &(rmnet_ipa3_ctx->wwan_priv->napi),
-		       ipa3_rmnet_poll);
-#else
-		netif_napi_add(dev, &(rmnet_ipa3_ctx->wwan_priv->napi),
-		       ipa3_rmnet_poll, NAPI_WEIGHT);
-#endif
-
-		napi_enable(&(wwan_ptr->napi));
-	}
-
-	return rc;
-}
-
-/**
- * wwan_open() - Opens the wwan network interface. Opens logical
- * channel on A2 MUX driver and starts the network stack queue
- *
- * @dev: network device
- *
- * Return codes:
- * 0: success
- * -ENODEV: Error while opening logical channel on A2 MUX driver
- */
-static int ipa3_wwan_open(struct net_device *dev)
-{
-	int rc = 0;
-
-	IPAWANDBG("[%s] wwan_open()\n", dev->name);
-	mutex_lock(&rmnet_ipa3_ctx->ioctl_guard);
-	rc = __ipa_wwan_open(dev);
-	if (rc == 0)
-		netif_start_queue(dev);
-	mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-	return rc;
-}
-
-static int __ipa_wwan_close(struct net_device *dev)
-{
-	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
-	int rc = 0;
-
-	if (wwan_ptr->device_status == WWAN_DEVICE_ACTIVE) {
-		wwan_ptr->device_status = WWAN_DEVICE_INACTIVE;
-		/* do not close wwan port once up,  this causes
-		 * remote side to hang if tried to open again
-		 */
-		reinit_completion(&wwan_ptr->resource_granted_completion);
-		rc = ipa_deregister_intf(dev->name);
-		if (rc) {
-			IPAWANERR("[%s]: ipa_deregister_intf failed %d\n",
-			       dev->name, rc);
-			return rc;
-		}
-		return rc;
-	} else {
-		return -EBADF;
-	}
-}
-
-/**
- * ipa3_wwan_stop() - Stops the wwan network interface. Closes
- * logical channel on A2 MUX driver and stops the network stack
- * queue
- *
- * @dev: network device
- *
- * Return codes:
- * 0: success
- * -ENODEV: Error while opening logical channel on A2 MUX driver
- */
-static int ipa3_wwan_stop(struct net_device *dev)
-{
-	IPAWANDBG("[%s]\n", dev->name);
-	mutex_lock(&rmnet_ipa3_ctx->ioctl_guard);
-	__ipa_wwan_close(dev);
-	netif_stop_queue(dev);
-
-	if (!atomic_read(&rmnet_ipa3_ctx->is_ssr)) {
-		if (ipa3_rmnet_res.ipa_napi_enable && !cons_pipes_setup_complete) {
-			napi_disable(&rmnet_ipa3_ctx->wwan_priv->napi);
-			netif_napi_del(&rmnet_ipa3_ctx->wwan_priv->napi);
-		}
-		ipa_teardown_pipes();
-	}
-	mutex_unlock(&rmnet_ipa3_ctx->ioctl_guard);
-	return 0;
-}
-
-static int ipa3_wwan_change_mtu(struct net_device *dev, int new_mtu)
-{
-	if (0 > new_mtu || WWAN_DATA_LEN < new_mtu)
-		return -EINVAL;
-	IPAWANDBG("[%s] MTU change: old=%d new=%d\n",
-		dev->name, dev->mtu, new_mtu);
-	dev->mtu = new_mtu;
-	return 0;
-}
-
-/**
- * ipa3_wwan_xmit() - Transmits an skb.
- *
- * @skb: skb to be transmitted
- * @dev: network device
- *
- * Return codes:
- * 0: success
- * NETDEV_TX_BUSY: Error while transmitting the skb. Try again
- * later
- * -EFAULT: Error while transmitting the skb
- */
-static netdev_tx_t ipa3_wwan_xmit(struct sk_buff *skb, struct net_device *dev)
-{
-	int ret = 0;
-	bool qmap_check;
-	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
-	unsigned long flags;
-
-	if (rmnet_ipa3_ctx->ipa_config_is_apq) {
-		IPAWANERR_RL("IPA embedded data on APQ platform\n");
-		dev_kfree_skb_any(skb);
-		dev->stats.tx_dropped++;
-		return NETDEV_TX_OK;
-	}
-
-	if (skb->protocol != htons(ETH_P_MAP)) {
-		IPAWANDBG_LOW
-		("SW filtering out none QMAP packet received from %s",
-		current->comm);
-		dev_kfree_skb_any(skb);
-		dev->stats.tx_dropped++;
-		return NETDEV_TX_OK;
-	}
-
-#if (KERNEL_VERSION(5, 14, 0) > LINUX_VERSION_CODE)
-	qmap_check = RMNET_MAP_GET_CD_BIT(skb);
-#else
-	qmap_check = (((struct rmnet_map_header *)(void *)(skb->data))->flags & MAP_CMD_FLAG) ?
-			true : false;
-#endif
-	spin_lock_irqsave(&wwan_ptr->lock, flags);
-	/* There can be a race between enabling the wake queue and
-	 * suspend in progress. Check if suspend is pending and
-	 * return from here itself.
-	 */
-	if (atomic_read(&rmnet_ipa3_ctx->ap_suspend)) {
-		netif_stop_queue(dev);
-		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-		return NETDEV_TX_BUSY;
-	}
-	if (netif_queue_stopped(dev)) {
-		if (qmap_check &&
-			atomic_read(&wwan_ptr->outstanding_pkts) <
-				rmnet_ipa3_ctx->outstanding_high_ctl) {
-			IPAWANERR("[%s]Queue stop, send ctrl pkts\n",
-							dev->name);
-			goto send;
-		} else {
-			IPAWANERR("[%s]fatal: %s stopped\n", dev->name,
-							__func__);
-			spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-			return NETDEV_TX_BUSY;
-		}
-	}
-	/* checking High WM hit */
-	if (atomic_read(&wwan_ptr->outstanding_pkts) >=
-		rmnet_ipa3_ctx->outstanding_high) {
-		if (!qmap_check) {
-			IPAWANDBG_LOW("pending(%d)/(%d)- stop(%d)\n",
-				atomic_read(&wwan_ptr->outstanding_pkts),
-				rmnet_ipa3_ctx->outstanding_high,
-				netif_queue_stopped(dev));
-			IPAWANDBG_LOW("qmap_chk(%d)\n", qmap_check);
-			netif_stop_queue(dev);
-			spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-			return NETDEV_TX_BUSY;
-		}
-	}
-
-send:
-	if (atomic_read(&ipa3_ctx->is_suspend_mode_enabled))
-		IPAWANERR("User %s sent data in suspend mode.\n", current->comm);
-
-	/* IPA_PM checking start */
-	/* activate the modem pm for clock scaling */
-	ipa_pm_activate(rmnet_ipa3_ctx->q6_pm_hdl);
-	ret = ipa_pm_activate(rmnet_ipa3_ctx->pm_hdl);
-
-	if (ret == -EINPROGRESS) {
-		netif_stop_queue(dev);
-		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-		return NETDEV_TX_BUSY;
-	}
-	if (ret) {
-		IPAWANERR("[%s] fatal: ipa pm activate failed %d\n",
-		       dev->name, ret);
-		dev_kfree_skb_any(skb);
-		dev->stats.tx_dropped++;
-		spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-		return NETDEV_TX_OK;
-	}
-	/* IPA_PM checking end */
-
-	/*
-	 * increase the outstanding_pkts count first
-	 * to avoid suspend happens in parallel
-	 * after unlock
-	 */
-	atomic_inc(&wwan_ptr->outstanding_pkts);
-	spin_unlock_irqrestore(&wwan_ptr->lock, flags);
-
-	/*
-	 * both data packets and command will be routed to
-	 * IPA_CLIENT_Q6_WAN_CONS based on status configuration
-	 */
-	ret = ipa_tx_dp(IPA_CLIENT_APPS_WAN_PROD, skb, NULL);
-	if (ret) {
-		atomic_dec(&wwan_ptr->outstanding_pkts);
-		if (ret == -EPIPE) {
-			IPAWANERR_RL("[%s] fatal: pipe is not valid\n",
-				dev->name);
-			dev_kfree_skb_any(skb);
-			dev->stats.tx_dropped++;
-			return NETDEV_TX_OK;
-		}
-		ret = NETDEV_TX_BUSY;
-		goto out;
-	}
-
-	dev->stats.tx_packets++;
-	dev->stats.tx_bytes += skb->len;
-	ret = NETDEV_TX_OK;
-out:
-	if (atomic_read(&wwan_ptr->outstanding_pkts) == 0) {
-		ipa_pm_deferred_deactivate(rmnet_ipa3_ctx->pm_hdl);
-		ipa_pm_deferred_deactivate(rmnet_ipa3_ctx->q6_pm_hdl);
-
-	}
-	return ret;
-}
-
-#if (KERNEL_VERSION(5, 6, 0) <= LINUX_VERSION_CODE)
-static void ipa3_wwan_tx_timeout(struct net_device *dev,
-	unsigned int txqueue)
-#else /* Legacy API. */
-static void ipa3_wwan_tx_timeout(struct net_device *dev)
-#endif
-{
-	struct ipa3_wwan_private *wwan_ptr = netdev_priv(dev);
-
-	if (atomic_read(&wwan_ptr->outstanding_pkts) != 0)
-		IPAWANERR("[%s] data stall in UL, %d outstanding\n",
-			dev->name, atomic_read(&wwan_ptr->outstanding_pkts));
 }
 
 static const struct net_device_ops ipa3_wwan_ops_ip = {
@@ -3294,11 +3122,7 @@ static const struct net_device_ops ipa3_wwan_ops_ip = {
 	.ndo_stop = ipa3_wwan_stop,
 	.ndo_start_xmit = ipa3_wwan_xmit,
 	.ndo_tx_timeout = ipa3_wwan_tx_timeout,
-#if (LINUX_VERSION_CODE <= KERNEL_VERSION(5, 14, 14))
 	.ndo_do_ioctl = ipa3_wwan_ioctl,
-#else
-	.ndo_siocdevprivate = ipa3_wwan_ioctl,
-#endif
 	.ndo_change_mtu = ipa3_wwan_change_mtu,
 	.ndo_set_mac_address = 0,
 	.ndo_validate_addr = 0,
@@ -3361,7 +3185,7 @@ static int rmnet_ipa_send_coalesce_notification(uint8_t qmap_id,
 		msg_meta.msg_type = IPA_COALESCE_DISABLE;
 	rc = ipa_send_msg(&msg_meta, coalesce_info, ipa3_wwan_msg_free_cb);
 	if (rc) {
-		IPAWANERR_RL("ipa_send_msg failed: %d\n", rc);
+		IPAWANERR("ipa_send_msg failed: %d\n", rc);
 		return -EFAULT;
 	}
 	IPAWANDBG("qmap-id(%d),enable(%d),tcp(%d),udp(%d)\n",
@@ -3381,7 +3205,7 @@ static int rmnet_ipa_send_set_mtu_notification(char *if_name,
 	if (!mtu_info)
 		return -ENOMEM;
 
-	strscpy(mtu_info->if_name, if_name, IPA_RESOURCE_NAME_MAX);
+	strlcpy(mtu_info->if_name, if_name, IPA_RESOURCE_NAME_MAX);
 	mtu_info->mtu_v4 = mtu_v4;
 	mtu_info->mtu_v6 = mtu_v6;
 	mtu_info->ip_type = ip;
@@ -3477,7 +3301,7 @@ static int ipa3_q6_register_pm(void)
 	pm_reg.skip_clk_vote = true;
 	result = ipa_pm_register(&pm_reg, &rmnet_ipa3_ctx->q6_pm_hdl);
 	if (result) {
-		IPAERR_BOOTUP("failed to create IPA PM client %d\n", result);
+		IPAERR("failed to create IPA PM client %d\n", result);
 		return result;
 	}
 
@@ -3486,7 +3310,7 @@ static int ipa3_q6_register_pm(void)
 	pm_reg.skip_clk_vote = true;
 	result = ipa_pm_register(&pm_reg, &rmnet_ipa3_ctx->q6_teth_pm_hdl);
 	if (result) {
-		IPAERR_BOOTUP("failed to create IPA PM client %d\n", result);
+		IPAERR("failed to create IPA PM client %d\n", result);
 		return result;
 	}
 
@@ -3586,7 +3410,7 @@ static int get_ipa_rmnet_dts_configuration(struct platform_device *pdev,
 		pr_info("using default for wan-rx-desc-size = %u\n",
 				ipa_rmnet_drv_res->wan_rx_desc_size);
 	else
-		IPADBG_BOOTUP(": found ipa_drv_res->wan-rx-desc-size = %u\n",
+		IPAWANDBG(": found ipa_drv_res->wan-rx-desc-size = %u\n",
 				ipa_rmnet_drv_res->wan_rx_desc_size);
 
 	return 0;
@@ -3646,11 +3470,11 @@ static int ipa3_wwan_register_netdev_pm_client(struct net_device *dev)
 	pm_reg.group = IPA_PM_GROUP_APPS;
 	result = ipa_pm_register(&pm_reg, &rmnet_ipa3_ctx->pm_hdl);
 	if (result) {
-		IPAERR_BOOTUP("failed to create IPA PM client %d\n", result);
+		IPAWANERR("failed to create IPA PM client %d\n", result);
 		return result;
 	}
 
-	IPADBG_BOOTUP("%s register done\n", pm_reg.name);
+	IPAWANERR("%s register done\n", pm_reg.name);
 
 	return 0;
 }
@@ -3682,8 +3506,8 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 
 	pr_info("rmnet_ipa3 started initialization\n");
 
-	if (!ipa_is_ready()) {
-		IPADBG_BOOTUP("IPA driver not ready, registering callback\n");
+	if (!ipa3_is_ready()) {
+		IPAWANDBG("IPA driver not ready, registering callback\n");
 		ret = ipa_register_ipa_ready_cb(ipa3_ready_cb, (void *)pdev);
 
 		/*
@@ -3692,7 +3516,7 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 		 */
 		if (ret != -EEXIST) {
 			if (ret)
-				IPAERR_BOOTUP("IPA CB reg failed - %d\n", ret);
+				IPAWANERR("IPA CB reg failed - %d\n", ret);
 			return ret;
 		}
 	}
@@ -3707,7 +3531,7 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 
 	ret = ipa3_init_q6_smem();
 	if (ret) {
-		IPAERR_BOOTUP("ipa3_init_q6_smem failed\n");
+		IPAWANERR("ipa3_init_q6_smem failed\n");
 		return ret;
 	}
 
@@ -3758,14 +3582,14 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 			   NET_NAME_UNKNOWN,
 			   ipa3_wwan_setup, 1, 2);
 	if (!dev) {
-		IPAERR_BOOTUP("no memory for netdev\n");
+		IPAWANERR("no memory for netdev\n");
 		ret = -ENOMEM;
 		goto alloc_netdev_err;
 	}
 	rmnet_ipa3_ctx->wwan_priv = netdev_priv(dev);
 	memset(rmnet_ipa3_ctx->wwan_priv, 0,
 		sizeof(*(rmnet_ipa3_ctx->wwan_priv)));
-	IPADBG_BOOTUP("wwan_ptr (private) = %pK", rmnet_ipa3_ctx->wwan_priv);
+	IPAWANDBG("wwan_ptr (private) = %pK", rmnet_ipa3_ctx->wwan_priv);
 	rmnet_ipa3_ctx->wwan_priv->net = dev;
 	atomic_set(&rmnet_ipa3_ctx->wwan_priv->outstanding_pkts, 0);
 	spin_lock_init(&rmnet_ipa3_ctx->wwan_priv->lock);
@@ -3776,7 +3600,7 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 		/* IPA_PM configuration starts */
 		ret = ipa3_q6_register_pm();
 		if (ret) {
-			IPAERR_BOOTUP("ipa3_q6_register_pm failed, ret: %d\n",
+			IPAWANERR("ipa3_q6_register_pm failed, ret: %d\n",
 					ret);
 			goto q6_init_err;
 		}
@@ -3784,7 +3608,7 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 
 	ret = ipa3_wwan_register_netdev_pm_client(dev);
 	if (ret) {
-		IPAERR_BOOTUP("fail to create/register pm resources\n");
+		IPAWANERR("fail to create/register pm resources\n");
 		goto fail_pm;
 	}
 
@@ -3798,16 +3622,19 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 		dev->gso_max_size = RMNET_IPA_ULSO_SIZE_LIMIT;
 	}
 
+	if (ipa3_rmnet_res.ipa_napi_enable)
+		netif_napi_add(dev, &(rmnet_ipa3_ctx->wwan_priv->napi),
+		       ipa3_rmnet_poll, NAPI_WEIGHT);
 	ret = register_netdev(dev);
 	if (ret) {
-		IPAERR_BOOTUP("unable to register ipa_netdev %d rc=%d\n",
+		IPAWANERR("unable to register ipa_netdev %d rc=%d\n",
 			0, ret);
 		goto set_perf_err;
 	}
 
-	IPADBG_BOOTUP("IPA-WWAN devices (%s) initialization ok :>>>>\n", dev->name);
+	IPAWANDBG("IPA-WWAN devices (%s) initialization ok :>>>>\n", dev->name);
 	if (ret) {
-		IPAERR_BOOTUP("default configuration failed rc=%d\n",
+		IPAWANERR("default configuration failed rc=%d\n",
 				ret);
 		goto config_err;
 	}
@@ -3842,9 +3669,11 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 		egress_pipe_status[j].status = 0;
 	}
 
-	IPAERR_BOOTUP("rmnet_ipa completed initialization\n");
+	IPAWANERR("rmnet_ipa completed initialization\n");
 	return 0;
 config_err:
+	if (ipa3_rmnet_res.ipa_napi_enable)
+		netif_napi_del(&(rmnet_ipa3_ctx->wwan_priv->napi));
 	unregister_netdev(dev);
 set_perf_err:
 
@@ -3863,18 +3692,47 @@ wan_ioctl_init_err:
 	return ret;
 }
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0))
-static void ipa3_wwan_remove(struct platform_device *pdev)
-#else
 static int ipa3_wwan_remove(struct platform_device *pdev)
-#endif
 {
+	int ret, j;
 
 	IPAWANINFO("rmnet_ipa started deinitialization\n");
-	ipa_teardown_pipes();
+	mutex_lock(&rmnet_ipa3_ctx->pipe_handle_guard);
+	if (ipa3_ctx->rmnet_ctl_enable) {
+		ret = ipa3_teardown_apps_low_lat_pipes();
+		if (ret < 0)
+			IPAWANERR("Failed to teardown IPA->APPS qmap pipe\n");
+	}
+	if (ipa3_ctx->rmnet_ll_enable) {
+		ret = ipa3_teardown_apps_low_lat_data_pipes();
+		if (ret < 0)
+			IPAWANERR("Failed to teardown IPA->APPS LL pipe\n");
+	}
+	ret = ipa3_teardown_sys_pipe(rmnet_ipa3_ctx->ipa3_to_apps_hdl);
+	if (ret < 0)
+		IPAWANERR("Failed to teardown IPA->APPS pipe\n");
+	else
+		rmnet_ipa3_ctx->ipa3_to_apps_hdl = -1;
+	ret = ipa3_teardown_sys_pipe(rmnet_ipa3_ctx->apps_to_ipa3_hdl);
+	if (ret < 0)
+		IPAWANERR("Failed to teardown APPS->IPA pipe\n");
+	else
+		rmnet_ipa3_ctx->apps_to_ipa3_hdl = -1;
+	/* Clear pipe setup info */
+	for (j = 0; j < RMNET_INGRESS_MAX; j++) {
+		ingress_pipe_status[j].ep_type = 0;
+		ingress_pipe_status[j].status = 0;
+	}
+	for (j = 0; j < RMNET_EGRESS_MAX; j++) {
+		egress_pipe_status[j].ep_type = 0;
+		egress_pipe_status[j].status = 0;
+	}
+	rmnet_ipa3_ctx->ingress_eps_mask = IPA_AP_INGRESS_NONE;
+	rmnet_ipa3_ctx->wan_rt_table_setup = false;
+	mutex_unlock(&rmnet_ipa3_ctx->pipe_handle_guard);
 	/* Clean up netdev resources in BEFORE_SHUTDOWN for non remoteproc
 	 * targets. */
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0))
+#if !IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	IPAWANINFO("rmnet_ipa unregister_netdev\n");
 	if (IPA_NETDEV())
 		unregister_netdev(IPA_NETDEV());
@@ -3882,7 +3740,7 @@ static int ipa3_wwan_remove(struct platform_device *pdev)
 #endif
 	cancel_work_sync(&ipa3_tx_wakequeue_work);
 	cancel_delayed_work(&ipa_tether_stats_poll_wakequeue_work);
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0))
+#if !IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	if (IPA_NETDEV())
 		free_netdev(IPA_NETDEV());
 	rmnet_ipa3_ctx->wwan_priv = NULL;
@@ -3906,14 +3764,8 @@ static int ipa3_wwan_remove(struct platform_device *pdev)
 	/* reset dl_csum_offload_enabled */
 	rmnet_ipa3_ctx->dl_csum_offload_enabled = false;
 	atomic_set(&rmnet_ipa3_ctx->is_initialized, 0);
-	memset(&egress_ioctl_v2_data, 0, sizeof(struct egress_format_v2));
-	memset(&ingress_ioctl_v2_data, 0, sizeof(struct ingress_format_v2));
-	memset(egress_param, 0, sizeof(egress_param));
-	memset(ingress_param, 0, sizeof(ingress_param));
 	IPAWANINFO("rmnet_ipa completed deinitialization\n");
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
 	return 0;
-#endif
 }
 
 /**
@@ -4058,22 +3910,10 @@ static void rmnet_ipa_send_ssr_notification(bool ssr_done)
 	}
 }
 
-static void ipa3_handle_modem_minidump(void)
-{
-	if (ipa_minidump_enabled()) {
-		if (ipa_retrieve_and_dump())
-			IPADBG("IPA ELF DUMP Failed");
-		else
-			IPADBG("IPA ELF DUMP Success");
-	}
-}
-
 static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 			   unsigned long code,
 			   void *data)
 {
-	struct qcom_ssr_notify_data *notify_data;
-
 	if (!ipa3_rmnet_ctx.ipa_rmnet_ssr)
 		return NOTIFY_DONE;
 
@@ -4089,18 +3929,16 @@ static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 	}
 
 	switch (code) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
+	case SUBSYS_BEFORE_DS_ENTRY:
+#endif
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_BEFORE_SHUTDOWN:
 #else
 	case SUBSYS_BEFORE_SHUTDOWN:
 #endif
 		IPAWANINFO("IPA received MPSS BEFORE_SHUTDOWN\n");
-		/* hold a proxy vote for the modem. */
-		ipa3_proxy_clk_vote(atomic_read(&rmnet_ipa3_ctx->is_ssr));
 		/* send SSR before-shutdown notification to IPACM */
-		notify_data = data;
-		if (notify_data->crashed)
-			ipa3_handle_modem_minidump();
 		ipa3_set_modem_up(false);
 		rmnet_ipa_send_ssr_notification(false);
 		atomic_set(&rmnet_ipa3_ctx->is_ssr, 1);
@@ -4117,19 +3955,29 @@ static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 		if (atomic_read(&rmnet_ipa3_ctx->is_ssr) &&
 			ipa3_ctx_get_type(IPA_HW_TYPE) >= IPA_HW_v4_0)
 			ipa3_q6_post_shutdown_cleanup();
-		ipa3_odl_pipe_cleanup_from_ssr();
+		ipa3_odl_pipe_cleanup(true);
 		IPAWANINFO("IPA BEFORE_SHUTDOWN handling is complete\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
+	case SUBSYS_AFTER_DS_ENTRY:
+		IPAWANINFO("IPA Received AFTER DEEPSLEEP ENTRY\n");
+		if (atomic_read(&rmnet_ipa3_ctx->is_ssr) &&
+				ipa3_ctx_get_type(IPA_HW_TYPE) < IPA_HW_v4_0)
+			ipa3_q6_post_shutdown_cleanup();
+
+		IPAWANINFO("AFTER DEEPSLEEP ENTRY handling is complete\n");
+		break;
+#endif
+
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_AFTER_SHUTDOWN:
 #else
 	case SUBSYS_AFTER_SHUTDOWN:
 #endif
 		IPAWANINFO("IPA Received MPSS AFTER_SHUTDOWN\n");
-		ipa3_proxy_clk_unvote();
 		/* Clean up netdev resources in AFTER_SHUTDOWN for remoteproc
 		 * enabled targets. */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 		IPAWANINFO("rmnet_ipa unregister_netdev\n");
 		if (IPA_NETDEV())
 			unregister_netdev(IPA_NETDEV());
@@ -4146,7 +3994,22 @@ static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 			ipa3_client_prod_post_shutdown_cleanup();
 		IPAWANINFO("IPA AFTER_SHUTDOWN handling is complete\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
+	case SUBSYS_BEFORE_DS_EXIT:
+		IPAWANINFO("IPA received BEFORE DEEPSLEEP EXIT\n");
+		if (atomic_read(&rmnet_ipa3_ctx->is_ssr)) {
+			/* clean up cached QMI msg/handlers */
+			ipa3_qmi_service_exit();
+			ipa3_q6_pre_powerup_cleanup();
+		}
+		/* hold a proxy vote for the modem. */
+		ipa3_proxy_clk_vote(atomic_read(&rmnet_ipa3_ctx->is_ssr));
+		ipa3_reset_freeze_vote();
+		IPAWANINFO("BEFORE DEEPSLEEP EXIT handling is complete\n");
+		break;
+#endif
+
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_BEFORE_POWERUP:
 #else
 	case SUBSYS_BEFORE_POWERUP:
@@ -4162,7 +4025,10 @@ static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 		ipa3_reset_freeze_vote();
 		IPAWANINFO("IPA BEFORE_POWERUP handling is complete\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_DEEPSLEEP)
+	case SUBSYS_AFTER_DS_EXIT:
+#endif
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_AFTER_POWERUP:
 #else
 	case SUBSYS_AFTER_POWERUP:
@@ -4171,7 +4037,7 @@ static int ipa3_lcl_mdm_ssr_notifier_cb(struct notifier_block *this,
 		if (!atomic_read(&rmnet_ipa3_ctx->is_initialized) &&
 		       atomic_read(&rmnet_ipa3_ctx->is_ssr))
 			platform_driver_register(&rmnet_ipa_driver);
-		ipa3_odl_pipe_open_from_ssr();
+		ipa3_odl_pipe_open();
 		IPAWANINFO("IPA AFTER_POWERUP handling is complete\n");
 		break;
 	default:
@@ -4200,28 +4066,28 @@ static int ipa3_rmt_mdm_ssr_notifier_cb(struct notifier_block *this,
 	}
 
 	switch (code) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_BEFORE_SHUTDOWN:
 #else
 	case SUBSYS_BEFORE_SHUTDOWN:
 #endif
 		IPAWANINFO("IPA received RMT MPSS BEFORE_SHUTDOWN\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_AFTER_SHUTDOWN:
 #else
 	case SUBSYS_AFTER_SHUTDOWN:
 #endif
 		IPAWANINFO("IPA Received RMT MPSS AFTER_SHUTDOWN\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_BEFORE_POWERUP:
 #else
 	case SUBSYS_BEFORE_POWERUP:
 #endif
 		IPAWANINFO("IPA received RMT MPSS BEFORE_POWERUP\n");
 		break;
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	case QCOM_SSR_AFTER_POWERUP:
 #else
 	case SUBSYS_AFTER_POWERUP:
@@ -4936,29 +4802,14 @@ static inline enum ipa_client_type rmnet_ipa3_get_wigig_cons(int idx)
 	}
 }
 
-static inline int rmnet_ipa3_get_max_wigig_clnt(void)
-{
-	switch (ipa3_ctx->ipa_hw_type) {
-	case IPA_HW_v5_5:
-		return MAX_WIGIG_CLIENTS_IPA_5_5;
-	case IPA_HW_v4_11:
-	case IPA_HW_v5_2:
-		return MAX_WIGIG_CLIENTS_IPA_4_11;
-	default:
-		return MAX_WIGIG_CLIENTS;
-	}
-}
-
 static int rmnet_ipa3_query_tethering_stats_hw(
 	struct wan_ioctl_query_tether_stats *data, bool reset)
 {
+#define MAX_WIGIG_CLIENTS 4
 
 	int rc = 0, index = 0, i = 0;
 	struct ipa_quota_stats_all *con_stats;
 	enum ipa_client_type wlan_client;
-	int ep_idx, wlan_ep_idx, usb_ep_idx, max_wigig_clnts;
-
-	max_wigig_clnts = rmnet_ipa3_get_max_wigig_clnt();
 
 	/* qet HW-stats */
 	rc = ipa_get_teth_stats();
@@ -4998,79 +4849,63 @@ static int rmnet_ipa3_query_tethering_stats_hw(
 	else
 		wlan_client = IPA_CLIENT_WLAN1_CONS;
 
-	wlan_ep_idx = ipa_get_ep_mapping( wlan_client );
-
-	if (wlan_ep_idx == -1 || wlan_ep_idx >= ipa3_get_max_num_pipes())
-		return wlan_ep_idx ;
-
 	IPAWANDBG("wlan: v4_rx_p-b(%d,%lld) v6_rx_p-b(%d,%lld),client(%d)\n",
-	con_stats->client[wlan_ep_idx].num_ipv4_pkts,
-	con_stats->client[wlan_ep_idx].num_ipv4_bytes,
-	con_stats->client[wlan_ep_idx].num_ipv6_pkts,
-	con_stats->client[wlan_ep_idx].num_ipv6_bytes,
+	con_stats->client[wlan_client].num_ipv4_pkts,
+	con_stats->client[wlan_client].num_ipv4_bytes,
+	con_stats->client[wlan_client].num_ipv6_pkts,
+	con_stats->client[wlan_client].num_ipv6_bytes,
 	wlan_client);
 
-
-	usb_ep_idx = ipa_get_ep_mapping( IPA_CLIENT_USB_CONS );
-
-	if (usb_ep_idx == -1 || usb_ep_idx >= ipa3_get_max_num_pipes())
-		return usb_ep_idx ;
-
 	IPAWANDBG("usb: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
-	con_stats->client[usb_ep_idx].num_ipv4_pkts,
-	con_stats->client[usb_ep_idx].num_ipv4_bytes,
-	con_stats->client[usb_ep_idx].num_ipv6_pkts,
-	con_stats->client[usb_ep_idx].num_ipv6_bytes);
+	con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts,
+	con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes,
+	con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts,
+	con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes);
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
-
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
 		IPAWANDBG("wigig%d: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
 			i + 1,
-			con_stats->client[ep_idx].num_ipv4_pkts,
-			con_stats->client[ep_idx].num_ipv4_bytes,
-			con_stats->client[ep_idx].num_ipv6_pkts,
-			con_stats->client[ep_idx].num_ipv6_bytes);
+			con_stats->client[wigig_client].num_ipv4_pkts,
+			con_stats->client[wigig_client].num_ipv4_bytes,
+			con_stats->client[wigig_client].num_ipv6_pkts,
+			con_stats->client[wigig_client].num_ipv6_bytes);
 	}
 
 	/* update the DL stats */
 	data->ipv4_rx_packets =
-		con_stats->client[wlan_ep_idx].num_ipv4_pkts +
-			con_stats->client[usb_ep_idx].num_ipv4_pkts;
+		con_stats->client[wlan_client].num_ipv4_pkts +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts;
 	data->ipv6_rx_packets =
-		con_stats->client[wlan_ep_idx].num_ipv6_pkts +
-			con_stats->client[usb_ep_idx].num_ipv6_pkts;
+		con_stats->client[wlan_client].num_ipv6_pkts +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts;
 	data->ipv4_rx_bytes =
-		con_stats->client[wlan_ep_idx].num_ipv4_bytes +
-			con_stats->client[usb_ep_idx].num_ipv4_bytes;
+		con_stats->client[wlan_client].num_ipv4_bytes +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes;
 	data->ipv6_rx_bytes =
-		con_stats->client[wlan_ep_idx].num_ipv6_bytes +
-			con_stats->client[usb_ep_idx].num_ipv6_bytes;
+		con_stats->client[wlan_client].num_ipv6_bytes +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes;
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
 		data->ipv4_rx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[wigig_client].num_ipv4_pkts;
 		data->ipv6_rx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[wigig_client].num_ipv6_pkts;
 		data->ipv4_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[wigig_client].num_ipv4_bytes;
 		data->ipv6_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[wigig_client].num_ipv6_bytes;
 	}
 
 	IPAWANDBG("v4_rx_p(%lu) v6_rx_p(%lu) v4_rx_b(%lu) v6_rx_b(%lu)\n",
@@ -5097,72 +4932,63 @@ static int rmnet_ipa3_query_tethering_stats_hw(
 	else
 		wlan_client = IPA_CLIENT_WLAN1_CONS;
 
-	wlan_ep_idx = ipa_get_ep_mapping( wlan_client );
-
-	if (wlan_ep_idx == -1 || wlan_ep_idx >= ipa3_get_max_num_pipes())
-		return wlan_ep_idx ;
-
 	IPAWANDBG("wlan: v4_rx_p-b(%d,%lld) v6_rx_p-b(%d,%lld),client(%d)\n",
-		con_stats->client[wlan_ep_idx].num_ipv4_pkts,
-		con_stats->client[wlan_ep_idx].num_ipv4_bytes,
-		con_stats->client[wlan_ep_idx].num_ipv6_pkts,
-		con_stats->client[wlan_ep_idx].num_ipv6_bytes,
+		con_stats->client[wlan_client].num_ipv4_pkts,
+		con_stats->client[wlan_client].num_ipv4_bytes,
+		con_stats->client[wlan_client].num_ipv6_pkts,
+		con_stats->client[wlan_client].num_ipv6_bytes,
 		wlan_client);
 
 	IPAWANDBG("usb: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
-		con_stats->client[usb_ep_idx].num_ipv4_pkts,
-		con_stats->client[usb_ep_idx].num_ipv4_bytes,
-		con_stats->client[usb_ep_idx].num_ipv6_pkts,
-		con_stats->client[usb_ep_idx].num_ipv6_bytes);
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes);
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
 		IPAWANDBG("wigig%d: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
 			i + 1,
-			con_stats->client[ep_idx].num_ipv4_pkts,
-			con_stats->client[ep_idx].num_ipv4_bytes,
-			con_stats->client[ep_idx].num_ipv6_pkts,
-			con_stats->client[ep_idx].num_ipv6_bytes);
+			con_stats->client[wigig_client].num_ipv4_pkts,
+			con_stats->client[wigig_client].num_ipv4_bytes,
+			con_stats->client[wigig_client].num_ipv6_pkts,
+			con_stats->client[wigig_client].num_ipv6_bytes);
 	}
 
 	/* update the DL stats */
 	data->ipv4_rx_packets +=
-		con_stats->client[wlan_ep_idx].num_ipv4_pkts +
-			con_stats->client[usb_ep_idx].num_ipv4_pkts;
+		con_stats->client[wlan_client].num_ipv4_pkts +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts;
 	data->ipv6_rx_packets +=
-		con_stats->client[wlan_ep_idx].num_ipv6_pkts +
-			con_stats->client[usb_ep_idx].num_ipv6_pkts;
+		con_stats->client[wlan_client].num_ipv6_pkts +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts;
 	data->ipv4_rx_bytes +=
-		con_stats->client[wlan_ep_idx].num_ipv4_bytes +
-			con_stats->client[usb_ep_idx].num_ipv4_bytes;
+		con_stats->client[wlan_client].num_ipv4_bytes +
+			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes;
 	data->ipv6_rx_bytes +=
-		con_stats->client[wlan_ep_idx].num_ipv6_bytes +
-		con_stats->client[usb_ep_idx].num_ipv6_bytes;
+		con_stats->client[wlan_client].num_ipv6_bytes +
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes;
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
 		data->ipv4_rx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[wigig_client].num_ipv4_pkts;
 		data->ipv6_rx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[wigig_client].num_ipv6_pkts;
 		data->ipv4_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[wigig_client].num_ipv4_bytes;
 		data->ipv6_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[wigig_client].num_ipv6_bytes;
 	}
 
 	IPAWANDBG("v4_rx_p(%lu) v6_rx_p(%lu) v4_rx_b(%lu) v6_rx_b(%lu)\n",
@@ -5188,71 +5014,63 @@ static int rmnet_ipa3_query_tethering_stats_hw(
 	else
 		wlan_client = IPA_CLIENT_WLAN1_CONS;
 
-	wlan_ep_idx = ipa_get_ep_mapping( wlan_client );
-
-	if (wlan_ep_idx == -1 || wlan_ep_idx >= ipa3_get_max_num_pipes())
-		return wlan_ep_idx ;
-
 	IPAWANDBG("wlan: v4_rx_p-b(%d,%lld) v6_rx_p-b(%d,%lld),client(%d)\n",
-		con_stats->client[wlan_ep_idx].num_ipv4_pkts,
-		con_stats->client[wlan_ep_idx].num_ipv4_bytes,
-		con_stats->client[wlan_ep_idx].num_ipv6_pkts,
-		con_stats->client[wlan_ep_idx].num_ipv6_bytes,
+		con_stats->client[wlan_client].num_ipv4_pkts,
+		con_stats->client[wlan_client].num_ipv4_bytes,
+		con_stats->client[wlan_client].num_ipv6_pkts,
+		con_stats->client[wlan_client].num_ipv6_bytes,
 		wlan_client);
 
 	IPAWANDBG("usb: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
-		con_stats->client[usb_ep_idx].num_ipv4_pkts,
-		con_stats->client[usb_ep_idx].num_ipv4_bytes,
-		con_stats->client[usb_ep_idx].num_ipv6_pkts,
-		con_stats->client[usb_ep_idx].num_ipv6_bytes);
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts,
+		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes);
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
 		IPAWANDBG("wigig%d: v4_rx_p(%d) b(%lld) v6_rx_p(%d) b(%lld)\n",
 			i + 1,
-			con_stats->client[ep_idx].num_ipv4_pkts,
-			con_stats->client[ep_idx].num_ipv4_bytes,
-			con_stats->client[ep_idx].num_ipv6_pkts,
-			con_stats->client[ep_idx].num_ipv6_bytes);
+			con_stats->client[wigig_client].num_ipv4_pkts,
+			con_stats->client[wigig_client].num_ipv4_bytes,
+			con_stats->client[wigig_client].num_ipv6_pkts,
+			con_stats->client[wigig_client].num_ipv6_bytes);
 	}
 
 	/* update the DL stats */
 	data->ipv4_rx_packets +=
-		con_stats->client[wlan_ep_idx].num_ipv4_pkts +
+		con_stats->client[wlan_client].num_ipv4_pkts +
 			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_pkts;
 	data->ipv6_rx_packets +=
-		con_stats->client[wlan_ep_idx].num_ipv6_pkts +
+		con_stats->client[wlan_client].num_ipv6_pkts +
 			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_pkts;
 	data->ipv4_rx_bytes +=
-		con_stats->client[wlan_ep_idx].num_ipv4_bytes +
+		con_stats->client[wlan_client].num_ipv4_bytes +
 			con_stats->client[IPA_CLIENT_USB_CONS].num_ipv4_bytes;
 	data->ipv6_rx_bytes +=
-		con_stats->client[wlan_ep_idx].num_ipv6_bytes +
+		con_stats->client[wlan_client].num_ipv6_bytes +
 		con_stats->client[IPA_CLIENT_USB_CONS].num_ipv6_bytes;
 
-	for (i = 0; i < max_wigig_clnts; i++) {
+	for (i = 0; i < MAX_WIGIG_CLIENTS; i++) {
 		enum ipa_client_type wigig_client =
 			rmnet_ipa3_get_wigig_cons(i);
 
-		ep_idx = ipa_get_ep_mapping( wigig_client );
+		if (wigig_client > IPA_CLIENT_WIGIG4_CONS)
+			break;
 
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
 		data->ipv4_rx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[wigig_client].num_ipv4_pkts;
 		data->ipv6_rx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[wigig_client].num_ipv6_pkts;
 		data->ipv4_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[wigig_client].num_ipv4_bytes;
 		data->ipv6_rx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[wigig_client].num_ipv6_bytes;
 	}
 
 	IPAWANDBG("v4_rx_p(%lu) v6_rx_p(%lu) v4_rx_b(%lu) v6_rx_b(%lu)\n",
@@ -5275,52 +5093,43 @@ skip_nlo_stats:
 		index = IPA_CLIENT_MHI_PRIME_TETH_CONS;
 	else
 		index = IPA_CLIENT_Q6_WAN_CONS;
-	ep_idx = ipa_get_ep_mapping( index );
-
-	if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-		return ep_idx ;
 
 	IPAWANDBG("usb: v4_tx_p(%d) b(%lld) v6_tx_p(%d) b(%lld)\n",
-	con_stats->client[ep_idx].num_ipv4_pkts,
-	con_stats->client[ep_idx].num_ipv4_bytes,
-	con_stats->client[ep_idx].num_ipv6_pkts,
-	con_stats->client[ep_idx].num_ipv6_bytes);
+	con_stats->client[index].num_ipv4_pkts,
+	con_stats->client[index].num_ipv4_bytes,
+	con_stats->client[index].num_ipv6_pkts,
+	con_stats->client[index].num_ipv6_bytes);
 
 	/* update the USB UL stats */
 	data->ipv4_tx_packets =
-		con_stats->client[ep_idx].num_ipv4_pkts;
+		con_stats->client[index].num_ipv4_pkts;
 	data->ipv6_tx_packets =
-		con_stats->client[ep_idx].num_ipv6_pkts;
+		con_stats->client[index].num_ipv6_pkts;
 	data->ipv4_tx_bytes =
-		con_stats->client[ep_idx].num_ipv4_bytes;
+		con_stats->client[index].num_ipv4_bytes;
 	data->ipv6_tx_bytes =
-		con_stats->client[ep_idx].num_ipv6_bytes;
+		con_stats->client[index].num_ipv6_bytes;
 
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5 &&
 		ipa3_ctx->platform_type == IPA_PLAT_TYPE_MSM) {
 
 		index = IPA_CLIENT_Q6_UL_NLO_DATA_CONS;
 
-		ep_idx = ipa_get_ep_mapping( index );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
-
 		IPAWANDBG("usb: v4_tx_p(%d) b(%lld) v6_tx_p(%d) b(%lld)\n",
-				con_stats->client[ep_idx].num_ipv4_pkts,
-				con_stats->client[ep_idx].num_ipv4_bytes,
-				con_stats->client[ep_idx].num_ipv6_pkts,
-				con_stats->client[ep_idx].num_ipv6_bytes);
+				con_stats->client[index].num_ipv4_pkts,
+				con_stats->client[index].num_ipv4_bytes,
+				con_stats->client[index].num_ipv6_pkts,
+				con_stats->client[index].num_ipv6_bytes);
 
 		/* update the USB UL stats */
 		data->ipv4_tx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[index].num_ipv4_pkts;
 		data->ipv6_tx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[index].num_ipv6_pkts;
 		data->ipv4_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[index].num_ipv4_bytes;
 		data->ipv6_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[index].num_ipv6_bytes;
 	}
 	/* query WLAN UL stats */
 	memset(con_stats, 0, sizeof(struct ipa_quota_stats_all));
@@ -5343,49 +5152,40 @@ skip_nlo_stats:
 	else
 		index = IPA_CLIENT_Q6_WAN_CONS;
 
-	ep_idx = ipa_get_ep_mapping( index );
-
-	if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-		return ep_idx ;
-
 	IPAWANDBG("wlan1: v4_tx_p(%d) b(%lld) v6_tx_p(%d) b(%lld)\n",
-	con_stats->client[ep_idx].num_ipv4_pkts,
-	con_stats->client[ep_idx].num_ipv4_bytes,
-	con_stats->client[ep_idx].num_ipv6_pkts,
-	con_stats->client[ep_idx].num_ipv6_bytes);
+	con_stats->client[index].num_ipv4_pkts,
+	con_stats->client[index].num_ipv4_bytes,
+	con_stats->client[index].num_ipv6_pkts,
+	con_stats->client[index].num_ipv6_bytes);
 
 	/* update the wlan UL stats */
 	data->ipv4_tx_packets +=
-		con_stats->client[ep_idx].num_ipv4_pkts;
+		con_stats->client[index].num_ipv4_pkts;
 	data->ipv6_tx_packets +=
-		con_stats->client[ep_idx].num_ipv6_pkts;
+		con_stats->client[index].num_ipv6_pkts;
 	data->ipv4_tx_bytes +=
-		con_stats->client[ep_idx].num_ipv4_bytes;
+		con_stats->client[index].num_ipv4_bytes;
 	data->ipv6_tx_bytes +=
-		con_stats->client[ep_idx].num_ipv6_bytes;
+		con_stats->client[index].num_ipv6_bytes;
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5 &&
 		ipa3_ctx->platform_type == IPA_PLAT_TYPE_MSM) {
 		index = IPA_CLIENT_Q6_UL_NLO_DATA_CONS;
 
-		ep_idx = ipa_get_ep_mapping( index );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
 		IPAWANDBG("wlan1: v4_tx_p(%d) b(%lld) v6_tx_p(%d) b(%lld)\n",
-				con_stats->client[ep_idx].num_ipv4_pkts,
-				con_stats->client[ep_idx].num_ipv4_bytes,
-				con_stats->client[ep_idx].num_ipv6_pkts,
-				con_stats->client[ep_idx].num_ipv6_bytes);
+				con_stats->client[index].num_ipv4_pkts,
+				con_stats->client[index].num_ipv4_bytes,
+				con_stats->client[index].num_ipv6_pkts,
+				con_stats->client[index].num_ipv6_bytes);
 
 		/* update the USB UL stats */
 		data->ipv4_tx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[index].num_ipv4_pkts;
 		data->ipv6_tx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[index].num_ipv6_pkts;
 		data->ipv4_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[index].num_ipv4_bytes;
 		data->ipv6_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[index].num_ipv6_bytes;
 	}
 
 	if (ipa_get_ep_mapping(IPA_CLIENT_WIGIG_PROD) !=
@@ -5405,44 +5205,35 @@ skip_nlo_stats:
 		else
 			index = IPA_CLIENT_Q6_WAN_CONS;
 
-		ep_idx = ipa_get_ep_mapping( index );
-
-		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-			return ep_idx ;
-
 		IPAWANDBG("wigig: v4_tx_p(%d) b(%lld) v6_tx_p(%d) b(%lld)\n",
-				con_stats->client[ep_idx].num_ipv4_pkts,
-				con_stats->client[ep_idx].num_ipv4_bytes,
-				con_stats->client[ep_idx].num_ipv6_pkts,
-				con_stats->client[ep_idx].num_ipv6_bytes);
+				con_stats->client[index].num_ipv4_pkts,
+				con_stats->client[index].num_ipv4_bytes,
+				con_stats->client[index].num_ipv6_pkts,
+				con_stats->client[index].num_ipv6_bytes);
 
 		/* update the WIGIG UL stats */
 		data->ipv4_tx_packets +=
-			con_stats->client[ep_idx].num_ipv4_pkts;
+			con_stats->client[index].num_ipv4_pkts;
 		data->ipv6_tx_packets +=
-			con_stats->client[ep_idx].num_ipv6_pkts;
+			con_stats->client[index].num_ipv6_pkts;
 		data->ipv4_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv4_bytes;
+			con_stats->client[index].num_ipv4_bytes;
 		data->ipv6_tx_bytes +=
-			con_stats->client[ep_idx].num_ipv6_bytes;
+			con_stats->client[index].num_ipv6_bytes;
 
 		if (ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5 &&
 				ipa3_ctx->platform_type == IPA_PLAT_TYPE_MSM) {
 			index = IPA_CLIENT_Q6_UL_NLO_DATA_CONS;
 
-			ep_idx = ipa_get_ep_mapping( index );
-
-			if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
-				return ep_idx ;
 			/* update the WIGIG UL stats */
 			data->ipv4_tx_packets +=
-				con_stats->client[ep_idx].num_ipv4_pkts;
+				con_stats->client[index].num_ipv4_pkts;
 			data->ipv6_tx_packets +=
-				con_stats->client[ep_idx].num_ipv6_pkts;
+				con_stats->client[index].num_ipv6_pkts;
 			data->ipv4_tx_bytes +=
-				con_stats->client[ep_idx].num_ipv4_bytes;
+				con_stats->client[index].num_ipv4_bytes;
 			data->ipv6_tx_bytes +=
-				con_stats->client[ep_idx].num_ipv6_bytes;
+				con_stats->client[index].num_ipv6_bytes;
 		}
 
 	} else {
@@ -5864,10 +5655,9 @@ void ipa3_q6_handshake_complete(bool ssr_bootup)
 
 	ipa3_set_modem_up(true);
 	if (ipa3_ctx->ipa_config_is_mhi)
-		ipa_send_mhi_endp_ind_to_modem();
+		ipa_send_mhi_ctrl_endp_ind_to_modem();
 
-	if (ipa3_ctx->ipa_wdi_opt_dpath && ipa_wdi_opt_dpath_ctrl_enabled(0))
-		ipa3_setup_wlan_ctrl_ready_req();
+	IPAWANDBG("Q6 handshake complete\n");
 }
 
 static inline bool rmnet_ipa3_check_any_client_inited
@@ -6477,10 +6267,6 @@ int rmnet_ipa3_get_wan_mtu(
 	int rmnet_index;
 
 	mux_channel = rmnet_ipa3_ctx->mux_channel;
-
-	/* prevent string buffer overflows */
-	data->if_name[IPA_RESOURCE_NAME_MAX-1] = '\0';
-
 	rmnet_index =
 		find_vchannel_name_index(data->if_name);
 
@@ -6500,7 +6286,6 @@ int rmnet_ipa3_get_wan_mtu(
 
 	return 0;
 }
-
 #ifdef CONFIG_DEBUG_FS
 static char dbg_buff[4096];
 
@@ -6527,7 +6312,7 @@ static ssize_t rmnet_ipa_set_mtu(struct file *file,
 	token = strsep(&sptr, " ");
 	if (!token)
 		return -EINVAL;
-	strscpy(if_name, token, IFNAMSIZ);
+	strlcpy(if_name, token, IFNAMSIZ);
 
 	token = strsep(&sptr, " ");
 	if (!token)
@@ -6791,7 +6576,7 @@ int ipa3_wwan_init(void)
 	int rc = 0;
 
 	if (!ipa3_ctx) {
-		IPAERR_BOOTUP("ipa3_ctx was not initialized\n");
+		IPAWANERR_RL("ipa3_ctx was not initialized\n");
 		return -EINVAL;
 	}
 	rmnet_ipa3_ctx = kzalloc(sizeof(*rmnet_ipa3_ctx), GFP_KERNEL);
@@ -6806,16 +6591,7 @@ int ipa3_wwan_init(void)
 	mutex_init(&rmnet_ipa3_ctx->pipe_handle_guard);
 	mutex_init(&rmnet_ipa3_ctx->add_mux_channel_lock);
 	mutex_init(&rmnet_ipa3_ctx->per_client_stats_guard);
-	mutex_init(&rmnet_ipa3_ctx->ioctl_guard);
 	mutex_init(&rmnet_ipa3_ctx->clock_vote.mutex);
-
-	prod_pipes_setup_complete = false;
-	cons_pipes_setup_complete = false;
-	memset(&egress_ioctl_v2_data, 0, sizeof(struct egress_format_v2));
-	memset(&ingress_ioctl_v2_data, 0, sizeof(struct ingress_format_v2));
-	memset(egress_param, 0, sizeof(egress_param));
-	memset(ingress_param, 0, sizeof(ingress_param));
-
 	/* Reset the Lan Stats. */
 	for (i = 0; i < IPACM_MAX_CLIENT_DEVICE_TYPES; i++) {
 		teth_ptr = &rmnet_ipa3_ctx->tether_device[i];
@@ -6836,7 +6612,7 @@ int ipa3_wwan_init(void)
 	rmnet_ipa_debugfs_init();
 
 	/* Register for Local Modem SSR */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 	ssr_hdl = qcom_register_ssr_notifier(SUBSYS_LOCAL_MODEM,
 		&ipa3_lcl_mdm_ssr_notifier);
 #else
@@ -6847,13 +6623,13 @@ int ipa3_wwan_init(void)
 		rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle = ssr_hdl;
 	else if (!rmnet_ipa3_ctx->ipa_config_is_apq) {
 		rc = PTR_ERR(ssr_hdl);
-		IPAERR_BOOTUP("local modem ssr register fail rc=%d\n", rc);
+		IPAWANERR_RL("local modem ssr register fail rc=%d\n", rc);
 		goto fail_dbgfs_rm;
 	}
 
 	if (rmnet_ipa3_ctx->ipa_config_is_apq) {
 		/* Register for Remote Modem SSR */
-	#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+	#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 		ssr_hdl = qcom_register_ssr_notifier(SUBSYS_REMOTE_MODEM,
 			&ipa3_rmt_mdm_ssr_notifier);
 	#else
@@ -6862,7 +6638,7 @@ int ipa3_wwan_init(void)
 	#endif
 		if (IS_ERR(ssr_hdl)) {
 			rc = PTR_ERR(ssr_hdl);
-			IPAERR_BOOTUP("remote modem ssr register fail rc=%d\n",
+			IPAWANERR_RL("remote modem ssr register fail rc=%d\n",
 				rc);
 			goto fail_unreg_lcl_mdm_ssr;
 		}
@@ -6875,7 +6651,7 @@ int ipa3_wwan_init(void)
 
 fail_unreg_lcl_mdm_ssr:
 	if (rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 		qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle,
 			&ipa3_lcl_mdm_ssr_notifier);
@@ -6897,7 +6673,7 @@ void ipa3_wwan_cleanup(void)
 
 	platform_driver_unregister(&rmnet_ipa_driver);
 	if (rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 		ret = qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle,
 			&ipa3_lcl_mdm_ssr_notifier);
@@ -6912,7 +6688,7 @@ void ipa3_wwan_cleanup(void)
 			SUBSYS_LOCAL_MODEM, ret);
 	}
 	if (rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 14, 0))
+#if IS_ENABLED(CONFIG_QCOM_Q6V5_PAS)
 		ret = qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle,
 			&ipa3_rmt_mdm_ssr_notifier);
@@ -6931,7 +6707,6 @@ void ipa3_wwan_cleanup(void)
 	mutex_destroy(&rmnet_ipa3_ctx->per_client_stats_guard);
 	mutex_destroy(&rmnet_ipa3_ctx->add_mux_channel_lock);
 	mutex_destroy(&rmnet_ipa3_ctx->pipe_handle_guard);
-	mutex_destroy(&rmnet_ipa3_ctx->ioctl_guard);
 	kfree(rmnet_ipa3_ctx);
 	rmnet_ipa3_ctx = NULL;
 }

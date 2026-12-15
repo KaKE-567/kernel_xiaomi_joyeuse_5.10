@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef CAM_ICP_HW_INTF_H
@@ -16,24 +15,20 @@
 
 #define CAM_ICP_UBWC_COMP_EN      BIT(1)
 
-#define HFI_MAX_POLL_TRY 5
-#define PC_POLL_DELAY_US 100
-#define PC_POLL_TIMEOUT_US 10000
-
 enum cam_icp_hw_type {
 	CAM_ICP_DEV_A5,
-	CAM_ICP_DEV_LX7,
 	CAM_ICP_DEV_IPE,
 	CAM_ICP_DEV_BPS,
 	CAM_ICP_DEV_MAX,
 };
 
 enum cam_icp_cmd_type {
-	CAM_ICP_CMD_PROC_SHUTDOWN,
-	CAM_ICP_CMD_PROC_BOOT,
+	CAM_ICP_CMD_FW_DOWNLOAD,
 	CAM_ICP_CMD_POWER_COLLAPSE,
 	CAM_ICP_CMD_POWER_RESUME,
+	CAM_ICP_CMD_SET_FW_BUF,
 	CAM_ICP_CMD_ACQUIRE,
+	CAM_ICP_SET_IRQ_CB,
 	CAM_ICP_TEST_IRQ,
 	CAM_ICP_SEND_INIT,
 	CAM_ICP_CMD_VOTE_CPAS,
@@ -43,36 +38,12 @@ enum cam_icp_cmd_type {
 	CAM_ICP_CMD_PC_PREP,
 	CAM_ICP_CMD_CLK_UPDATE,
 	CAM_ICP_CMD_HW_DUMP,
-	CAM_ICP_CMD_HW_MINI_DUMP,
-	CAM_ICP_CMD_HW_REG_DUMP,
 	CAM_ICP_CMD_MAX,
 };
 
-struct cam_icp_irq_cb {
-	int32_t (*cb)(void *data, bool recover);
+struct cam_icp_set_irq_cb {
+	int32_t (*icp_hw_mgr_cb)(uint32_t irq_status, void *data);
 	void *data;
-};
-
-/**
- * struct cam_icp_boot_args - Boot arguments for ICP processor
- *
- * @firmware.iova: device vaddr to firmware region
- * @firmware.kva: kernel vaddr to firmware region
- * @firmware.len: length of firmware region
- * @irq_cb: irq callback
- * @debug_enabled: processor will be booted with debug enabled
- * @use_sec_pil: If set to true, use secure PIL for load
- */
-struct cam_icp_boot_args {
-	struct {
-		uint32_t iova;
-		uint64_t kva;
-		uint64_t len;
-	} firmware;
-
-	struct cam_icp_irq_cb irq_cb;
-	bool debug_enabled;
-	bool use_sec_pil;
 };
 
 /**

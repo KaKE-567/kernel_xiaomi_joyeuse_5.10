@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2014, 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/init.h>
@@ -17,24 +16,15 @@
 #include <linux/workqueue.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/slab.h>
-#include <linux/remoteproc.h>
-#include <linux/remoteproc/qcom_rproc.h>
-#include <linux/remoteproc.h>
-#include <linux/version.h>
+#include <soc/qcom/boot_stats.h>
+#include <soc/qcom/subsystem_restart.h>
 
 #define Q6_PIL_GET_DELAY_MS 100
 #define BOOT_CMD 1
 #define SSR_RESET_CMD 1
 #define IMAGE_UNLOAD_CMD 0
 #define MAX_FW_IMAGES 4
-#define ADSP_LOADER_APM_TIMEOUT_MS 10000
-
-enum spf_subsys_state {
-	SPF_SUBSYS_DOWN,
-	SPF_SUBSYS_UP,
-	SPF_SUBSYS_LOADED,
-	SPF_SUBSYS_UNKNOWN,
-};
+#define BOOT_FOR_EARLY_CHIME_CMD 2
 
 static ssize_t adsp_boot_store(struct kobject *kobj,
 	struct kobj_attribute *attr,
@@ -49,7 +39,6 @@ struct adsp_loader_private {
 	struct kobject *boot_adsp_obj;
 	struct attribute_group *attr_group;
 	char *adsp_fw_name;
-	bool ssr_triggered;
 };
 
 static struct kobj_attribute adsp_boot_attribute =
@@ -67,34 +56,50 @@ static struct attribute *attrs[] = {
 static struct work_struct adsp_ldr_work;
 static struct platform_device *adsp_private;
 static void adsp_loader_unload(struct platform_device *pdev);
-static void adsp_loader_do(struct platform_device *pdev);
+
+static int adsp_restart_subsys(void)
+{
+	struct subsys_device *adsp_dev = NULL;
+	struct platform_device *pdev = adsp_private;
+	struct adsp_loader_private *priv = NULL;
+	int rc = -EINVAL;
+
+	priv = platform_get_drvdata(pdev);
+	if (!priv)
+		return rc;
+
+	adsp_dev = (struct subsys_device *)priv->pil_h;
+	if (!adsp_dev)
+		return rc;
+
+	/* subsystem_restart_dev has worker queue to handle */
+	rc = subsystem_restart_dev(adsp_dev);
+	if (rc) {
+		dev_err(&pdev->dev, "subsystem_restart_dev failed\n");
+		return rc;
+	}
+	pr_debug("%s :: Restart Success %d\n", __func__, rc);
+	return rc;
+}
 
 static void adsp_load_state_notify_cb(enum apr_subsys_state state,
-		void *phandle)
+						void *phandle)
 {
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
-	struct rproc *adsp_dev = NULL;
 
 	priv = platform_get_drvdata(pdev);
 	if (!priv)
 		return;
 	if (phandle != adsp_private) {
-		dev_err(&pdev->dev, "%s: callback is not for adsp-loader client\n", __func__);
+		pr_err("%s:callback is not for adsp-loader client\n", __func__);
 		return;
 	}
-	dev_dbg(&pdev->dev, "%s: Received cb for ADSP restart\n", __func__);
-	if (state == APR_SUBSYS_UNKNOWN) {
-		adsp_dev = (struct rproc *)priv->pil_h;
-		if (!adsp_dev)
-			return;
-
-		rproc_shutdown(adsp_dev);
-		adsp_loader_do(adsp_private);
-		dev_dbg(&pdev->dev, "%s: ADSP restarted\n", __func__);
-	}
+	pr_debug("%s:: Received cb for ADSP restart\n", __func__);
+	if (state == APR_SUBSYS_UNKNOWN)
+		adsp_restart_subsys();
 	else
-		dev_dbg(&pdev->dev, "%s: Ignore restart request for ADSP\n", __func__);
+		pr_debug("%s:Ignore restart request for ADSP", __func__);
 }
 
 static void adsp_load_fw(struct work_struct *adsp_ldr_work)
@@ -102,15 +107,10 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
 	const char *adsp_dt = "qcom,adsp-state";
-	const char *qcom_quinvm = "qcom,quinvm";
 	int rc = 0;
 	u32 adsp_state;
-	struct property *prop;
-	int size;
-	phandle rproc_handle;
-	struct rproc *rproc;
+	const char *img_name;
 	void *padsp_restart_cb = &adsp_load_state_notify_cb;
-	const char *image;
 
 	if (!pdev) {
 		dev_err(&pdev->dev, "%s: Platform device null\n", __func__);
@@ -123,13 +123,6 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 		goto fail;
 	}
 
-	priv = platform_get_drvdata(pdev);
-	if (!priv) {
-		dev_err(&pdev->dev,
-				" %s: Private data get failed\n", __func__);
-		goto fail;
-	}
-
 	rc = of_property_read_u32(pdev->dev.of_node, adsp_dt, &adsp_state);
 	if (rc) {
 		dev_err(&pdev->dev,
@@ -137,34 +130,30 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 		goto fail;
 	}
 
-	if (!of_machine_is_compatible(qcom_quinvm)) {
-		prop = of_find_property(pdev->dev.of_node, "qcom,rproc-handle",
-						&size);
-		if (!prop) {
-			dev_err(&pdev->dev, "Missing remoteproc handle\n");
-			goto fail;
-		}
-
-		rproc_handle = be32_to_cpup(prop->value);
-		priv->pil_h = rproc_get_by_phandle(rproc_handle);
-		if (!priv->pil_h)
-			goto fail;
-	}
-
-	rproc = priv->pil_h;
 	rc = of_property_read_string(pdev->dev.of_node,
-			"qcom,proc-img-to-load",
-			&image);
+					"qcom,proc-img-to-load",
+					&img_name);
+
 	if (rc) {
-		dev_err(&pdev->dev,
+		dev_dbg(&pdev->dev,
 			"%s: loading default image ADSP\n", __func__);
 		goto load_adsp;
 	}
-	if (!strcmp(image, "modem")) {
+	if (!strcmp(img_name, "modem")) {
+		/* adsp_state always returns "0". So load modem image based on
+		 * apr_modem_state to prevent loading of image twice
+		 */
 		adsp_state = apr_get_modem_state();
 		if (adsp_state == APR_SUBSYS_DOWN) {
-			rc = rproc_boot(priv->pil_h);
-			if (IS_ERR(priv->pil_h) || rc) {
+			priv = platform_get_drvdata(pdev);
+			if (!priv) {
+				dev_err(&pdev->dev,
+				" %s: Private data get failed\n", __func__);
+				goto fail;
+			}
+
+			priv->pil_h = subsystem_get("modem");
+			if (IS_ERR(priv->pil_h)) {
 				dev_err(&pdev->dev, "%s: pil get failed,\n",
 					__func__);
 				goto fail;
@@ -178,17 +167,31 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 		}
 
 		dev_dbg(&pdev->dev, "%s: Q6/MDSP image is loaded\n", __func__);
-		return;
+		goto success;
 	}
 
 load_adsp:
 	{
 		adsp_state = apr_get_q6_state();
 		if (adsp_state == APR_SUBSYS_DOWN) {
-			dev_err(&pdev->dev, "M - Start ADSP\n");
-			rc = rproc_boot(priv->pil_h);
+			place_marker("M - Start ADSP");
+			priv = platform_get_drvdata(pdev);
+			if (!priv) {
+				dev_err(&pdev->dev,
+				" %s: Private data get failed\n", __func__);
+				goto fail;
+			}
+			if (!priv->adsp_fw_name) {
+				dev_dbg(&pdev->dev, "%s: Load default ADSP\n",
+					__func__);
+				priv->pil_h = subsystem_get("adsp");
+			} else {
+				dev_dbg(&pdev->dev, "%s: Load ADSP with fw name %s\n",
+					__func__, priv->adsp_fw_name);
+				priv->pil_h = subsystem_get_with_fwname("adsp", priv->adsp_fw_name);
+			}
 
-			if (rc) {
+			if (IS_ERR(priv->pil_h)) {
 				dev_err(&pdev->dev, "%s: pil get failed,\n",
 					__func__);
 				goto fail;
@@ -200,10 +203,12 @@ load_adsp:
 
 		dev_dbg(&pdev->dev, "%s: Q6/ADSP image is loaded\n", __func__);
 		apr_register_adsp_state_cb(padsp_restart_cb, adsp_private);
-		return;
+		goto success;
 	}
 fail:
 	dev_err(&pdev->dev, "%s: Q6 image loading failed\n", __func__);
+success:
+	return;
 }
 
 static void adsp_loader_do(struct platform_device *pdev)
@@ -217,15 +222,15 @@ static ssize_t adsp_ssr_store(struct kobject *kobj,
 	size_t count)
 {
 	int ssr_command = 0;
-	struct rproc *adsp_dev = NULL;
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
+	int rc = -EINVAL;
 
 	dev_dbg(&pdev->dev, "%s: going to call adsp ssr\n ", __func__);
 
 	priv = platform_get_drvdata(pdev);
 	if (!priv)
-		return -EINVAL;
+		return rc;
 
 	if (kstrtoint(buf, 10, &ssr_command) < 0)
 		return -EINVAL;
@@ -233,16 +238,7 @@ static ssize_t adsp_ssr_store(struct kobject *kobj,
 	if (ssr_command != SSR_RESET_CMD)
 		return -EINVAL;
 
-	adsp_dev = (struct rproc *)priv->pil_h;
-	if (!adsp_dev)
-		return -EINVAL;
-
-	dev_err(&pdev->dev, "requesting for ADSP restart\n");
-
-	priv->ssr_triggered = true;
-	rproc_shutdown(adsp_dev);
-	adsp_loader_do(adsp_private);
-
+	adsp_restart_subsys();
 	dev_dbg(&pdev->dev, "%s :: ADSP restarted\n", __func__);
 	return count;
 }
@@ -265,7 +261,11 @@ static ssize_t adsp_boot_store(struct kobject *kobj,
 	} else if (boot == IMAGE_UNLOAD_CMD) {
 		pr_debug("%s: going to call adsp_unloader\n", __func__);
 		adsp_loader_unload(adsp_private);
+	} else if (boot == BOOT_FOR_EARLY_CHIME_CMD) {
+		pr_debug("%s: going to call adsp_load_fw\n", __func__);
+		adsp_load_fw(NULL);
 	}
+
 	return count;
 }
 
@@ -279,7 +279,8 @@ static void adsp_loader_unload(struct platform_device *pdev)
 		return;
 
 	if (priv->pil_h) {
-		rproc_shutdown(priv->pil_h);
+		dev_dbg(&pdev->dev, "%s: calling subsystem put\n", __func__);
+		subsystem_put(priv->pil_h);
 		priv->pil_h = NULL;
 	}
 }
@@ -300,7 +301,6 @@ static int adsp_loader_init_sysfs(struct platform_device *pdev)
 
 	priv->pil_h = NULL;
 	priv->boot_adsp_obj = NULL;
-	priv->ssr_triggered = false;
 	priv->attr_group = devm_kzalloc(&pdev->dev,
 				sizeof(*(priv->attr_group)),
 				GFP_KERNEL);
@@ -340,21 +340,17 @@ error_return:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void adsp_loader_remove(struct platform_device *pdev)
-#else
 static int adsp_loader_remove(struct platform_device *pdev)
-#endif
 {
 	struct adsp_loader_private *priv = NULL;
 
 	priv = platform_get_drvdata(pdev);
 
 	if (!priv)
-		goto exit;
+		return 0;
 
 	if (priv->pil_h) {
-		rproc_shutdown(priv->pil_h);
+		subsystem_put(priv->pil_h);
 		priv->pil_h = NULL;
 	}
 
@@ -363,12 +359,8 @@ static int adsp_loader_remove(struct platform_device *pdev)
 		kobject_del(priv->boot_adsp_obj);
 		priv->boot_adsp_obj = NULL;
 	}
-exit:
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
-#else
+
 	return 0;
-#endif
 }
 
 static int adsp_loader_probe(struct platform_device *pdev)
@@ -386,34 +378,14 @@ static int adsp_loader_probe(struct platform_device *pdev)
 	int ret = 0;
 	u32 adsp_fuse_not_supported = 0;
 	const char *adsp_fw_name;
-	struct property *prop;
-	int size;
-	phandle rproc_phandle;
-	struct rproc *adsp;
-
-	prop = of_find_property(pdev->dev.of_node, "qcom,rproc-handle",
-				&size);
-	if (!prop) {
-		dev_err(&pdev->dev, "Missing remotproc handle\n");
-		return -ENOPARAM;
-	}
-	rproc_phandle = be32_to_cpup(prop->value);
-	adsp = rproc_get_by_phandle(rproc_phandle);
-	if (!adsp) {
-		dev_err(&pdev->dev, "fail to get rproc\n");
-		return -EPROBE_DEFER;
-	}
 
 	ret = adsp_loader_init_sysfs(pdev);
 	if (ret != 0) {
 		dev_err(&pdev->dev, "%s: Error in initing sysfs\n", __func__);
-		rproc_put(adsp);
 		return ret;
 	}
 
 	priv = platform_get_drvdata(pdev);
-	priv->pil_h = adsp;
-
 	/* get adsp variant idx */
 	cell = nvmem_cell_get(&pdev->dev, "adsp_variant");
 	if (IS_ERR_OR_NULL(cell)) {
@@ -452,7 +424,7 @@ static int adsp_loader_probe(struct platform_device *pdev)
 						GFP_KERNEL);
 			if (!priv->adsp_fw_name)
 				goto wqueue;
-			strscpy(priv->adsp_fw_name, adsp_fw_name,
+			strlcpy(priv->adsp_fw_name, adsp_fw_name,
 				fw_name_size);
 		}
 		goto wqueue;
@@ -464,14 +436,12 @@ static int adsp_loader_probe(struct platform_device *pdev)
 		goto wqueue;
 	}
 	if (len <= 0 || len > sizeof(u32)) {
-		dev_dbg(&pdev->dev, "%s: nvmem cell length out of range: %lu\n",
+		dev_dbg(&pdev->dev, "%s: nvmem cell length out of range: %d\n",
 			__func__, len);
 		kfree(buf);
 		goto wqueue;
 	}
 	memcpy(&adsp_var_idx, buf, len);
-	dev_info(&pdev->dev, "%s: adsp variant fuse reg value: 0x%x\n",
-		__func__, adsp_var_idx);
 	kfree(buf);
 
 	/* Get count of fw images */
@@ -523,7 +493,7 @@ static int adsp_loader_probe(struct platform_device *pdev)
 						GFP_KERNEL);
 			if (!priv->adsp_fw_name)
 				goto wqueue;
-			strscpy(priv->adsp_fw_name, adsp_fw_name_array[i],
+			strlcpy(priv->adsp_fw_name, adsp_fw_name_array[i],
 				fw_name_size);
 			break;
 		}
@@ -534,7 +504,6 @@ wqueue:
 		devm_kfree(&pdev->dev, adsp_fw_bit_values);
 	if (adsp_fw_name_array)
 		devm_kfree(&pdev->dev, adsp_fw_name_array);
-
 	return 0;
 
 }

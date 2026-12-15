@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_VFE_HW_INTF_H_
@@ -12,9 +11,10 @@
 #include "cam_ife_csid_hw_intf.h"
 #include "cam_cpas_api.h"
 
-#define CAM_VFE_HW_NUM_MAX            8
+#define CAM_VFE_HW_NUM_MAX            7
 
 #define VFE_CORE_BASE_IDX             0
+#define CAMNOC_CORE_BASE_IDX          1
 #define RT_BASE_IDX                   2
 /*
  * VBIF and BUS do not exist on same HW.
@@ -143,8 +143,6 @@ struct cam_vfe_hw_vfe_bus_rd_acquire_args {
  * @dual_slave_core:         If Master and Slave exists, HW Index of Slave
  * @cdm_ops:                 CDM operations
  * @disable_ubwc_comp:       Disable UBWC compression
- * @use_wm_pack:             Use WM Packing
- * @comp_grp_id:             VFE bus comp group id
  */
 struct cam_vfe_hw_vfe_out_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
@@ -156,8 +154,6 @@ struct cam_vfe_hw_vfe_out_acquire_args {
 	uint32_t                              dual_slave_core;
 	struct cam_cdm_utils_ops             *cdm_ops;
 	bool                                  disable_ubwc_comp;
-	bool                                  use_wm_pack;
-	uint32_t                              comp_grp_id;
 };
 
 /*
@@ -175,7 +171,6 @@ struct cam_vfe_hw_vfe_out_acquire_args {
  * @in_port:                 Input port details to acquire
  * @is_fe_enabled:           Flag to indicate if FE is enabled
  * @is_offline:              Flag to indicate Offline IFE
- * @handle_camif_irq:        Flag to handle the cmaif irq in VFE
  */
 struct cam_vfe_hw_vfe_in_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
@@ -187,7 +182,6 @@ struct cam_vfe_hw_vfe_in_acquire_args {
 	struct cam_isp_in_port_generic_info  *in_port;
 	bool                                  is_fe_enabled;
 	bool                                  is_offline;
-	bool                                  handle_camif_irq;
 };
 
 /*
@@ -276,6 +270,22 @@ struct cam_vfe_fe_update_args {
 	struct cam_fe_config               fe_config;
 };
 
+enum cam_vfe_bw_control_action {
+	CAM_VFE_BW_CONTROL_EXCLUDE       = 0,
+	CAM_VFE_BW_CONTROL_INCLUDE       = 1
+};
+
+/*
+ * struct cam_vfe_bw_control_args:
+ *
+ * @node_res:             Resource to get the time stamp
+ * @action:               Bandwidth control action
+ */
+struct cam_vfe_bw_control_args {
+	struct cam_isp_resource_node      *node_res;
+	enum cam_vfe_bw_control_action     action;
+};
+
 /*
  * struct cam_vfe_top_irq_evt_payload:
  *
@@ -311,7 +321,7 @@ struct cam_vfe_top_irq_evt_payload {
  *                           handled
  * @error_type:              Identify different errors
  * @ts:                      Timestamp
- * @last_consumed_addr:      Last consumed addr for resource
+ * @evt_param                Specific info about frame
  */
 struct cam_vfe_bus_irq_evt_payload {
 	struct list_head            list;
@@ -323,7 +333,7 @@ struct cam_vfe_bus_irq_evt_payload {
 	uint32_t                    evt_id;
 	uint32_t                    irq_reg_val[CAM_IFE_BUS_IRQ_REGISTERS_MAX];
 	struct cam_isp_timestamp    ts;
-	uint32_t                    last_consumed_addr;
+	uint32_t                    evt_param;
 };
 
 /**
@@ -377,24 +387,6 @@ struct cam_vfe_generic_ubwc_config {
 	struct cam_vfe_generic_ubwc_plane_config
 		ubwc_plane_cfg[CAM_PACKET_MAX_PLANES - 1];
 };
-
-/*
- * cam_vfe_get_num_ifes()
- *
- * @brief:         Gets number of IFEs
- *
- * @num_ifes:      Fills number of IFES in the address passed
- */
-void cam_vfe_get_num_ifes(uint32_t *num_ifes);
-
-/*
- * cam_vfe_get_num_ife_lites()
- *
- * @brief:         Gets number of IFE-LITEs
- *
- * @num_ifes:      Fills number of IFE-LITES in the address passed
- */
-void cam_vfe_get_num_ife_lites(uint32_t *num_ife_lites);
 
 /*
  * cam_vfe_hw_init()

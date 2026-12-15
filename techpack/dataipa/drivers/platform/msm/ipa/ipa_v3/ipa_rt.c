@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/bitops.h>
@@ -60,7 +59,7 @@ static int ipa_generate_rt_hw_rule(enum ipa_ip_type ip,
 	}
 
 	gen_params.ipt = ip;
-	gen_params.dst_pipe_idx = ipa_get_ep_mapping(entry->rule.dst);
+	gen_params.dst_pipe_idx = ipa3_get_ep_mapping(entry->rule.dst);
 	if (gen_params.dst_pipe_idx == -1) {
 		IPAERR_RL("Wrong destination pipe specified in RT rule\n");
 		WARN_ON_RATELIMIT_IPA(1);
@@ -572,11 +571,11 @@ int __ipa_commit_rt_v3(enum ipa_ip_type ip)
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
 		&& !ipa3_ctx->ulso_wa) {
 		u32 offset = 0;
 
-		i = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+		i = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		reg_write_coal_close.skip_pipeline_clear = false;
 		reg_write_coal_close.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
@@ -889,7 +888,7 @@ static struct ipa3_rt_tbl *__ipa_add_rt_tbl(enum ipa_ip_type ip,
 
 		INIT_LIST_HEAD(&entry->head_rt_rule_list);
 		INIT_LIST_HEAD(&entry->link);
-		strscpy(entry->name, name, IPA_RESOURCE_NAME_MAX);
+		strlcpy(entry->name, name, IPA_RESOURCE_NAME_MAX);
 		entry->set = set;
 		entry->cookie = IPA_RT_TBL_COOKIE;
 		entry->in_sys[IPA_RULE_HASHABLE] = !ipa3_ctx->rt_tbl_hash_lcl[ip];
@@ -1077,18 +1076,9 @@ static int __ipa_create_rt_entry(struct ipa3_rt_entry **entry,
 	(*(entry))->ipacm_installed = user;
 
 	if ((*(entry))->rule.coalesce &&
-		IPA_CLIENT_IS_LAN_or_WAN_CONS((*(entry))->rule.dst)) {
-		int unused;
-		if ((*(entry))->rule.dst == IPA_CLIENT_APPS_LAN_CONS) {
-			if (IPA_CLIENT_IS_MAPPED(IPA_CLIENT_APPS_LAN_COAL_CONS, unused)) {
-				(*(entry))->rule.dst = IPA_CLIENT_APPS_LAN_COAL_CONS;
-			}
-		} else { /* == IPA_CLIENT_APPS_WAN_CONS */
-			if (IPA_CLIENT_IS_MAPPED(IPA_CLIENT_APPS_WAN_COAL_CONS, unused)) {
-				(*(entry))->rule.dst = IPA_CLIENT_APPS_WAN_COAL_CONS;
-			}
-		}
-	}
+		(*(entry))->rule.dst == IPA_CLIENT_APPS_WAN_CONS &&
+		ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1)
+		(*(entry))->rule.dst = IPA_CLIENT_APPS_WAN_COAL_CONS;
 
 	if (rule->enable_stats)
 		(*entry)->cnt_idx = rule->cnt_idx;
@@ -1105,14 +1095,12 @@ error:
 static int __ipa_finish_rt_rule_add(struct ipa3_rt_entry *entry, u32 *rule_hdl,
 		struct ipa3_rt_tbl *tbl)
 {
-	int id, res = 0;
+	int id;
 
 	if (tbl->rule_cnt < IPA_RULE_CNT_MAX)
 		tbl->rule_cnt++;
-	else {
-		res = -EINVAL;
-		goto failed;
-	}
+	else
+		return -EINVAL;
 	if (entry->hdr)
 		entry->hdr->ref_cnt++;
 	else if (entry->proc_ctx)
@@ -1121,7 +1109,6 @@ static int __ipa_finish_rt_rule_add(struct ipa3_rt_entry *entry, u32 *rule_hdl,
 	if (id < 0) {
 		IPAERR_RL("failed to add to tree\n");
 		WARN_ON_RATELIMIT_IPA(1);
-		res = -EPERM;
 		goto ipa_insert_failed;
 	}
 	IPADBG("add rt rule tbl_idx=%d rule_cnt=%d rule_id=%d\n",
@@ -1136,11 +1123,10 @@ ipa_insert_failed:
 		entry->hdr->ref_cnt--;
 	else if (entry->proc_ctx)
 		entry->proc_ctx->ref_cnt--;
-failed:
 	idr_remove(tbl->rule_ids, entry->rule_id);
 	list_del(&entry->link);
 	kmem_cache_free(ipa3_ctx->rt_rule_cache, entry);
-	return res;
+	return -EPERM;
 }
 
 static int __ipa_add_rt_rule(enum ipa_ip_type ip, const char *name,
@@ -1231,7 +1217,7 @@ static void __ipa_convert_rt_rule_in(struct ipa_rt_rule rule_in,
 {
 	if (unlikely(sizeof(struct ipa_rt_rule) >
 			sizeof(struct ipa_rt_rule_i))) {
-		IPAERR_RL("invalid size in: %lu size out: %lu\n",
+		IPAERR_RL("invalid size in: %d size out: %d\n",
 			sizeof(struct ipa_rt_rule),
 			sizeof(struct ipa_rt_rule_i));
 		return;
@@ -1245,7 +1231,7 @@ static void __ipa_convert_rt_rule_out(struct ipa_rt_rule_i rule_in,
 {
 	if (unlikely(sizeof(struct ipa_rt_rule) >
 			sizeof(struct ipa_rt_rule_i))) {
-		IPAERR_RL("invalid size in:%lu size out:%lu\n",
+		IPAERR_RL("invalid size in:%d size out:%d\n",
 			sizeof(struct ipa_rt_rule),
 			sizeof(struct ipa_rt_rule_i));
 		return;
@@ -1259,7 +1245,7 @@ static void __ipa_convert_rt_mdfy_in(struct ipa_rt_rule_mdfy rule_in,
 {
 	if (unlikely(sizeof(struct ipa_rt_rule_mdfy) >
 			sizeof(struct ipa_rt_rule_mdfy_i))) {
-		IPAERR_RL("invalid size in:%lu size out:%lu\n",
+		IPAERR_RL("invalid size in:%d size out:%d\n",
 			sizeof(struct ipa_rt_rule_mdfy),
 			sizeof(struct ipa_rt_rule_mdfy_i));
 		return;
@@ -1276,7 +1262,7 @@ static void __ipa_convert_rt_mdfy_out(struct ipa_rt_rule_mdfy_i rule_in,
 {
 	if (unlikely(sizeof(struct ipa_rt_rule_mdfy) >
 			sizeof(struct ipa_rt_rule_mdfy_i))) {
-		IPAERR_RL("invalid size in:%lu size out:%lu\n",
+		IPAERR_RL("invalid size in:%d size out:%d\n",
 			sizeof(struct ipa_rt_rule_mdfy),
 			sizeof(struct ipa_rt_rule_mdfy_i));
 		return;
@@ -1289,7 +1275,7 @@ static void __ipa_convert_rt_mdfy_out(struct ipa_rt_rule_mdfy_i rule_in,
 }
 
 /**
- * ipa_add_rt_rule() - Add the specified routing rules to SW and optionally
+ * ipa3_add_rt_rule() - Add the specified routing rules to SW and optionally
  * commit to IPA HW
  * @rules:	[inout] set of routing rules to add
  *
@@ -1298,11 +1284,10 @@ static void __ipa_convert_rt_mdfy_out(struct ipa_rt_rule_mdfy_i rule_in,
  * Note:	Should not be called from atomic context
  */
 
-int ipa_add_rt_rule(struct ipa_ioc_add_rt_rule *rules)
+int ipa3_add_rt_rule(struct ipa_ioc_add_rt_rule *rules)
 {
 	return ipa3_add_rt_rule_usr(rules, false);
 }
-EXPORT_SYMBOL(ipa_add_rt_rule);
 
 /**
  * ipa3_add_rt_rule_v2() - Add the specified routing rules to SW
@@ -1318,7 +1303,6 @@ int ipa3_add_rt_rule_v2(struct ipa_ioc_add_rt_rule_v2 *rules)
 {
 	return ipa3_add_rt_rule_usr_v2(rules, false);
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_v2);
 
 /**
  * ipa3_add_rt_rule_usr() - Add the specified routing rules to SW and optionally
@@ -1374,7 +1358,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_usr);
 
 /**
  * ipa3_add_rt_rule_usr_v2() - Add the specified routing rules
@@ -1434,7 +1417,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_usr_v2);
 
 
 /**
@@ -1488,7 +1470,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_ext);
 
 /**
  * ipa3_add_rt_rule_ext_v2() - Add the specified routing rules
@@ -1546,7 +1527,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_ext_v2);
 
 /**
  * ipa3_add_rt_rule_after() - Add the given routing rules after the
@@ -1656,7 +1636,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_after);
 
 /**
  * ipa3_add_rt_rule_after_v2() - Add the given routing rules
@@ -1769,7 +1748,6 @@ bail:
 	mutex_unlock(&ipa3_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa3_add_rt_rule_after_v2);
 
 int __ipa3_del_rt_rule(u32 rule_hdl)
 {
@@ -2080,7 +2058,7 @@ int ipa3_reset_rt(enum ipa_ip_type ip, bool user_only)
 	/* commit the change to IPA-HW */
 	if (ipa3_ctx->ctrl->ipa3_commit_rt(IPA_IP_v4) ||
 		ipa3_ctx->ctrl->ipa3_commit_rt(IPA_IP_v6)) {
-		IPAERR_RL("fail to commit rt-rule\n");
+		IPAERR("fail to commit rt-rule\n");
 		WARN_ON_RATELIMIT_IPA(1);
 		mutex_unlock(&ipa3_ctx->lock);
 		return -EPERM;
@@ -2098,7 +2076,7 @@ int ipa3_reset_rt(enum ipa_ip_type ip, bool user_only)
  * Returns:	0 on success, negative on failure
  *
  * Note:	Should not be called from atomic context
- *	Caller should call ipa_put_rt_tbl later if this function succeeds
+ *	Caller should call ipa3_put_rt_tbl later if this function succeeds
  */
 int ipa3_get_rt_tbl(struct ipa_ioc_get_rt_tbl *lookup)
 {
@@ -2135,14 +2113,14 @@ ret:
 EXPORT_SYMBOL(ipa3_get_rt_tbl);
 
 /**
- * ipa_put_rt_tbl() - Release the specified routing table handle
+ * ipa3_put_rt_tbl() - Release the specified routing table handle
  * @rt_tbl_hdl:	[in] the routing table handle to release
  *
  * Returns:	0 on success, negative on failure
  *
  * Note:	Should not be called from atomic context
  */
-int ipa_put_rt_tbl(u32 rt_tbl_hdl)
+int ipa3_put_rt_tbl(u32 rt_tbl_hdl)
 {
 	struct ipa3_rt_tbl *entry;
 	enum ipa_ip_type ip = IPA_IP_MAX;
@@ -2190,7 +2168,7 @@ ret:
 
 	return result;
 }
-EXPORT_SYMBOL(ipa_put_rt_tbl);
+
 
 static int __ipa_mdfy_rt_rule(struct ipa_rt_rule_mdfy_i *rtrule)
 {
@@ -2372,7 +2350,7 @@ bail:
 int ipa3_set_rt_tuple_mask(int tbl_idx, struct ipahal_reg_hash_tuple *tuple)
 {
 	if (!tuple) {
-		IPAERR_BOOTUP_RL("bad tuple\n");
+		IPAERR_RL("bad tuple\n");
 		return -EINVAL;
 	}
 
@@ -2380,19 +2358,19 @@ int ipa3_set_rt_tuple_mask(int tbl_idx, struct ipahal_reg_hash_tuple *tuple)
 		max(IPA_MEM_PART(v6_rt_num_index),
 		IPA_MEM_PART(v4_rt_num_index)) ||
 		tbl_idx < 0) {
-		IPAERR_BOOTUP_RL("bad table index\n");
+		IPAERR_RL("bad table index\n");
 		return -EINVAL;
 	}
 
 	if (tbl_idx >= IPA_MEM_PART(v4_modem_rt_index_lo) &&
 		tbl_idx <= IPA_MEM_PART(v4_modem_rt_index_hi)) {
-		IPAERR_BOOTUP_RL("cannot configure modem v4 rt tuple by AP\n");
+		IPAERR_RL("cannot configure modem v4 rt tuple by AP\n");
 		return -EINVAL;
 	}
 
 	if (tbl_idx >= IPA_MEM_PART(v6_modem_rt_index_lo) &&
 		tbl_idx <= IPA_MEM_PART(v6_modem_rt_index_hi)) {
-		IPAERR_BOOTUP_RL("cannot configure modem v6 rt tuple by AP\n");
+		IPAERR_RL("cannot configure modem v6 rt tuple by AP\n");
 		return -EINVAL;
 	}
 
@@ -2568,54 +2546,4 @@ int ipa3_rt_read_tbl_from_hw(u32 tbl_idx, enum ipa_ip_type ip_type,
 bail:
 	iounmap(ipa_sram_mmio);
 	return res;
-}
-
-/**
- * ipa3_set_nat_conn_track_exc_rt_tbl() - Set the exception routing handle
- * @rt_tbl_hdl:	[in] the routing table handle to be set
- *
- * Returns:	0 on success, negative on failure
- *
- * Note:	Should not be called from atomic context
- */
-int ipa3_set_nat_conn_track_exc_rt_tbl(u32 rt_tbl_hdl, enum ipa_ip_type ip)
-{
-	struct ipa3_rt_tbl *entry;
-	int result = 0;
-
-	if (((ip != IPA_IP_v4) && (ip != IPA_IP_v6)) ||
-		(ipa3_ctx->ipa_hw_type < IPA_HW_v5_5)) {
-		IPAERR_RL("bad params: %d,\n", ip);
-		return -EINVAL;
-	}
-
-	mutex_lock(&ipa3_ctx->lock);
-	entry = ipa3_id_find(rt_tbl_hdl);
-	if (entry == NULL) {
-		IPAERR_RL("lookup failed\n");
-		result = -EINVAL;
-		goto ret;
-	}
-
-	if ((entry->cookie != IPA_RT_TBL_COOKIE) || entry->ref_cnt == 0) {
-		IPAERR_RL("bad params\n");
-		result = -EINVAL;
-		goto ret;
-	}
-
-	if (ip == IPA_IP_v4)
-		ipahal_write_reg_mn(IPA_IPV4_NAT_EXC_SUPPRESS_ROUT_TABLE_INDX,
-			0, 0, entry->idx);
-	else
-		ipahal_write_reg_mn(IPA_IPV6_CONN_TRACK_EXC_SUPPRESS_ROUT_TABLE_INDX,
-			0, 0, entry->idx);
-
-	IPADBG("Set exception routing table for %d, ID: %d", ip, entry->idx);
-
-	result = 0;
-
-ret:
-	mutex_unlock(&ipa3_ctx->lock);
-
-	return result;
 }

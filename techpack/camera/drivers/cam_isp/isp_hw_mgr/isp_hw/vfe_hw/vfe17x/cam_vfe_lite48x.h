@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _CAM_VFE_LITE48x_H_
@@ -34,7 +34,6 @@ static struct cam_irq_controller_reg_info vfe48x_top_irq_reg_info = {
 	.irq_reg_set = vfe48x_top_irq_reg_set,
 	.global_clear_offset  = 0x00000024,
 	.global_clear_bitmask = 0x00000001,
-	.clear_all_bitmask = 0xFFFFFFFF,
 };
 
 static struct cam_vfe_top_ver3_reg_offset_common vfe48x_top_common_reg = {
@@ -379,9 +378,6 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.wm_idx        = {
 				0,
 			},
-			.name          = {
-				"LITE_0",
-			},
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI1,
@@ -392,9 +388,6 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.num_wm        = 1,
 			.wm_idx        = {
 				1,
-			},
-			.name          = {
-				"LITE_1",
 			},
 		},
 		{
@@ -407,9 +400,6 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.wm_idx        = {
 				2,
 			},
-			.name          = {
-				"LITE_2",
-			},
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI3,
@@ -420,9 +410,6 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.num_wm        = 1,
 			.wm_idx        = {
 				3,
-			},
-			.name          = {
-				"LITE_3",
 			},
 		},
 	},
@@ -435,14 +422,8 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 	.comp_cfg_needed = true,
 };
 
-static struct cam_vfe_irq_hw_info vfe48x_irq_hw_info = {
-	.reset_mask    = BIT(17),
-	.supported_irq = CAM_VFE_HW_IRQ_CAP_LITE_INT_CSID,
-	.top_irq_reg       = &vfe48x_top_irq_reg_info,
-};
-
 static struct cam_vfe_hw_info cam_vfe_lite48x_hw_info = {
-	.irq_hw_info                  = &vfe48x_irq_hw_info,
+	.irq_reg_info                  = &vfe48x_top_irq_reg_info,
 
 	.bus_version                   = CAM_VFE_BUS_VER_3_0,
 	.bus_hw_info                   = &vfe48x_bus_hw_info,

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
-#include "ipa.h"
+#include <linux/ipa.h>
 #include <linux/errno.h>
 #include <linux/ipc_logging.h>
 #include <linux/debugfs.h>
@@ -13,7 +12,6 @@
 #include "ipahal_fltrt_i.h"
 #include "ipahal_i.h"
 #include "ipa_common_i.h"
-#include "ipa_i.h"
 
 /* SRAM OFFSET for empty table */
 #define IPA_EMPTY_SRAM_OFFSET (0x1000)
@@ -99,12 +97,8 @@ static const int ipa3_0_ihl_ofst_meq32[] = { IPA_IHL_OFFSET_MEQ32_0,
 
 static int ipa_fltrt_generate_hw_rule_bdy(enum ipa_ip_type ipt,
 	const struct ipa_rule_attrib *attrib, u8 **buf, u16 *en_rule);
-static int ipa_fltrt_generate_hw_rule_bdy_5_5(enum ipa_ip_type ipt,
-	const struct ipa_rule_attrib *attrib, u8 **buf, u16 *en_rule, bool ext_hdr);
 static int ipa_fltrt_generate_hw_rule_bdy_from_eq(
 		const struct ipa_ipfltri_rule_eq *attrib, u8 **buf);
-static int ipa_fltrt_generate_hw_rule_bdy_from_eq_5_5(
-		const struct ipa_ipfltri_rule_eq *attrib, u8 **buf, bool ext_hdr);
 static int ipa_flt_generate_eq_ip4(enum ipa_ip_type ip,
 		const struct ipa_rule_attrib *attrib,
 		struct ipa_ipfltri_rule_eq *eq_atrb);
@@ -120,8 +114,6 @@ static int ipa_rt_parse_hw_rule_ipav4_5(u8 *addr,
 		struct ipahal_rt_rule_entry *rule);
 static int ipa_rt_parse_hw_rule_ipav5_0(u8 *addr,
 	struct ipahal_rt_rule_entry *rule);
-static int ipa_rt_parse_hw_rule_ipav5_5(u8 *addr,
-	struct ipahal_rt_rule_entry *rule);
 static int ipa_flt_parse_hw_rule(u8 *addr,
 		struct ipahal_flt_rule_entry *rule);
 static int ipa_flt_parse_hw_rule_ipav4(u8 *addr,
@@ -130,8 +122,6 @@ static int ipa_flt_parse_hw_rule_ipav4_5(u8 *addr,
 	struct ipahal_flt_rule_entry *rule);
 static int ipa_flt_parse_hw_rule_ipav5_0(u8 *addr,
 	struct ipahal_flt_rule_entry *rule);
-	static int ipa_flt_parse_hw_rule_ipav5_5(u8 *addr,
-		struct ipahal_flt_rule_entry *rule);
 
 #define IPA_IS_RAN_OUT_OF_EQ(__eq_array, __eq_index) \
 	(ARRAY_SIZE(__eq_array) <= (__eq_index))
@@ -359,88 +349,6 @@ static int ipa_rt_gen_hw_rule_ipav5_0(struct ipahal_rt_rule_gen_params *params,
 
 	if (ipa_fltrt_generate_hw_rule_bdy(params->ipt, &params->rule->attrib,
 		&buf, &en_rule)) {
-		IPAHAL_ERR("fail to generate hw rule\n");
-		return -EPERM;
-	}
-	rule_hdr->u.hdr.en_rule = en_rule;
-
-	IPAHAL_DBG_LOW("en_rule 0x%x\n", en_rule);
-	ipa_write_64(rule_hdr->u.word, (u8 *)rule_hdr);
-
-	if (*hw_len == 0) {
-		*hw_len = buf - start;
-	} else if (*hw_len != (buf - start)) {
-		IPAHAL_ERR("hw_len differs b/w passed=0x%x calc=%td\n",
-			*hw_len, (buf - start));
-		return -EPERM;
-	}
-
-	return 0;
-}
-
-static int ipa_rt_gen_hw_rule_ipav5_5(struct ipahal_rt_rule_gen_params *params,
-	u32 *hw_len, u8 *buf)
-{
-	struct ipa5_5_rt_rule_hw_hdr *rule_hdr;
-	struct ipa5_5_rt_rule_hw_hdr_ext *ext_hdr;
-	u8 *start;
-	u16 en_rule = 0;
-
-	start = buf;
-	rule_hdr = (struct ipa5_5_rt_rule_hw_hdr *)buf;
-
-	ipa_assert_on(params->dst_pipe_idx & ~0xFF);
-	rule_hdr->u.hdr.pipe_dest_idx = params->dst_pipe_idx;
-	switch (params->hdr_type) {
-	case IPAHAL_RT_RULE_HDR_PROC_CTX:
-		rule_hdr->u.hdr.system = !params->hdr_lcl;
-		rule_hdr->u.hdr.proc_ctx = 1;
-		ipa_assert_on(params->hdr_ofst & 31);
-		rule_hdr->u.hdr.hdr_offset = (params->hdr_ofst) >> 5;
-		break;
-	case IPAHAL_RT_RULE_HDR_RAW:
-		rule_hdr->u.hdr.system = !params->hdr_lcl;
-		rule_hdr->u.hdr.proc_ctx = 0;
-		ipa_assert_on(params->hdr_ofst & 3);
-		rule_hdr->u.hdr.hdr_offset = (params->hdr_ofst) >> 2;
-		break;
-	case IPAHAL_RT_RULE_HDR_NONE:
-		rule_hdr->u.hdr.system = !params->hdr_lcl;
-		rule_hdr->u.hdr.proc_ctx = 0;
-		rule_hdr->u.hdr.hdr_offset = 0;
-		break;
-	default:
-		IPAHAL_ERR("Invalid HDR type %d\n", params->hdr_type);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-
-	ipa_assert_on(params->priority & ~0xFF);
-	rule_hdr->u.hdr.priority = params->priority;
-	rule_hdr->u.hdr.retain_hdr = params->rule->retain_hdr ? 0x1 : 0x0;
-	ipa_assert_on(params->id & ~((1 << IPA3_0_RULE_ID_BIT_LEN) - 1));
-	ipa_assert_on(params->id == ((1 << IPA3_0_RULE_ID_BIT_LEN) - 1));
-	rule_hdr->u.hdr.rule_id = params->id;
-	rule_hdr->u.hdr.stats_cnt_idx = params->cnt_idx;
-	rule_hdr->u.hdr.close_aggr_irq_mod =
-		params->rule->close_aggr_irq_mod ? 0x1 : 0x0;
-
-	buf += sizeof(struct ipa5_5_rt_rule_hw_hdr);
-
-	if (params->rule->ttl_update || params->rule->qos_class ||
-		params->rule->skip_ingress) {
-		ext_hdr = (struct ipa5_5_rt_rule_hw_hdr_ext *)buf;
-		rule_hdr->u.hdr.ext_hdr = 1;
-		ext_hdr->u.hdr.ttl = params->rule->ttl_update ? 0x1 : 0x0;
-		ext_hdr->u.hdr.qos_class = params->rule->qos_class;
-		ext_hdr->u.hdr.skip_ingress = params->rule->skip_ingress ? 0x1 : 0x0;
-		buf += sizeof(struct ipa5_5_rt_rule_hw_hdr_ext);
-	} else {
-		rule_hdr->u.hdr.ext_hdr = 0;
-	}
-
-	if (ipa_fltrt_generate_hw_rule_bdy_5_5(params->ipt, &params->rule->attrib,
-		&buf, &en_rule, rule_hdr->u.hdr.ext_hdr)) {
 		IPAHAL_ERR("fail to generate hw rule\n");
 		return -EPERM;
 	}
@@ -825,125 +733,6 @@ static int ipa_flt_gen_hw_rule_ipav5_0(
 	return 0;
 }
 
-static int ipa_flt_gen_hw_rule_ipav5_5(
-	struct ipahal_flt_rule_gen_params *params,
-	u32 *hw_len, u8 *buf)
-{
-	struct ipa5_5_flt_rule_hw_hdr *rule_hdr;
-	struct ipa5_5_flt_rule_hw_hdr_ext *ext_hdr;
-	u8 *start;
-	u16 en_rule = 0;
-
-	start = buf;
-	rule_hdr = (struct ipa5_5_flt_rule_hw_hdr *)buf;
-
-	switch (params->rule->action) {
-	case IPA_PASS_TO_ROUTING:
-		rule_hdr->u.hdr.action = 0x0;
-		break;
-	case IPA_PASS_TO_SRC_NAT:
-		rule_hdr->u.hdr.action = 0x1;
-		break;
-	case IPA_PASS_TO_DST_NAT:
-		rule_hdr->u.hdr.action = 0x2;
-		break;
-	case IPA_PASS_TO_EXCEPTION:
-		rule_hdr->u.hdr.action = 0x3;
-		break;
-	default:
-		IPAHAL_ERR_RL("Invalid Rule Action %d\n", params->rule->action);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-
-	if (params->rt_tbl_idx & ~0xFF) {
-		IPAHAL_ERR_RL("Invalid RT table idx 0x%X\n",
-			params->rt_tbl_idx);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-	rule_hdr->u.hdr.rt_tbl_idx = params->rt_tbl_idx;
-	rule_hdr->u.hdr.retain_hdr = params->rule->retain_hdr ? 0x1 : 0x0;
-
-	if (params->rule->pdn_idx & ~0xF) {
-		IPAHAL_ERR_RL("Invalid PDN idx 0x%X\n", params->rule->pdn_idx);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-	rule_hdr->u.hdr.pdn_idx = params->rule->pdn_idx;
-	rule_hdr->u.hdr.set_metadata = params->rule->set_metadata ? 0x1 : 0x0;
-	rule_hdr->u.hdr.rsvd = 0;
-
-	if (params->priority & ~0xFF) {
-		IPAHAL_ERR_RL("Invalid priority 0x%X\n", params->priority);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-	rule_hdr->u.hdr.priority = params->priority;
-	if ((params->id & ~((1 << IPA3_0_RULE_ID_BIT_LEN) - 1)) ||
-		(params->id == ((1 << IPA3_0_RULE_ID_BIT_LEN) - 1))) {
-		IPAHAL_ERR_RL("Invalid id 0x%X\n", params->id);
-		WARN_ON_RATELIMIT_IPA(1);
-		return -EINVAL;
-	}
-	rule_hdr->u.hdr.rule_id = params->id;
-	rule_hdr->u.hdr.stats_cnt_idx = params->cnt_idx;
-	rule_hdr->u.hdr.close_aggr_irq_mod =
-		params->rule->close_aggr_irq_mod ? 0x1 : 0x0;
-
-	buf += sizeof(struct ipa5_5_flt_rule_hw_hdr);
-
-	if (params->rule->ttl_update || params->rule->qos_class) {
-		ext_hdr = (struct ipa5_5_flt_rule_hw_hdr_ext *)buf;
-		rule_hdr->u.hdr.ext_hdr = 1;
-		ext_hdr->u.hdr.ttl = params->rule->ttl_update ? 0x1 : 0x0;
-		ext_hdr->u.hdr.qos_class = params->rule->qos_class;
-		buf += sizeof(struct ipa5_5_flt_rule_hw_hdr_ext);
-	} else {
-		rule_hdr->u.hdr.ext_hdr = 0;
-	}
-
-	if (params->rule->eq_attrib_type) {
-		if (ipa_fltrt_generate_hw_rule_bdy_from_eq_5_5(
-			&params->rule->eq_attrib, &buf, rule_hdr->u.hdr.ext_hdr)) {
-			IPAHAL_ERR("fail to generate hw rule from eq\n");
-			return -EPERM;
-		}
-		en_rule = params->rule->eq_attrib.rule_eq_bitmap;
-	} else {
-		if (ipa_fltrt_generate_hw_rule_bdy_5_5(params->ipt,
-			&params->rule->attrib, &buf, &en_rule, rule_hdr->u.hdr.ext_hdr)) {
-			IPAHAL_ERR("fail to generate hw rule\n");
-			return -EPERM;
-		}
-	}
-	rule_hdr->u.hdr.en_rule = en_rule;
-
-	IPAHAL_DBG_LOW("en_rule=0x%x, action=%d, rt_idx=%d, retain_hdr=%d\n",
-		en_rule,
-		rule_hdr->u.hdr.action,
-		rule_hdr->u.hdr.rt_tbl_idx,
-		rule_hdr->u.hdr.retain_hdr);
-	IPAHAL_DBG_LOW("priority=%d, rule_id=%d, pdn=%d, set_metadata=%d\n",
-		rule_hdr->u.hdr.priority,
-		rule_hdr->u.hdr.rule_id,
-		rule_hdr->u.hdr.pdn_idx,
-		rule_hdr->u.hdr.set_metadata);
-
-	ipa_write_64(rule_hdr->u.word, (u8 *)rule_hdr);
-
-	if (*hw_len == 0) {
-		*hw_len = buf - start;
-	} else if (*hw_len != (buf - start)) {
-		IPAHAL_ERR("hw_len differs b/w passed=0x%x calc=%td\n",
-			*hw_len, (buf - start));
-		return -EPERM;
-	}
-
-	return 0;
-}
-
-
 /*
 * struct ipahal_fltrt_obj - Flt/Rt H/W information for specific IPA version
 * @support_hash: Is hashable tables supported
@@ -1241,53 +1030,6 @@ static struct ipahal_fltrt_obj ipahal_fltrt_objs[IPA_HW_MAX] = {
 		},
 		IPA3_0_HW_RULE_PREFETCH_BUF_SIZE,
 	},
-
-	/* IPAv5.5 */
-	[IPA_HW_v5_5] = {
-			true,
-			IPA3_0_HW_TBL_WIDTH,
-			IPA3_0_HW_TBL_SYSADDR_ALIGNMENT,
-			IPA3_0_HW_TBL_LCLADDR_ALIGNMENT,
-			IPA3_0_HW_TBL_BLK_SIZE_ALIGNMENT,
-			IPA3_0_HW_RULE_START_ALIGNMENT,
-			IPA3_0_HW_TBL_HDR_WIDTH,
-			IPA3_0_HW_TBL_ADDR_MASK,
-			IPA5_0_RULE_MAX_PRIORITY,
-			IPA5_0_RULE_MIN_PRIORITY,
-			IPA3_0_LOW_RULE_ID,
-			IPA3_0_RULE_ID_BIT_LEN,
-			IPA3_0_HW_RULE_BUF_SIZE,
-			ipa_write_64,
-			ipa_fltrt_create_flt_bitmap_v5_0,
-			ipa_fltrt_create_tbl_addr,
-			ipa_fltrt_parse_tbl_addr,
-			ipa_rt_gen_hw_rule_ipav5_5,
-			ipa_flt_gen_hw_rule_ipav5_5,
-			ipa_flt_generate_eq,
-			ipa_rt_parse_hw_rule_ipav5_5,
-			ipa_flt_parse_hw_rule_ipav5_5,
-			{
-				[IPA_TOS_EQ] = 0xFF,
-				[IPA_PROTOCOL_EQ] = 1,
-				[IPA_TC_EQ] = 2,
-				[IPA_OFFSET_MEQ128_0] = 3,
-				[IPA_OFFSET_MEQ128_1] = 4,
-				[IPA_OFFSET_MEQ32_0] = 5,
-				[IPA_OFFSET_MEQ32_1] = 6,
-				[IPA_IHL_OFFSET_MEQ32_0] = 7,
-				[IPA_IHL_OFFSET_MEQ32_1] = 8,
-				[IPA_METADATA_COMPARE] = 9,
-				[IPA_IHL_OFFSET_RANGE16_0] = 10,
-				[IPA_IHL_OFFSET_RANGE16_1] = 11,
-				[IPA_IHL_OFFSET_EQ_32] = 12,
-				[IPA_IHL_OFFSET_EQ_16] = 13,
-				[IPA_FL_EQ] = 14,
-				[IPA_IS_FRAG] = 15,
-				[IPA_IS_PURE_ACK] = 0,
-			},
-			IPA3_0_HW_RULE_PREFETCH_BUF_SIZE,
-	},
-
 };
 
 static int ipa_flt_generate_eq(enum ipa_ip_type ipt,
@@ -1299,12 +1041,12 @@ static int ipa_flt_generate_eq(enum ipa_ip_type ipt,
 
 	if (ipt == IPA_IP_v4) {
 		if (ipa_flt_generate_eq_ip4(ipt, attrib, eq_atrb)) {
-			IPAHAL_ERR_RL("failed to build ipv4 flt eq rule\n");
+			IPAHAL_ERR("failed to build ipv4 flt eq rule\n");
 			return -EPERM;
 		}
 	} else if (ipt == IPA_IP_v6) {
 		if (ipa_flt_generate_eq_ip6(ipt, attrib, eq_atrb)) {
-			IPAHAL_ERR_RL("failed to build ipv6 flt eq rule\n");
+			IPAHAL_ERR("failed to build ipv6 flt eq rule\n");
 			return -EPERM;
 		}
 	} else {
@@ -2507,124 +2249,6 @@ fail_extra_alloc:
 	return rc;
 }
 
-/*
- * ipa_fltrt_generate_hw_rule_bdy_5_5() - generate HW rule body (w/o header) for 5.5
- * @ip: IP address type
- * @attrib: IPA rule attribute
- * @buf: output buffer. Advance it after building the rule
- * @en_rule: enable rule
- *
- * Return codes:
- * 0: success
- * -EPERM: wrong input
- */
-static int ipa_fltrt_generate_hw_rule_bdy_5_5(enum ipa_ip_type ipt,
-	const struct ipa_rule_attrib *attrib, u8 **buf, u16 *en_rule, bool ext_hdr)
-{
-	int sz;
-	int rc = 0;
-	u8 *extra_wrd_buf;
-	u8 *rest_wrd_buf;
-	u8 *extra_wrd_start;
-	u8 *rest_wrd_start;
-	u8 *extra_wrd_i;
-	u8 *rest_wrd_i;
-
-	sz = IPA3_0_HW_TBL_WIDTH * 2 + IPA3_0_HW_RULE_START_ALIGNMENT;
-	extra_wrd_buf = kzalloc(sz, GFP_KERNEL);
-	if (!extra_wrd_buf) {
-		rc = -ENOMEM;
-		goto fail_extra_alloc;
-	}
-
-	sz = IPA3_0_HW_RULE_BUF_SIZE + IPA3_0_HW_RULE_START_ALIGNMENT;
-	rest_wrd_buf = kzalloc(sz, GFP_KERNEL);
-	if (!rest_wrd_buf) {
-		rc = -ENOMEM;
-		goto fail_rest_alloc;
-	}
-
-	extra_wrd_start = extra_wrd_buf + IPA3_0_HW_RULE_START_ALIGNMENT;
-	extra_wrd_start = (u8 *)((long)extra_wrd_start &
-		~IPA3_0_HW_RULE_START_ALIGNMENT);
-
-	rest_wrd_start = rest_wrd_buf + IPA3_0_HW_RULE_START_ALIGNMENT;
-	rest_wrd_start = (u8 *)((long)rest_wrd_start &
-		~IPA3_0_HW_RULE_START_ALIGNMENT);
-
-	extra_wrd_i = extra_wrd_start;
-	rest_wrd_i = rest_wrd_start;
-
-	rc = ipa_fltrt_rule_generation_err_check(ipt, attrib);
-	if (rc) {
-		IPAHAL_ERR_RL("rule generation err check failed\n");
-		goto fail_err_check;
-	}
-
-	if (ipt == IPA_IP_v4) {
-		if (ipa_fltrt_generate_hw_rule_bdy_ip4(en_rule, attrib,
-			&extra_wrd_i, &rest_wrd_i)) {
-			IPAHAL_ERR_RL("failed to build ipv4 hw rule\n");
-			rc = -EPERM;
-			goto fail_err_check;
-		}
-
-	} else if (ipt == IPA_IP_v6) {
-		if (ipa_fltrt_generate_hw_rule_bdy_ip6(en_rule, attrib,
-			&extra_wrd_i, &rest_wrd_i)) {
-			IPAHAL_ERR_RL("failed to build ipv6 hw rule\n");
-			rc = -EPERM;
-			goto fail_err_check;
-		}
-	} else {
-		IPAHAL_ERR_RL("unsupported ip %d\n", ipt);
-		goto fail_err_check;
-	}
-
-	/*
-	 * default "rule" means no attributes set -> map to
-	 * OFFSET_MEQ32_0 with mask of 0 and val of 0 and offset 0
-	 */
-	if (attrib->attrib_mask == 0) {
-		IPAHAL_DBG_LOW("building default rule\n");
-		*en_rule |= IPA_GET_RULE_EQ_BIT_PTRN(ipa3_0_ofst_meq32[0]);
-		extra_wrd_i = ipa_write_8(0, extra_wrd_i);  /* offset */
-		rest_wrd_i = ipa_write_32(0, rest_wrd_i);   /* mask */
-		rest_wrd_i = ipa_write_32(0, rest_wrd_i);   /* val */
-	}
-
-	IPAHAL_DBG_LOW("extra_word_1 0x%llx\n", *(u64 *)extra_wrd_start);
-	IPAHAL_DBG_LOW("extra_word_2 0x%llx\n",
-		*(u64 *)(extra_wrd_start + IPA3_0_HW_TBL_WIDTH));
-
-	if (ext_hdr) {
-		sz = extra_wrd_i - extra_wrd_start;
-		IPAHAL_DBG_LOW("extra words params sz %d, buf: 0x%s, \n", sz, *buf);
-		*buf = ipa_fltrt_copy_mem(extra_wrd_start, *buf, sz);
-		IPAHAL_DBG_LOW("After extra copy *buf 0x%s\n", *buf);
-		*buf = ipa_pad_to_64(*buf);
-	} else {
-		extra_wrd_i = ipa_pad_to_64(extra_wrd_i);
-		sz = extra_wrd_i - extra_wrd_start;
-		IPAHAL_DBG_LOW("extra words params sz %d, buf: 0x%s, \n", sz, *buf);
-		*buf = ipa_fltrt_copy_mem(extra_wrd_start, *buf, sz);	
-	}
-	IPAHAL_DBG_LOW("Updated *buf 0x%s\n", *buf);
-
-	rest_wrd_i = ipa_pad_to_64(rest_wrd_i);
-	sz = rest_wrd_i - rest_wrd_start;
-	IPAHAL_DBG_LOW("non extra words params sz %d\n", sz);
-	*buf = ipa_fltrt_copy_mem(rest_wrd_start, *buf, sz);
-	IPAHAL_DBG_LOW("After rest copy *buf 0x%s\n", *buf);
-
-fail_err_check:
-	kfree(rest_wrd_buf);
-fail_rest_alloc:
-	kfree(extra_wrd_buf);
-fail_extra_alloc:
-	return rc;
-}
-
 
 /**
  * ipa_fltrt_calc_extra_wrd_bytes()- Calculate the number of extra words for eq
@@ -2833,182 +2457,6 @@ static int ipa_fltrt_generate_hw_rule_bdy_from_eq(
 
 	return 0;
 }
-
-static int ipa_fltrt_generate_hw_rule_bdy_from_eq_5_5(
-		const struct ipa_ipfltri_rule_eq *attrib, u8 **buf, bool ext_hdr)
-{
-	uint8_t num_offset_meq_32 = attrib->num_offset_meq_32;
-	uint8_t num_ihl_offset_range_16 = attrib->num_ihl_offset_range_16;
-	uint8_t num_ihl_offset_meq_32 = attrib->num_ihl_offset_meq_32;
-	uint8_t num_offset_meq_128 = attrib->num_offset_meq_128;
-	int i;
-	int extra_bytes;
-	u8 *extra;
-	u8 *rest;
-
-	extra_bytes = ipa_fltrt_calc_extra_wrd_bytes(attrib);
-	/* only 3 eq does not have extra word param, 13 out of 16 is the number
-	 * of equations that needs extra word param
-	 */
-	if (extra_bytes > 13) {
-		IPAHAL_ERR_RL("too much extra bytes\n");
-		return -EPERM;
-	} else if (extra_bytes > IPA3_0_HW_TBL_HDR_WIDTH) {
-		/* two extra words */
-		extra = *buf;
-		rest = *buf + IPA3_0_HW_TBL_HDR_WIDTH * 2 - ext_hdr * 2;
-	} else if (extra_bytes > 0) {
-		/* single exra word */
-		extra = *buf;
-		/* With ext_hdr, 2 bytes are already occupied. */
-		if (ext_hdr && extra_bytes > (IPA3_0_HW_TBL_HDR_WIDTH - 2))
-			rest = *buf + IPA3_0_HW_TBL_HDR_WIDTH * 2 - ext_hdr * 2;
-		else
-			rest = *buf + IPA3_0_HW_TBL_HDR_WIDTH - ext_hdr * 2;
-	} else {
-		/* no extra words */
-		extra = ext_hdr ? *buf : NULL;
-		rest = *buf - ext_hdr * 2 + ext_hdr * IPA3_0_HW_TBL_HDR_WIDTH;
-	}
-
-	/*
-	 * tos_eq_present field has two meanings:
-	 * tos equation for IPA ver < 4.5 (as the field name reveals)
-	 * pure_ack equation for IPA ver >= 4.5
-	 * In both cases it needs one extra word.
-	 */
-	if (attrib->tos_eq_present) {
-		if (IPA_IS_RULE_EQ_VALID(IPA_IS_PURE_ACK)) {
-			extra = ipa_write_8(0, extra);
-		} else if (IPA_IS_RULE_EQ_VALID(IPA_TOS_EQ)) {
-			extra = ipa_write_8(attrib->tos_eq, extra);
-		} else {
-			IPAHAL_ERR("no support for pure_ack and tos eqs\n");
-			return -EPERM;
-		}
-	}
-
-	if (attrib->protocol_eq_present)
-		extra = ipa_write_8(attrib->protocol_eq, extra);
-
-	if (attrib->tc_eq_present)
-		extra = ipa_write_8(attrib->tc_eq, extra);
-
-	if (num_offset_meq_128) {
-		extra = ipa_write_8(attrib->offset_meq_128[0].offset, extra);
-		for (i = 0; i < 8; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[0].mask[i],
-				rest);
-		for (i = 0; i < 8; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[0].value[i],
-				rest);
-		for (i = 8; i < 16; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[0].mask[i],
-				rest);
-		for (i = 8; i < 16; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[0].value[i],
-				rest);
-		num_offset_meq_128--;
-	}
-
-	if (num_offset_meq_128) {
-		extra = ipa_write_8(attrib->offset_meq_128[1].offset, extra);
-		for (i = 0; i < 8; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[1].mask[i],
-				rest);
-		for (i = 0; i < 8; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[1].value[i],
-				rest);
-		for (i = 8; i < 16; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[1].mask[i],
-				rest);
-		for (i = 8; i < 16; i++)
-			rest = ipa_write_8(attrib->offset_meq_128[1].value[i],
-				rest);
-		num_offset_meq_128--;
-	}
-
-	if (num_offset_meq_32) {
-		extra = ipa_write_8(attrib->offset_meq_32[0].offset, extra);
-		rest = ipa_write_32(attrib->offset_meq_32[0].mask, rest);
-		rest = ipa_write_32(attrib->offset_meq_32[0].value, rest);
-		num_offset_meq_32--;
-	}
-
-	if (num_offset_meq_32) {
-		extra = ipa_write_8(attrib->offset_meq_32[1].offset, extra);
-		rest = ipa_write_32(attrib->offset_meq_32[1].mask, rest);
-		rest = ipa_write_32(attrib->offset_meq_32[1].value, rest);
-		num_offset_meq_32--;
-	}
-
-	if (num_ihl_offset_meq_32) {
-		extra = ipa_write_8(attrib->ihl_offset_meq_32[0].offset,
-		extra);
-
-		rest = ipa_write_32(attrib->ihl_offset_meq_32[0].mask, rest);
-		rest = ipa_write_32(attrib->ihl_offset_meq_32[0].value, rest);
-		num_ihl_offset_meq_32--;
-	}
-
-	if (num_ihl_offset_meq_32) {
-		extra = ipa_write_8(attrib->ihl_offset_meq_32[1].offset,
-		extra);
-
-		rest = ipa_write_32(attrib->ihl_offset_meq_32[1].mask, rest);
-		rest = ipa_write_32(attrib->ihl_offset_meq_32[1].value, rest);
-		num_ihl_offset_meq_32--;
-	}
-
-	if (attrib->metadata_meq32_present) {
-		rest = ipa_write_32(attrib->metadata_meq32.mask, rest);
-		rest = ipa_write_32(attrib->metadata_meq32.value, rest);
-	}
-
-	if (num_ihl_offset_range_16) {
-		extra = ipa_write_8(attrib->ihl_offset_range_16[0].offset,
-		extra);
-
-		rest = ipa_write_16(attrib->ihl_offset_range_16[0].range_high,
-				rest);
-		rest = ipa_write_16(attrib->ihl_offset_range_16[0].range_low,
-				rest);
-		num_ihl_offset_range_16--;
-	}
-
-	if (num_ihl_offset_range_16) {
-		extra = ipa_write_8(attrib->ihl_offset_range_16[1].offset,
-		extra);
-
-		rest = ipa_write_16(attrib->ihl_offset_range_16[1].range_high,
-				rest);
-		rest = ipa_write_16(attrib->ihl_offset_range_16[1].range_low,
-				rest);
-		num_ihl_offset_range_16--;
-	}
-
-	if (attrib->ihl_offset_eq_32_present) {
-		extra = ipa_write_8(attrib->ihl_offset_eq_32.offset, extra);
-		rest = ipa_write_32(attrib->ihl_offset_eq_32.value, rest);
-	}
-
-	if (attrib->ihl_offset_eq_16_present) {
-		extra = ipa_write_8(attrib->ihl_offset_eq_16.offset, extra);
-		rest = ipa_write_16(attrib->ihl_offset_eq_16.value, rest);
-		rest = ipa_write_16(0, rest);
-	}
-
-	if (attrib->fl_eq_present)
-		rest = ipa_write_32(attrib->fl_eq & 0xFFFFF, rest);
-
-	if (extra)
-		extra = ipa_pad_to_64(extra);
-	rest = ipa_pad_to_64(rest);
-	*buf = rest;
-
-	return 0;
-}
-
 
 static void ipa_flt_generate_mac_addr_eq(struct ipa_ipfltri_rule_eq *eq_atrb,
 	u8 hdr_mac_addr_offset,	const uint8_t mac_addr_mask[ETH_ALEN],
@@ -3453,6 +2901,129 @@ static int ipa_flt_generate_eq_ip4(enum ipa_ip_type ip,
 		*en_rule |= IPA_GET_RULE_EQ_BIT_PTRN(IPA_IS_FRAG);
 		eq_atrb->ipv4_frag_eq_present = 1;
 	}
+
+#ifdef IPA_FLT_EXT_MPLS_GRE_GENERAL
+	if ( attrib->ext_attrib_mask & IPA_FLT_EXT_MPLS_GRE_GENERAL ) {
+		ipa_fld_wid_off_t* fwo;
+		int32_t            offset, oo, rmndr;
+		uint32_t           row, mask, cmp_wid, shift, value;
+
+		value = attrib->fld_val_eq.value;
+
+		fwo = get_mpls_v4_outer(attrib->fld_val_eq.flow, attrib->fld_val_eq.inner_iptype, attrib->fld_val_eq.field);
+
+		cmp_wid = fwo->width;
+		offset  = fwo->offset;
+		rmndr   = abs(offset) % sizeof(uint32_t);
+
+		IPAHAL_DBG(
+			"wid=(%u) raw offset=(%d) rmndr=(%d)\n",
+			cmp_wid,
+			offset,
+			rmndr);
+
+		/*
+		 * The offset and shift (for mask and value) calculations
+		 * below are necessary because the IPA wants offsets to be on
+		 * 4 byte (ie. 32-bit word) boundaries.  Values are found in
+		 * the 32-bit word by the position of the mask/value bits post
+		 * shift.
+		 *
+		 * Example:
+		 *
+		 *    +----+----+----+----+
+		 *    |    |    |    |    |
+		 *    +----+----+----+----+
+		 *      b0   b1   b2   b3
+		 *
+		 *   If we're looking for a single byte value at b3, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x000000FF value would be 0x000000XX
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b2, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x0000FF00 value would be 0x0000XX00
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b1, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x00FF0000 value would be 0x00XX0000
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b0, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0xFF000000 value would be 0xXX000000
+		 *        where XX is the byte value you're looking for.
+		 */
+		oo = offset;
+
+		if ( rmndr ) {
+			if ( offset < 0 ) {
+				offset = offset - (sizeof(uint32_t) - rmndr);
+			} else {
+				offset -= rmndr;
+			}
+		}
+
+		if ( offset < 0 ) {
+			rmndr = abs(offset) - abs(oo);
+		} else {
+			rmndr = oo - offset;
+		}
+
+		IPAHAL_DBG(
+			"oo=(%d) rmndr=(%d) offset=(%d)\n",
+			oo,
+			rmndr,
+			offset);
+
+		shift = ((sizeof(uint32_t) - rmndr) - cmp_wid) * 8;
+
+		switch ( cmp_wid )
+		{
+		case ONE_BYTE:
+			mask = 0x000000FF;
+			break;
+		case TWO_BYTE:
+			mask = 0x0000FFFF;
+			break;
+		default:  /* FOUR_BYTE */
+			mask  = 0xFFFFFFFF;
+			shift = 0;
+			break;
+		}
+
+		mask  = (mask  << shift);
+		value = (value << shift);
+
+		IPAHAL_DBG(
+			"outerIP=(v4) flow=(%s) innerIP=(%s) field=(%s) value=(%08X) wid=(%u) adj offset=(%d) mask=(%08X) val=(%08X)\n",
+			flow_type_as_str(attrib->fld_val_eq.flow),
+			ipa_ip_type_as_str(attrib->fld_val_eq.inner_iptype),
+			exception_type_as_str(attrib->fld_val_eq.field),
+			attrib->fld_val_eq.value,
+			cmp_wid,
+			offset,
+			mask,
+			value);
+
+		if (IPA_IS_RAN_OUT_OF_EQ(ipa3_0_ihl_ofst_meq32, ihl_ofst_meq32)) {
+			IPAHAL_ERR("ran out of ihl_meq32 eq\n");
+			return -EPERM;
+		}
+		*en_rule |= IPA_GET_RULE_EQ_BIT_PTRN(
+			ipa3_0_ihl_ofst_meq32[ihl_ofst_meq32]);
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].offset = offset;
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].mask   = mask;
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].value  = value;
+		ihl_ofst_meq32++;
+	}
+#endif
 
 	if (attrib->attrib_mask & IPA_FLT_TOS && !tos_done) {
 		IPAHAL_ERR("could not find equation for tos\n");
@@ -3923,6 +3494,129 @@ static int ipa_flt_generate_eq_ip6(enum ipa_ip_type ip,
 		eq_atrb->ipv4_frag_eq_present = 1;
 	}
 
+#ifdef IPA_FLT_EXT_MPLS_GRE_GENERAL
+	if ( attrib->ext_attrib_mask & IPA_FLT_EXT_MPLS_GRE_GENERAL ) {
+		ipa_fld_wid_off_t* fwo;
+		int32_t            offset, oo, rmndr;
+		uint32_t           row, mask, cmp_wid, shift, value;
+
+		value = attrib->fld_val_eq.value;
+
+		fwo = get_mpls_v6_outer(attrib->fld_val_eq.flow, attrib->fld_val_eq.inner_iptype, attrib->fld_val_eq.field);
+
+		cmp_wid = fwo->width;
+		offset  = fwo->offset;
+		rmndr   = abs(offset) % sizeof(uint32_t);
+
+		IPAHAL_DBG(
+			"wid=(%u) raw offset=(%d) rmndr=(%d)\n",
+			cmp_wid,
+			offset,
+			rmndr);
+
+		/*
+		 * The offset and shift (for mask and value) calculations
+		 * below are necessary because the IPA wants offsets to be on
+		 * 4 byte (ie. 32-bit word) boundaries.  Values are found in
+		 * the 32-bit word by the position of the mask/value bits post
+		 * shift.
+		 *
+		 * Example:
+		 *
+		 *    +----+----+----+----+
+		 *    |    |    |    |    |
+		 *    +----+----+----+----+
+		 *      b0   b1   b2   b3
+		 *
+		 *   If we're looking for a single byte value at b3, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x000000FF value would be 0x000000XX
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b2, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x0000FF00 value would be 0x0000XX00
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b1, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0x00FF0000 value would be 0x00XX0000
+		 *        where XX is the byte value you're looking for.
+		 *
+		 *   If we're looking for a single byte value at b0, then:
+		 *
+		 *     1) The offset we pass to the IPA would b0's location of 0
+		 *     2) Mask would be 0xFF000000 value would be 0xXX000000
+		 *        where XX is the byte value you're looking for.
+		 */
+		oo = offset;
+
+		if ( rmndr ) {
+			if ( offset < 0 ) {
+				offset = offset - (sizeof(uint32_t) - rmndr);
+			} else {
+				offset -= rmndr;
+			}
+		}
+
+		if ( offset < 0 ) {
+			rmndr = abs(offset) - abs(oo);
+		} else {
+			rmndr = oo - offset;
+		}
+
+		IPAHAL_DBG(
+			"oo=(%d) rmndr=(%d) offset=(%d)\n",
+			oo,
+			rmndr,
+			offset);
+
+		shift = ((sizeof(uint32_t) - rmndr) - cmp_wid) * 8;
+
+		switch ( cmp_wid )
+		{
+		case ONE_BYTE:
+			mask = 0x000000FF;
+			break;
+		case TWO_BYTE:
+			mask = 0x0000FFFF;
+			break;
+		default:  /* FOUR_BYTE */
+			mask  = 0xFFFFFFFF;
+			shift = 0;
+			break;
+		}
+
+		mask  = (mask  << shift);
+		value = (value << shift);
+
+		IPAHAL_DBG(
+			"outerIP=(v6) flow=(%s) innerIP=(%s) field=(%s) value=(%08X) wid=(%u) adj offset=(%d) mask=(%08X) val=(%08X)\n",
+			flow_type_as_str(attrib->fld_val_eq.flow),
+			ipa_ip_type_as_str(attrib->fld_val_eq.inner_iptype),
+			exception_type_as_str(attrib->fld_val_eq.field),
+			attrib->fld_val_eq.value,
+			cmp_wid,
+			offset,
+			mask,
+			value);
+
+		if (IPA_IS_RAN_OUT_OF_EQ(ipa3_0_ihl_ofst_meq32, ihl_ofst_meq32)) {
+			IPAHAL_ERR("ran out of ihl_meq32 eq\n");
+			return -EPERM;
+		}
+		*en_rule |= IPA_GET_RULE_EQ_BIT_PTRN(
+			ipa3_0_ihl_ofst_meq32[ihl_ofst_meq32]);
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].offset = offset;
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].mask   = mask;
+		eq_atrb->ihl_offset_meq_32[ihl_ofst_meq32].value  = value;
+		ihl_ofst_meq32++;
+	}
+#endif
+
 	eq_atrb->rule_eq_bitmap = *en_rule;
 	eq_atrb->num_offset_meq_32 = ofst_meq32;
 	eq_atrb->num_ihl_offset_range_16 = ihl_ofst_rng16;
@@ -4252,58 +3946,6 @@ static int ipa_rt_parse_hw_rule_ipav5_0(u8 *addr,
 		atrb, &rule->rule_size);
 }
 
-static int ipa_rt_parse_hw_rule_ipav5_5(u8 *addr,
-	struct ipahal_rt_rule_entry *rule)
-{
-	struct ipa5_5_rt_rule_hw_hdr *rule_hdr;
-	struct ipa5_5_rt_rule_hw_hdr_ext *ext_hdr;
-	struct ipa_ipfltri_rule_eq *atrb;
-	u32 ext_hdr_sz = 0;
-
-	IPAHAL_DBG_LOW("Entry\n");
-
-	rule_hdr = (struct ipa5_5_rt_rule_hw_hdr *)addr;
-	atrb = &rule->eq_attrib;
-
-	IPAHAL_DBG_LOW("read hdr 0x%llx\n", rule_hdr->u.word);
-
-	if (rule_hdr->u.word == 0) {
-		/* table terminator - empty table */
-		rule->rule_size = 0;
-		return 0;
-	}
-
-	rule->dst_pipe_idx = rule_hdr->u.hdr.pipe_dest_idx;
-	if (rule_hdr->u.hdr.proc_ctx) {
-		rule->hdr_type = IPAHAL_RT_RULE_HDR_PROC_CTX;
-		rule->hdr_ofst = (rule_hdr->u.hdr.hdr_offset) << 5;
-	} else {
-		rule->hdr_type = IPAHAL_RT_RULE_HDR_RAW;
-		rule->hdr_ofst = (rule_hdr->u.hdr.hdr_offset) << 2;
-	}
-	rule->hdr_lcl = !rule_hdr->u.hdr.system;
-
-	rule->priority = rule_hdr->u.hdr.priority;
-	rule->retain_hdr = rule_hdr->u.hdr.retain_hdr;
-	rule->cnt_idx = rule_hdr->u.hdr.stats_cnt_idx;
-	rule->id = rule_hdr->u.hdr.rule_id;
-	rule->close_aggr_irq_mod = rule_hdr->u.hdr.close_aggr_irq_mod;
-
-	atrb->rule_eq_bitmap = rule_hdr->u.hdr.en_rule;
-
-	if (rule_hdr->u.hdr.ext_hdr) {
-		ext_hdr =
-			(struct ipa5_5_rt_rule_hw_hdr_ext *)(addr + sizeof(*rule_hdr));
-		rule->ttl_update = ext_hdr->u.hdr.ttl;
-		rule->qos_class = ext_hdr->u.hdr.qos_class;
-		rule->skip_ingress = ext_hdr->u.hdr.skip_ingress;
-		ext_hdr_sz = sizeof(*ext_hdr);
-	}
-
-	return ipa_fltrt_parse_hw_rule_eq(addr, sizeof(*rule_hdr) + ext_hdr_sz,
-		atrb, &rule->rule_size);
-}
-
 static int ipa_flt_parse_hw_rule(u8 *addr, struct ipahal_flt_rule_entry *rule)
 {
 	struct ipa3_0_flt_rule_hw_hdr *rule_hdr;
@@ -4500,67 +4142,6 @@ static int ipa_flt_parse_hw_rule_ipav5_0(u8 *addr,
 	return ipa_fltrt_parse_hw_rule_eq(addr, sizeof(*rule_hdr),
 		atrb, &rule->rule_size);
 }
-
-static int ipa_flt_parse_hw_rule_ipav5_5(u8 *addr,
-	struct ipahal_flt_rule_entry *rule)
-{
-	struct ipa5_5_flt_rule_hw_hdr *rule_hdr;
-	struct ipa5_5_flt_rule_hw_hdr_ext *ext_hdr;
-	struct ipa_ipfltri_rule_eq *atrb;
-	u32 ext_hdr_sz = 0;
-
-	IPAHAL_DBG_LOW("Entry\n");
-
-	rule_hdr = (struct ipa5_5_flt_rule_hw_hdr *)addr;
-	atrb = &rule->rule.eq_attrib;
-
-	if (rule_hdr->u.word == 0) {
-		/* table terminator - empty table */
-		rule->rule_size = 0;
-		return 0;
-	}
-
-	switch (rule_hdr->u.hdr.action) {
-	case 0x0:
-		rule->rule.action = IPA_PASS_TO_ROUTING;
-		break;
-	case 0x1:
-		rule->rule.action = IPA_PASS_TO_SRC_NAT;
-		break;
-	case 0x2:
-		rule->rule.action = IPA_PASS_TO_DST_NAT;
-		break;
-	case 0x3:
-		rule->rule.action = IPA_PASS_TO_EXCEPTION;
-		break;
-	default:
-		IPAHAL_ERR("Invalid Rule Action %d\n", rule_hdr->u.hdr.action);
-		WARN_ON_RATELIMIT_IPA(1);
-		rule->rule.action = rule_hdr->u.hdr.action;
-	}
-
-	rule->rule.rt_tbl_idx = rule_hdr->u.hdr.rt_tbl_idx;
-	rule->rule.retain_hdr = rule_hdr->u.hdr.retain_hdr;
-	rule->priority = rule_hdr->u.hdr.priority;
-	rule->id = rule_hdr->u.hdr.rule_id;
-	rule->rule.pdn_idx = rule_hdr->u.hdr.pdn_idx;
-	rule->rule.set_metadata = rule_hdr->u.hdr.set_metadata;
-	rule->cnt_idx = rule_hdr->u.hdr.stats_cnt_idx;
-	rule->rule.close_aggr_irq_mod = rule_hdr->u.hdr.close_aggr_irq_mod;
-
-	atrb->rule_eq_bitmap = rule_hdr->u.hdr.en_rule;
-	rule->rule.eq_attrib_type = 1;
-	if (rule_hdr->u.hdr.ext_hdr) {
-		ext_hdr =
-			(struct ipa5_5_flt_rule_hw_hdr_ext *)(addr + sizeof(*rule_hdr));
-		rule->rule.ttl_update = ext_hdr->u.hdr.ttl;
-		rule->rule.qos_class = ext_hdr->u.hdr.qos_class;
-		ext_hdr_sz = sizeof(*ext_hdr);
-	}
-	return ipa_fltrt_parse_hw_rule_eq(addr, sizeof(*rule_hdr) + ext_hdr_sz,
-		atrb, &rule->rule_size);
-}
-
 
 /*
  * ipahal_fltrt_init() - Build the FLT/RT information table
@@ -4897,7 +4478,6 @@ int ipahal_rt_generate_empty_img(u32 tbls_num, u32 hash_hdr_size,
 	u64 addr;
 	struct ipahal_fltrt_obj *obj;
 	int flag;
-	uint8_t retry_count = 0;
 
 	IPAHAL_DBG("Entry\n");
 
@@ -4927,20 +4507,19 @@ int ipahal_rt_generate_empty_img(u32 tbls_num, u32 hash_hdr_size,
 	}
 
 	mem->size = tbls_num * obj->tbl_hdr_width;
-
-	for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-		mem->base = dma_alloc_coherent(ipahal_ctx->ipa_pdev, mem->size,
-			&mem->phys_base, flag);
-		if(mem->base)
-			break;
-	}
+	mem->base = dma_alloc_coherent(ipahal_ctx->ipa_pdev, mem->size,
+		&mem->phys_base, flag);
 	if (!mem->base) {
 		IPAHAL_ERR("fail to alloc DMA buff of size %d\n", mem->size);
 		return -ENOMEM;
 	}
-	/* fetch empty tbl from SRAM */
-	addr = obj->create_tbl_addr(false,
-		IPA_EMPTY_SRAM_OFFSET);
+	/* fetch empty tbl from SRAM except IPA4.0 */
+	if (ipahal_ctx->hw_type == IPA_HW_v4_0)
+		addr = obj->create_tbl_addr(true,
+			ipahal_ctx->empty_fltrt_tbl.phys_base);
+	else
+		addr = obj->create_tbl_addr(false,
+			IPA_EMPTY_SRAM_OFFSET);
 	for (i = 0; i < tbls_num; i++)
 		obj->write_val_to_hdr(addr,
 			mem->base + i * obj->tbl_hdr_width);
@@ -4971,7 +4550,6 @@ int ipahal_flt_generate_empty_img(u32 tbls_num, u32 hash_hdr_size,
 	u64 addr;
 	struct ipahal_fltrt_obj *obj;
 	int flag;
-	uint8_t retry_count = 0;
 
 	IPAHAL_DBG("Entry - ep_bitmap 0x%llx\n", ep_bitmap);
 
@@ -5015,13 +4593,8 @@ int ipahal_flt_generate_empty_img(u32 tbls_num, u32 hash_hdr_size,
 	mem->size = tbls_num * obj->tbl_hdr_width;
 	if (ep_bitmap)
 		mem->size += obj->tbl_hdr_width;
-
-	for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-		mem->base = dma_alloc_coherent(ipahal_ctx->ipa_pdev, mem->size,
-			&mem->phys_base, flag);
-		if(mem->base)
-			break;
-	}
+	mem->base = dma_alloc_coherent(ipahal_ctx->ipa_pdev, mem->size,
+		&mem->phys_base, flag);
 	if (!mem->base) {
 		IPAHAL_ERR("fail to alloc DMA buff of size %d\n", mem->size);
 		return -ENOMEM;
@@ -5033,9 +4606,13 @@ int ipahal_flt_generate_empty_img(u32 tbls_num, u32 hash_hdr_size,
 		obj->write_val_to_hdr(flt_bitmap, mem->base);
 	}
 
-	/* fetch empty tbl from SRAM */
-	addr = obj->create_tbl_addr(false,
-		IPA_EMPTY_SRAM_OFFSET);
+	/* fetch empty tbl from SRAM except IPA4.0 */
+	if (ipahal_ctx->hw_type == IPA_HW_v4_0)
+		addr = obj->create_tbl_addr(true,
+			ipahal_ctx->empty_fltrt_tbl.phys_base);
+	else
+		addr = obj->create_tbl_addr(false,
+			IPA_EMPTY_SRAM_OFFSET);
 
 	if (ep_bitmap) {
 		for (i = 1; i <= tbls_num; i++)
@@ -5100,8 +4677,12 @@ alloc:
 		}
 	}
 
-	addr = obj->create_tbl_addr(false,
-		IPA_EMPTY_SRAM_OFFSET);
+	if (ipahal_ctx->hw_type == IPA_HW_v4_0)
+		addr = obj->create_tbl_addr(true,
+			ipahal_ctx->empty_fltrt_tbl.phys_base);
+	else
+		addr = obj->create_tbl_addr(false,
+			IPA_EMPTY_SRAM_OFFSET);
 	for (i = 0; i < params->tbls_num; i++) {
 		obj->write_val_to_hdr(addr,
 			params->nhash_hdr.base + i * obj->tbl_hdr_width);

@@ -16,7 +16,7 @@
  *
  */
 
-#include <linux/msm_audio_aac.h>
+#include <audio/linux/msm_audio_aac.h>
 #include <linux/compat.h>
 #include "audio_utils_aio.h"
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/clk.h>
@@ -14,11 +14,7 @@
 #include <linux/module.h>
 #include <linux/input.h>
 #include <linux/of_device.h>
-#include <linux/version.h>
-#include <linux/pm_qos.h>
-#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 #include <linux/soc/qcom/fsa4480-i2c.h>
-#endif
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -41,12 +37,10 @@
 #include "codecs/wcd938x/wcd938x.h"
 #include "codecs/wcd937x/wcd937x.h"
 #include "codecs/bolero/bolero-cdc.h"
-#include <bindings/audio-codec-port-types.h>
+#include <dt-bindings/sound/audio-codec-port-types.h>
 #include "codecs/bolero/wsa-macro.h"
 #include "lahaina-port-config.h"
 #include "msm_dailink.h"
-#include "msm_common.h"
-#include <trace/hooks/sound.h>
 
 #define DRV_NAME "lahaina-asoc-snd"
 #define __CHIPSET__ "LAHAINA "
@@ -85,11 +79,6 @@
 
 #define MI2S_NUM_CHANNELS	2
 
-// LL QOS /CPU cluster
-#define MAX_CPU_CLUSTER 4 /* Silver, Gold, T, Prime */
-static int cluster_first_cpu[MAX_CPU_CLUSTER] = {-1, };
-static struct dev_pm_qos_request *msm_audio_req = NULL;
-//static bool kregister_pm_qos_latency_controls = false;
 #define MSM_LL_QOS_VALUE	300 /* time in us to ensure LPM doesn't go in C3/C4 */
 
 #define ADSP_STATE_READY_TIMEOUT_MS 3000
@@ -196,7 +185,6 @@ struct msm_asoc_mach_data {
 	struct snd_info_entry *codec_root;
 	int usbc_en2_gpio; /* used by gpio driver API */
 	int lito_v2_enabled;
-	struct msm_common_pdata *common_pdata;
 	struct device_node *dmic01_gpio_p; /* used by pinctrl API */
 	struct device_node *dmic23_gpio_p; /* used by pinctrl API */
 	struct device_node *dmic45_gpio_p; /* used by pinctrl API */
@@ -938,7 +926,6 @@ static void *def_wcd_mbhc_cal(void);
 
 static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime*);
 static int msm_int_wsa_init(struct snd_soc_pcm_runtime*);
-static int msm_int_wsa883x_init(struct snd_soc_pcm_runtime*);
 
 /*
  * Need to report LINEIN
@@ -969,104 +956,65 @@ static struct wcd_mbhc_config wcd_mbhc_cfg = {
 
 /* set audio task affinity to core 1 & 2 */
 static const unsigned int audio_core_list[] = {1, 2};
-//static cpumask_t audio_cpu_map = CPU_MASK_NONE;
-//static struct dev_pm_qos_request *msm_audio_req;
+static cpumask_t audio_cpu_map = CPU_MASK_NONE;
+static struct dev_pm_qos_request *msm_audio_req;
 static unsigned int qos_client_active_cnt;
 
 static void msm_audio_add_qos_request(void)
 {
-	int num_req = 0;
+	int i;
 	int cpu = 0;
-	int ret = 0;
-	int cid, prev_cid = -1;
- 	int cluster_num = 0;
-	cpumask_t *cluster_cpu_mask = NULL;
 
-	pr_debug("%s Entered \n",__func__);
 	msm_audio_req = kcalloc(num_possible_cpus(),
- 			sizeof(struct dev_pm_qos_request), GFP_KERNEL);
+		sizeof(struct dev_pm_qos_request), GFP_KERNEL);
 	if (!msm_audio_req)
- 		return;
+		return;
 
- 	for_each_cpu(cpu, cpu_possible_mask) {
-		cid = topology_cluster_id(cpu);
-		if (cid != prev_cid) {
- 			cluster_first_cpu[cluster_num++] = cpu;
- 			prev_cid = cid;
- 		}
+	for (i = 0; i < ARRAY_SIZE(audio_core_list); i++) {
+		if (audio_core_list[i] >= num_possible_cpus())
+			pr_err("%s incorrect cpu id: %d specified.\n",
+				__func__, audio_core_list[i]);
+		else
+			cpumask_set_cpu(audio_core_list[i], &audio_cpu_map);
 	}
 
- 	/* Pick the first cluster as it represents the Silver cluster. */
-	cluster_cpu_mask = topology_core_cpumask(cluster_first_cpu[0]);
-
-	for_each_cpu(cpu, cluster_cpu_mask) {
- 		ret = dev_pm_qos_add_request(get_cpu_device(cpu),
- 			    &msm_audio_req[cpu],
- 			    DEV_PM_QOS_RESUME_LATENCY,
- 			    PM_QOS_CPU_LATENCY_DEFAULT_VALUE);
- 		if (ret < 0)
-			pr_err("%s error (%d) adding resume latency to cpu %d.\n",
-                                                __func__, ret, cpu);
-		pr_debug("%s set cpu affinity to logical core %d.\n", __func__, cpu);
-
-		/* Limit the request to 2 silver cpu cores. */
-		if (++num_req == 2)
- 			break;
+	for_each_cpu(cpu, &audio_cpu_map) {
+		dev_pm_qos_add_request(get_cpu_device(cpu),
+			&msm_audio_req[cpu],
+			DEV_PM_QOS_RESUME_LATENCY,
+			PM_QOS_CPU_DMA_LAT_DEFAULT_VALUE);
+		pr_debug("%s set cpu affinity to core %d.\n", __func__, cpu);
 	}
 }
 
 static void msm_audio_remove_qos_request(void)
 {
 	int cpu = 0;
- 	int ret = 0;
- 	cpumask_t *cluster_cpu_mask = NULL;
 
- 	cluster_cpu_mask = topology_core_cpumask(cluster_first_cpu[0]);
-
- 	if (msm_audio_req) {
- 		for_each_cpu(cpu, cluster_cpu_mask) {
- 			ret = dev_pm_qos_remove_request(
- 				    &msm_audio_req[cpu]);
- 			if (ret < 0)
- 				pr_err("%s error (%d) removing request from cpu %d.\n",
-                                                 __func__, ret, cpu);
- 			pr_debug("%s remove cpu affinity of core %d.\n", __func__, cpu);
+	if (msm_audio_req) {
+		for_each_cpu(cpu, &audio_cpu_map) {
+			dev_pm_qos_remove_request(
+				&msm_audio_req[cpu]);
+			pr_debug("%s remove cpu affinity of core %d.\n",
+				__func__, cpu);
 		}
- 		kfree(msm_audio_req);
- 	}
+		kfree(msm_audio_req);
+	}
 }
 
-#if 0
 static void msm_audio_update_qos_request(u32 latency)
 {
 	int cpu = 0;
-	int ret = -1;
-	int num_req = 0;
-	cpumask_t *cluster_cpu_mask = NULL;
 
-	cluster_cpu_mask = topology_core_cpumask(cluster_first_cpu[0]);
-
- 	if (msm_audio_req) {
-		for_each_cpu(cpu, cluster_cpu_mask) {
-			ret = dev_pm_qos_update_request(
- 					&msm_audio_req[cpu], latency);
- 			if (1 == ret ) {
- 				pr_debug("%s: updated latency of core %d to %u.\n",
-								__func__, cpu, latency);
-			} else if (0 == ret) {
-				pr_debug("%s: latency of core %d not changed. latency %u.\n",
- 								__func__, cpu, latency);
- 			} else {
- 				pr_err("%s: failed to update latency of core %d, error %d \n",
- 								__func__, cpu, ret);
- 			}
- 			/* Limit the request to 2 Silver CPU cores. */
- 			if (++num_req == 2)
-				break;
- 		}
- 	}
+	if (msm_audio_req) {
+		for_each_cpu(cpu, &audio_cpu_map) {
+			dev_pm_qos_update_request(
+				&msm_audio_req[cpu], latency);
+			pr_debug("%s update latency of core %d to %ul.\n",
+				__func__, cpu, latency);
+		}
+	}
 }
-#endif
 
 static inline int param_is_mask(int p)
 {
@@ -2123,7 +2071,7 @@ static int tdm_tx_ch_put(struct snd_kcontrol *kcontrol,
 	}
 	return ret;
 }
-#if 0
+
 static int tdm_slot_map_put(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_value *ucontrol)
 {
@@ -2177,7 +2125,6 @@ static int tdm_slot_map_put(struct snd_kcontrol *kcontrol,
 
 	return 0;
 }
-#endif
 
 static int aux_pcm_get_port_idx(struct snd_kcontrol *kcontrol)
 {
@@ -2926,7 +2873,7 @@ static int msm_mi2s_set_sclk(struct snd_pcm_substream *substream, bool enable)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	int port_id = 0;
 	/* Rx and Tx DAIs should use same clk index */
 	int index = (cpu_dai->id) / 2;
@@ -4279,10 +4226,8 @@ static const struct snd_kcontrol_new msm_common_snd_controls[] = {
 			afe_loopback_tx_ch_get, afe_loopback_tx_ch_put),
 	SOC_ENUM_EXT("VI_FEED_TX Channels", vi_feed_tx_chs,
 			msm_vi_feed_tx_ch_get, msm_vi_feed_tx_ch_put),
-#if 0
 	SOC_SINGLE_MULTI_EXT("TDM Slot Map", SND_SOC_NOPM, 0, 255, 0,
 			TDM_MAX_SLOTS + MAX_PATH, NULL, tdm_slot_map_put),
-#endif
 };
 
 static const struct snd_kcontrol_new msm_snd_controls[] = {
@@ -4760,8 +4705,6 @@ static int msm_be_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 				SNDRV_PCM_FORMAT_S32_LE);
 		rate->min = rate->max = cdc_dma_tx_cfg[idx].sample_rate;
 		channels->min = channels->max = msm_vi_feed_tx_ch;
-		pr_debug("%s channels->min = %d, channels->max = %d, msm_vi_feed_tx_ch= %d\n",
-			__func__, channels->min, channels->max, msm_vi_feed_tx_ch);
 		break;
 
 	case MSM_BACKEND_DAI_SLIMBUS_7_RX:
@@ -4857,7 +4800,7 @@ static int lahaina_tdm_snd_hw_params(struct snd_pcm_substream *substream,
 				     struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	int ret = 0;
 	int slot_width = TDM_SLOT_WIDTH_BITS;
 	int channels, slots;
@@ -5015,7 +4958,7 @@ static int lahaina_tdm_snd_startup(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_card *card = rtd->card;
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	int tdm_mode = msm_get_tdm_mode(cpu_dai->id);
@@ -5049,7 +4992,7 @@ static void lahaina_tdm_snd_shutdown(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_card *card = rtd->card;
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	int tdm_mode = msm_get_tdm_mode(cpu_dai->id);
@@ -5079,7 +5022,7 @@ static int lahaina_aux_snd_startup(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_card *card = rtd->card;
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	u32 aux_mode = cpu_dai->id - 1;
@@ -5113,8 +5056,7 @@ static void lahaina_aux_snd_shutdown(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_card *card = rtd->card;
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	u32 aux_mode = cpu_dai->id - 1;
@@ -5278,13 +5220,12 @@ static void set_cps_config(struct snd_soc_pcm_runtime *rtd,
 					&pdata->cps_config, ch_mask);
 }
 
-
 static int msm_snd_cdc_dma_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = rtd->codec_dai;
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 
 	int ret = 0;
@@ -5302,8 +5243,6 @@ static int msm_snd_cdc_dma_hw_params(struct snd_pcm_substream *substream,
 			__func__, ret);
 		goto err;
 	}
-	pr_debug("%s tx_ch_cnt =%d, tx_ch_cdc_dma = %d, rx_ch_cnt: %d, rx_ch_cdc_dma = %d",
-			__func__, tx_ch_cnt, tx_ch_cdc_dma, rx_ch_cnt, rx_ch_cdc_dma);
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		switch (dai_link->id) {
@@ -5321,16 +5260,6 @@ static int msm_snd_cdc_dma_hw_params(struct snd_pcm_substream *substream,
 			pr_debug("%s: id %d rx_ch=%d\n", __func__,
 				ch_id, cdc_dma_rx_cfg[ch_id].channels);
 			user_set_rx_ch = cdc_dma_rx_cfg[ch_id].channels;
-			if (( user_set_rx_ch > 0 ) && (rx_ch_cdc_dma == 0x0)) {
-				/* Detect mismatch in rx ch mask, channel count to avoid
-				port start/prepare  errors */
-				pr_warn("%s Mismatch, rx_ch_cdc_dma = 0x%x, user_set_rx_ch = 0x%x\n",
-					__func__, rx_ch_cdc_dma, user_set_rx_ch);
-				if (user_set_rx_ch == 1)
-					rx_ch_cdc_dma = 0x01;
-				if (user_set_rx_ch == 2)
-					rx_ch_cdc_dma = 0x3;
-			}
 			ret = snd_soc_dai_set_channel_map(cpu_dai, 0, 0,
 					  user_set_rx_ch, &rx_ch_cdc_dma);
 			if (ret < 0) {
@@ -5338,6 +5267,7 @@ static int msm_snd_cdc_dma_hw_params(struct snd_pcm_substream *substream,
 				__func__, ret);
 				goto err;
 			}
+
 			if (dai_link->id == MSM_BACKEND_DAI_WSA_CDC_DMA_RX_0 ||
 			    dai_link->id == MSM_BACKEND_DAI_WSA_CDC_DMA_RX_1) {
 				set_cps_config(rtd, user_set_rx_ch,
@@ -5385,12 +5315,12 @@ err:
 
 static int msm_fe_qos_prepare(struct snd_pcm_substream *substream)
 {
-	if (cpu_latency_qos_request_active(&substream->latency_pm_qos_req))
-		cpu_latency_qos_remove_request(&substream->latency_pm_qos_req);
+	if (pm_qos_request_active(&substream->latency_pm_qos_req))
+		pm_qos_remove_request(&substream->latency_pm_qos_req);
 
 	qos_client_active_cnt++;
 	if (qos_client_active_cnt == 1)
-		cpu_latency_qos_update_request(&substream->latency_pm_qos_req, MSM_LL_QOS_VALUE);
+		msm_audio_update_qos_request(MSM_LL_QOS_VALUE);
 
 	return 0;
 }
@@ -5402,13 +5332,13 @@ static void msm_fe_qos_shutdown(struct snd_pcm_substream *substream)
 	if (qos_client_active_cnt > 0)
 		qos_client_active_cnt--;
 	if (qos_client_active_cnt == 0)
-		cpu_latency_qos_update_request(&substream->latency_pm_qos_req, PM_QOS_DEFAULT_VALUE);
+		msm_audio_update_qos_request(PM_QOS_CPU_DMA_LAT_DEFAULT_VALUE);
 }
 
 void mi2s_disable_audio_vote(struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	/* Rx and Tx DAIs should use same clk index */
 	int index = (cpu_dai->id) / 2;
 	struct snd_soc_card *card = rtd->card;
@@ -5445,7 +5375,7 @@ static int msm_mi2s_snd_startup(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	/* Rx and Tx DAIs should use same clk index */
 	int index = (cpu_dai->id) / 2;
 	unsigned int fmt = SND_SOC_DAIFMT_CBS_CFS;
@@ -5564,8 +5494,7 @@ static void msm_mi2s_snd_shutdown(struct snd_pcm_substream *substream)
 	int ret = 0;
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	/* Rx and Tx DAIs should use same clk index */
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-	int index = (cpu_dai->id) / 2;
+	int index = (rtd->cpu_dai->id) / 2;
 	struct snd_soc_card *card = rtd->card;
 	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 
@@ -5603,8 +5532,8 @@ static int msm_wcn_hw_params_lito(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = rtd->codec_dai;
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 	u32 rx_ch[WCN_CDC_SLIM_RX_CH_MAX], tx_ch[WCN_CDC_SLIM_TX_CH_MAX_LITO];
 	u32 rx_ch_cnt = 0, tx_ch_cnt = 0;
@@ -5634,13 +5563,12 @@ err:
 	return ret;
 }
 
-#if 0
 static int msm_wcn_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
-	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = rtd->codec_dai;
+	struct snd_soc_dai *cpu_dai = rtd->cpu_dai;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 	u32 rx_ch[WCN_CDC_SLIM_RX_CH_MAX], tx_ch[WCN_CDC_SLIM_TX_CH_MAX];
 	u32 rx_ch_cnt = 0, tx_ch_cnt = 0;
@@ -5669,7 +5597,6 @@ static int msm_wcn_hw_params(struct snd_pcm_substream *substream,
 err:
 	return ret;
 }
-#endif
 
 #ifndef CONFIG_AUXPCM_DISABLE
 static struct snd_soc_ops lahaina_aux_be_ops = {
@@ -5699,19 +5626,13 @@ static struct snd_soc_ops msm_cdc_dma_be_ops = {
 	.hw_params = msm_snd_cdc_dma_hw_params,
 };
 
-/*static struct snd_soc_ops msm_wcn_ops = {
+static struct snd_soc_ops msm_wcn_ops = {
 	.hw_params = msm_wcn_hw_params,
-};*/
+};
 
 static struct snd_soc_ops msm_wcn_ops_lito = {
 	.hw_params = msm_wcn_hw_params_lito,
 };
-
-/*static struct snd_soc_ops msm_common_be_ops = {
-	.hw_params = msm_common_snd_hw_params,
-	.startup = msm_common_snd_startup,
-	.shutdown = msm_common_snd_shutdown,
-};*/
 
 static int msm_dmic_event(struct snd_soc_dapm_widget *w,
 			  struct snd_kcontrol *kcontrol, int event)
@@ -5813,23 +5734,21 @@ static const struct snd_soc_dapm_widget msm_int_dapm_widgets[] = {
 	SND_SOC_DAPM_MIC("Digital Mic7", NULL),
 };
 
-#if 0
 static int msm_wcn_init(struct snd_soc_pcm_runtime *rtd)
 {
 	unsigned int rx_ch[WCN_CDC_SLIM_RX_CH_MAX] = {157, 158};
 	unsigned int tx_ch[WCN_CDC_SLIM_TX_CH_MAX]  = {159, 160};
-	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *codec_dai = rtd->codec_dai;
 
 	return snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
 					   tx_ch, ARRAY_SIZE(rx_ch), rx_ch);
 }
-#endif
 
 static int msm_wcn_init_lito(struct snd_soc_pcm_runtime *rtd)
 {
 	unsigned int rx_ch[WCN_CDC_SLIM_RX_CH_MAX] = {157, 158};
 	unsigned int tx_ch[WCN_CDC_SLIM_TX_CH_MAX_LITO]  = {159, 160, 161};
-	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *codec_dai = rtd->codec_dai;
 
 	return snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
 					   tx_ch, ARRAY_SIZE(rx_ch), rx_ch);
@@ -5885,9 +5804,12 @@ static void *def_wcd_mbhc_cal(void)
 static struct snd_soc_dai_link msm_common_dai_links[] = {
 	/* FrontEnd DAI Links */
 	{/* hw:x,0 */
-		.name = "MultiMedia1",
+		.name = MSM_DAILINK_NAME(Media1),
 		.stream_name = "MultiMedia1",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_PREPARE,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
@@ -5899,7 +5821,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia1),
 	},
 	{/* hw:x,1 */
-		.name = "MultiMedia2",
+		.name = MSM_DAILINK_NAME(Media2),
 		.stream_name = "MultiMedia2",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -5920,6 +5842,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		.id = MSM_FRONTEND_DAI_VOICEMMODE1,
@@ -5940,9 +5863,12 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(msmvoip),
 	},
 	{/* hw:x,4 */
-		.name = "MultiMedia3",
+		.name = MSM_DAILINK_NAME(ULL),
 		.stream_name = "MultiMedia3",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_PREPARE,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -5969,9 +5895,12 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(afepcm_tx),
 	},
 	{/* hw:x,7 */
-		.name = "Compress1",
+		.name = MSM_DAILINK_NAME(Compress1),
 		.stream_name = "Compress1",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_HW_PARAMS,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
@@ -5991,15 +5920,19 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		/* this dainlink has playback support */
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(auxpcm_hostless),
 	},
 	{/* hw:x,9 */
-		.name = "MultiMedia5",
+		.name = MSM_DAILINK_NAME(LowLatency),
 		.stream_name = "MultiMedia5",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_PREPARE,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
@@ -6018,13 +5951,14 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 			     SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM1,
 		SND_SOC_DAILINK_REG(listen1),
 	},
 	/* Multiple Tunnel instances */
 	{/* hw:x,11 */
-		.name = "Compress2",
+		.name = MSM_DAILINK_NAME(Compress2),
 		.stream_name = "Compress2",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6037,7 +5971,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia7),
 	},
 	{/* hw:x,12 */
-		.name = "MultiMedia10",
+		.name = MSM_DAILINK_NAME(MultiMedia10),
 		.stream_name = "MultiMedia10",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6051,7 +5985,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia10),
 	},
 	{/* hw:x,13 */
-		.name = "MM_NOIRQ",
+		.name = MSM_DAILINK_NAME(ULL_NOIRQ),
 		.stream_name = "MM_NOIRQ",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6073,6 +6007,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(hdmi_rx_hostless),
@@ -6085,6 +6020,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		.id = MSM_FRONTEND_DAI_VOICEMMODE2,
@@ -6098,6 +6034,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM2,
 		SND_SOC_DAILINK_REG(listen2),
@@ -6109,6 +6046,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM3,
 		SND_SOC_DAILINK_REG(listen3),
@@ -6120,6 +6058,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM4,
 		SND_SOC_DAILINK_REG(listen4),
@@ -6131,6 +6070,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM5,
 		SND_SOC_DAILINK_REG(listen5),
@@ -6142,6 +6082,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM6,
 		SND_SOC_DAILINK_REG(listen6),
@@ -6153,6 +6094,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM7,
 		SND_SOC_DAILINK_REG(listen7),
@@ -6164,12 +6106,13 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = { SND_SOC_DPCM_TRIGGER_POST,
 				 SND_SOC_DPCM_TRIGGER_POST },
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.id = MSM_FRONTEND_DAI_LSM8,
 		SND_SOC_DAILINK_REG(listen8),
 	},
 	{/* hw:x,23 */
-		.name = "MultiMedia9",
+		.name = MSM_DAILINK_NAME(Media9),
 		.stream_name = "MultiMedia9",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6183,7 +6126,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia9),
 	},
 	{/* hw:x,24 */
-		.name = "Compress4",
+		.name = MSM_DAILINK_NAME(Compress4),
 		.stream_name = "Compress4",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6196,7 +6139,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia11),
 	},
 	{/* hw:x,25 */
-		.name = "Compress5",
+		.name = MSM_DAILINK_NAME(Compress5),
 		.stream_name = "Compress5",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6209,7 +6152,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia12),
 	},
 	{/* hw:x,26 */
-		.name = "Compress6",
+		.name = MSM_DAILINK_NAME(Compress6),
 		.stream_name = "Compress6",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6222,7 +6165,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia13),
 	},
 	{/* hw:x,27 */
-		.name = "Compress7",
+		.name = MSM_DAILINK_NAME(Compress7),
 		.stream_name = "Compress7",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6235,7 +6178,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia14),
 	},
 	{/* hw:x,28 */
-		.name = "Compress8",
+		.name = MSM_DAILINK_NAME(Compress8),
 		.stream_name = "Compress8",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6248,7 +6191,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia15),
 	},
 	{/* hw:x,29 */
-		.name = "MM_NOIRQ_2",
+		.name = MSM_DAILINK_NAME(ULL_NOIRQ_2),
 		.stream_name = "MM_NOIRQ_2",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6270,6 +6213,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		 /* this dailink has playback support */
 		.ignore_pmdown_time = 1,
@@ -6282,6 +6226,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(tx3_cdcdma_hostless),
 	},
@@ -6292,6 +6237,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(tert_mi2s_tx_hostless),
@@ -6305,6 +6251,7 @@ static struct snd_soc_dai_link msm_bolero_fe_dai_links[] = {
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_TX_0,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_suspend = 1,
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(wsa_cdcdma0_capture),
 	},
@@ -6317,6 +6264,7 @@ static struct snd_soc_dai_link msm_bolero_fe_stub_dai_links[] = {
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_TX_0,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_suspend = 1,
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(wsa_cdcdma0_capture_stub),
 	},
@@ -6324,7 +6272,7 @@ static struct snd_soc_dai_link msm_bolero_fe_stub_dai_links[] = {
 
 static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 	{/* hw:x,34 */
-		.name = "MultiMedia6",
+		.name = MSM_DAILINK_NAME(ASM Loopback),
 		.stream_name = "MultiMedia6",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6332,6 +6280,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
 		.ignore_suspend = 1,
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_pmdown_time = 1,
 		.id = MSM_FRONTEND_DAI_MULTIMEDIA6,
 		SND_SOC_DAILINK_REG(multimedia6),
@@ -6344,6 +6293,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(usbaudio_hostless),
@@ -6356,12 +6306,13 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(slimbus7_hostless),
 	},
 	{/* hw:x,37 */
-		.name = "Compress9",
+		.name = "Compress Capture",
 		.stream_name = "Compress9",
 		.dynamic = 1,
 		.dpcm_capture = 1,
@@ -6380,6 +6331,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(slimbus8_hostless),
@@ -6390,13 +6342,17 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.id = MSM_BACKEND_DAI_TX_CDC_DMA_TX_5,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_suspend = 1,
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(tx_cdcdma5_tx),
 	},
 	{/* hw:x,40 */
-		.name = "MultiMedia31",
+		.name = MSM_DAILINK_NAME(Media31),
 		.stream_name = "MultiMedia31",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_PREPARE,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -6407,9 +6363,12 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		SND_SOC_DAILINK_REG(multimedia31),
 	},
 	{/* hw:x,41 */
-		.name = "MultiMedia32",
+		.name = MSM_DAILINK_NAME(Media32),
 		.stream_name = "MultiMedia32",
 		.dynamic = 1,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.async_ops = ASYNC_DPCM_SND_SOC_PREPARE,
+#endif /* CONFIG_AUDIO_QGKI */
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -6427,7 +6386,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		SND_SOC_DAILINK_REG(afepcm_tx1),
 	},
         {/* hw:x,43 */
-		.name = "Compress3",
+		.name = MSM_DAILINK_NAME(Compress3),
 		.stream_name = "Compress3",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6436,8 +6395,8 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		/* this dainlink has playback support */
-		.id = MSM_FRONTEND_DAI_MULTIMEDIA20,
-		SND_SOC_DAILINK_REG(multimedia20),
+		.id = MSM_FRONTEND_DAI_MULTIMEDIA10,
+		SND_SOC_DAILINK_REG(multimedia10),
 	},
 	{/* hw:x,44 */
 		.name = "Secondary MI2S_TX Hostless",
@@ -6446,6 +6405,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(sec_mi2s_tx_hostless),
@@ -6458,6 +6418,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(display_port_hostless),
@@ -6717,21 +6678,8 @@ static struct snd_soc_dai_link msm_common_be_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(sen_tdm_tx_0),
 	},
-	{
-		.name = LPASS_BE_AFE_PCM_RX1,
-		.stream_name = "AFE Playback1",
-		.no_pcm = 1,
-		.dpcm_playback = 1,
-		.id = MSM_BACKEND_DAI_AFE_PCM_RX1,
-		.be_hw_params_fixup = msm_be_hw_params_fixup,
-		/* this dainlink has playback support */
-		.ignore_pmdown_time = 1,
-		.ignore_suspend = 1,
-		SND_SOC_DAILINK_REG(afe_pcm_rx1),
-	},
 };
 
-#if 0
 static struct snd_soc_dai_link msm_wcn_be_dai_links[] = {
 	{
 		.name = LPASS_BE_SLIMBUS_7_RX,
@@ -6759,7 +6707,6 @@ static struct snd_soc_dai_link msm_wcn_be_dai_links[] = {
 		SND_SOC_DAILINK_REG(slimbus_7_tx),
 	},
 };
-#endif
 
 static struct snd_soc_dai_link msm_wcn_btfm_be_dai_links[] = {
 	{
@@ -6800,6 +6747,7 @@ static struct snd_soc_dai_link msm_wcn_btfm_be_dai_links[] = {
 	},
 };
 
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 static struct snd_soc_dai_link ext_disp_be_dai_link[] = {
 	/* DISP PORT BACK END DAI Link */
 	{
@@ -6826,6 +6774,7 @@ static struct snd_soc_dai_link ext_disp_be_dai_link[] = {
 		SND_SOC_DAILINK_REG(display_port1),
 	},
 };
+#endif
 
 static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 	{
@@ -6844,8 +6793,7 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.name = LPASS_BE_PRI_MI2S_TX,
 		.stream_name = "Primary MI2S Capture",
 		.no_pcm = 1,
-                .capture_only = 1,
-                .dpcm_capture = 1,
+		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_PRI_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -6869,7 +6817,6 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.stream_name = "Secondary MI2S Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_SECONDARY_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -6893,7 +6840,6 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.stream_name = "Tertiary MI2S Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_TERTIARY_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -6917,7 +6863,6 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.stream_name = "Quaternary MI2S Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_QUATERNARY_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -6941,7 +6886,6 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.stream_name = "Quinary MI2S Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_QUINARY_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -6965,7 +6909,6 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.stream_name = "Senary MI2S Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_SENARY_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_mi2s_be_ops,
@@ -7123,22 +7066,22 @@ static struct snd_soc_dai_link msm_wsa_cdc_dma_be_dai_links[] = {
 	/* WSA CDC DMA Backend DAI Links */
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_RX_0,
-		.stream_name = LPASS_BE_WSA_CDC_DMA_RX_0,
+		.stream_name = "WSA CDC DMA0 Playback",
 		.no_pcm = 1,
 		.dpcm_playback = 1,
-		.playback_only = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_RX_0,
+		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
 		.ignore_suspend = 1,
-		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(wsa_dma_rx0),
 		.init = &msm_int_wsa_init,
 	},
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_RX_1,
-		.stream_name = LPASS_BE_WSA_CDC_DMA_RX_1,
-		.playback_only = 1,
+		.stream_name = "WSA CDC DMA1 Playback",
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_RX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7148,8 +7091,9 @@ static struct snd_soc_dai_link msm_wsa_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_TX_1,
-		.stream_name = LPASS_BE_WSA_CDC_DMA_TX_1,
-		.capture_only = 1,
+		.stream_name = "WSA CDC DMA1 Capture",
+		.no_pcm = 1,
+		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_TX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_suspend = 1,
@@ -7158,14 +7102,13 @@ static struct snd_soc_dai_link msm_wsa_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_TX_0_VI,
-		.stream_name = LPASS_BE_WSA_CDC_DMA_TX_0_VI,
+		.stream_name = "WSA CDC DMA0 Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_TX_0,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
-		.ignore_suspend = 1,
 		.ops = &msm_cdc_dma_be_ops,
+		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(wsa_dma_tx0_vi),
 	},
 };
@@ -7174,10 +7117,12 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	/* RX CDC DMA Backend DAI Links */
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_0,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_0,
+		.stream_name = "RX CDC DMA0 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
 		.no_pcm = 1,
 		.dpcm_playback = 1,
-		.playback_only = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_0,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7188,8 +7133,12 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_1,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_1,
-		.playback_only = 1,
+		.stream_name = "RX CDC DMA1 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7199,8 +7148,12 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_2,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_2,
-		.playback_only = 1,
+		.stream_name = "RX CDC DMA2 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_2,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7210,13 +7163,14 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_3,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_3,
-		.playback_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
+		.stream_name = "RX CDC DMA3 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_3,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
-
 		.ignore_pmdown_time = 1,
 		.ignore_suspend = 1,
 		.ops = &msm_cdc_dma_be_ops,
@@ -7224,10 +7178,12 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_5,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_5,
-		.playback_only = 1,
-		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
+		.stream_name = "RX CDC DMA5 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_5,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7237,10 +7193,12 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_6,
-		.stream_name = LPASS_BE_RX_CDC_DMA_RX_6,
-		.playback_only = 1,
-                .trigger = {SND_SOC_DPCM_TRIGGER_POST,
-			SND_SOC_DPCM_TRIGGER_POST},
+		.stream_name = "RX CDC DMA6 Playback",
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+		.dynamic_be = 1,
+#endif /* CONFIG_AUDIO_QGKI */
+		.no_pcm = 1,
+		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_6,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_pmdown_time = 1,
@@ -7251,10 +7209,9 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	/* TX CDC DMA Backend DAI Links */
 	{
 		.name = LPASS_BE_TX_CDC_DMA_TX_3,
-		.stream_name = LPASS_BE_TX_CDC_DMA_TX_3,
+		.stream_name = "TX CDC DMA3 Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_TX_CDC_DMA_TX_3,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
 		.ignore_suspend = 1,
@@ -7265,7 +7222,6 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 		.name = LPASS_BE_TX_CDC_DMA_TX_4,
 		.stream_name = "TX CDC DMA4 Capture",
 		.no_pcm = 1,
-		.capture_only = 1,
 		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_TX_CDC_DMA_TX_4,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -7278,20 +7234,18 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 static struct snd_soc_dai_link msm_va_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_VA_CDC_DMA_TX_0,
-		.stream_name = LPASS_BE_VA_CDC_DMA_TX_0,
+		.stream_name = "VA CDC DMA0 Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
-		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_VA_CDC_DMA_TX_0,
-		.ignore_suspend = 1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
+		.ignore_suspend = 1,
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(va_dma_tx0),
 	},
 	{
 		.name = LPASS_BE_VA_CDC_DMA_TX_1,
-		.stream_name = LPASS_BE_VA_CDC_DMA_TX_1,
-		.capture_only = 1,
+		.stream_name = "VA CDC DMA1 Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_VA_CDC_DMA_TX_1,
@@ -7302,8 +7256,7 @@ static struct snd_soc_dai_link msm_va_cdc_dma_be_dai_links[] = {
 	},
 	{
 		.name = LPASS_BE_VA_CDC_DMA_TX_2,
-		.stream_name = LPASS_BE_VA_CDC_DMA_TX_2,
-		.capture_only = 1,
+		.stream_name = "VA CDC DMA2 Capture",
 		.no_pcm = 1,
 		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_VA_CDC_DMA_TX_2,
@@ -7340,8 +7293,10 @@ static struct snd_soc_dai_link msm_lahaina_dai_links[
 			ARRAY_SIZE(msm_wsa_cdc_dma_be_dai_links) +
 			ARRAY_SIZE(msm_rx_tx_cdc_dma_be_dai_links) +
 			ARRAY_SIZE(msm_va_cdc_dma_be_dai_links) +
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 			ARRAY_SIZE(ext_disp_be_dai_link) +
-			//ARRAY_SIZE(msm_wcn_be_dai_links) +
+#endif
+			ARRAY_SIZE(msm_wcn_be_dai_links) +
 			ARRAY_SIZE(msm_afe_rxtx_lb_be_dai_link) +
 			ARRAY_SIZE(msm_wcn_btfm_be_dai_links)];
 
@@ -7587,10 +7542,61 @@ static const struct of_device_id lahaina_asoc_machine_of_match[]  = {
 
 static int msm_snd_card_late_probe(struct snd_soc_card *card)
 {
+	struct snd_soc_component *component = NULL;
+	const char *be_dl_name = LPASS_BE_RX_CDC_DMA_RX_0;
+	struct snd_soc_pcm_runtime *rtd;
+	struct msm_asoc_mach_data *pdata;
+	int ret = 0;
+	void *mbhc_calibration;
+	bool is_wcd937x = false;
+
+	pdata = snd_soc_card_get_drvdata(card);
+	if (!pdata)
+		return -EINVAL;
+
+	if (pdata->wcd_disabled)
+		return 0;
+
+	rtd = snd_soc_get_pcm_runtime(card, be_dl_name);
+	if (!rtd) {
+		dev_err(card->dev,
+			"%s: snd_soc_get_pcm_runtime for %s failed!\n",
+			__func__, be_dl_name);
+		return -EINVAL;
+	}
+
+	component = snd_soc_rtdcom_lookup(rtd, WCD938X_DRV_NAME);
+	if (!component) {
+		component = snd_soc_rtdcom_lookup(rtd, WCD937X_DRV_NAME);
+		if (!component) {
+			pr_err("%s component is NULL\n", __func__);
+			return -EINVAL;
+		} else {
+			is_wcd937x = true;
+		}
+	}
+
+	mbhc_calibration = def_wcd_mbhc_cal();
+	if (!mbhc_calibration)
+		return -ENOMEM;
+	wcd_mbhc_cfg.calibration = mbhc_calibration;
+	if (!is_wcd937x)
+		ret = wcd938x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
+	else
+		ret = wcd937x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
+	if (ret) {
+		dev_err(component->dev, "%s: mbhc hs detect failed, err:%d\n",
+			__func__, ret);
+		goto err_hs_detect;
+	}
 	return 0;
+
+err_hs_detect:
+	kfree(mbhc_calibration);
+	return ret;
 }
 
-static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int wsa_max_devs)
+static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 {
 	struct snd_soc_card *card = NULL;
 	struct snd_soc_dai_link *dailink = NULL;
@@ -7602,6 +7608,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 	u32 val = 0;
 	u32 wcn_btfm_intf = 0;
 	const struct of_device_id *match;
+	u32 wsa_max_devs = 0;
 
 	match = of_match_node(lahaina_asoc_machine_of_match, dev->of_node);
 	if (!match) {
@@ -7618,14 +7625,14 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 		       sizeof(msm_common_dai_links));
 		total_links += ARRAY_SIZE(msm_common_dai_links);
 
-		/*rc = of_property_read_u32(dev->of_node,
+		rc = of_property_read_u32(dev->of_node,
 				"qcom,wsa-max-devs", &wsa_max_devs);
 		if (rc) {
 			dev_info(dev,
 				"%s: wsa-max-devs property missing in DT %s, ret = %d\n",
 				 __func__, dev->of_node->full_name, rc);
 			wsa_max_devs = 0;
-		}*/
+		}
 		if (!wsa_max_devs) {
 			memcpy(msm_lahaina_dai_links + total_links,
 				msm_bolero_fe_stub_dai_links,
@@ -7671,7 +7678,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 		rc = of_property_read_u32(dev->of_node, "qcom,mi2s-audio-intf",
 					  &mi2s_audio_intf);
 		if (rc) {
-			dev_err(dev, "%s: No DT match MI2S audio interface\n",
+			dev_dbg(dev, "%s: No DT match MI2S audio interface\n",
 				__func__);
 		} else {
 			if (mi2s_audio_intf) {
@@ -7687,7 +7694,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 					  "qcom,auxpcm-audio-intf",
 					  &val);
 		if (rc) {
-			dev_err(dev, "%s: No DT match Aux PCM interface\n",
+			dev_dbg(dev, "%s: No DT match Aux PCM interface\n",
 				__func__);
 		} else {
 			if (val) {
@@ -7700,6 +7707,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 		}
 #endif
 
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 		rc = of_property_read_u32(dev->of_node,
 					   "qcom,ext-disp-audio-rx", &val);
 		if (!rc && val) {
@@ -7710,8 +7718,9 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 			       sizeof(ext_disp_be_dai_link));
 			total_links += ARRAY_SIZE(ext_disp_be_dai_link);
 		}
+#endif
 
-		/*rc = of_property_read_u32(dev->of_node, "qcom,wcn-bt", &val);
+		rc = of_property_read_u32(dev->of_node, "qcom,wcn-bt", &val);
 		if (!rc && val) {
 			dev_dbg(dev, "%s(): WCN BT support present\n",
 				__func__);
@@ -7719,7 +7728,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 			       msm_wcn_be_dai_links,
 			       sizeof(msm_wcn_be_dai_links));
 			total_links += ARRAY_SIZE(msm_wcn_be_dai_links);
-		}*/
+		}
 
 		rc = of_property_read_u32(dev->of_node, "qcom,afe-rxtx-lb",
 				&val);
@@ -7734,7 +7743,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 		rc = of_property_read_u32(dev->of_node, "qcom,wcn-btfm",
 					  &wcn_btfm_intf);
 		if (rc) {
-			dev_err(dev, "%s: No DT match wcn btfm interface\n",
+			dev_dbg(dev, "%s: No DT match wcn btfm interface\n",
 				__func__);
 		} else {
 			if (wcn_btfm_intf) {
@@ -7771,73 +7780,61 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 	return card;
 }
 
-static int msm_int_wsa883x_init(struct snd_soc_pcm_runtime* rtd)
+static int msm_int_wsa_init(struct snd_soc_pcm_runtime *rtd)
 {
 	u8 spkleft_ports[WSA883X_MAX_SWR_PORTS] = {0, 1, 2, 3};
 	u8 spkright_ports[WSA883X_MAX_SWR_PORTS] = {0, 1, 2, 3};
 	u8 spkleft_port_types[WSA883X_MAX_SWR_PORTS] = {SPKR_L, SPKR_L_COMP,
-		SPKR_L_BOOST, SPKR_L_VI};
+						SPKR_L_BOOST, SPKR_L_VI};
 	u8 spkright_port_types[WSA883X_MAX_SWR_PORTS] = {SPKR_R, SPKR_R_COMP,
-		SPKR_R_BOOST, SPKR_R_VI};
+						SPKR_R_BOOST, SPKR_R_VI};
 	unsigned int ch_rate[WSA883X_MAX_SWR_PORTS] = {SWR_CLK_RATE_2P4MHZ, SWR_CLK_RATE_0P6MHZ,
-		SWR_CLK_RATE_0P3MHZ, SWR_CLK_RATE_1P2MHZ};
+							SWR_CLK_RATE_0P3MHZ, SWR_CLK_RATE_1P2MHZ};
 	unsigned int ch_mask[WSA883X_MAX_SWR_PORTS] = {0x1, 0xF, 0x3, 0x3};
 	struct snd_soc_component *component = NULL;
+	struct snd_soc_dapm_context *dapm = NULL;
 	struct msm_asoc_mach_data *pdata =
-		snd_soc_card_get_drvdata(rtd->card);
+				snd_soc_card_get_drvdata(rtd->card);
+	int wsa_active_devs = 0;
 
-	pr_debug("%s Entered \n",__func__);
-	if (pdata->wsa_max_devs > 0) {
+        if (pdata->wsa_max_devs > 0) {
 		component = snd_soc_rtdcom_lookup(rtd, "wsa-codec.1");
-		if (!component) {
-			pr_debug("%s: wsa-codec.1 component is NULL\n", __func__);
-			component = snd_soc_rtdcom_lookup(rtd, "wsa-codec.2");
-			if (!component) {
-				pr_err("%s: wsa-codec.2 component is NULL\n", __func__);
-				return -EINVAL;
-			}
-			wsa883x_set_channel_map(component, &spkright_ports[0],
-					WSA883X_MAX_SWR_PORTS, &ch_mask[0],
-					&ch_rate[0], &spkright_port_types[0]);
+		if (component) {
+			dapm = snd_soc_component_get_dapm(component);
 
-			wsa883x_codec_info_create_codec_entry(pdata->codec_root,
-					component);
-		} else {
 			wsa883x_set_channel_map(component, &spkleft_ports[0],
 					WSA883X_MAX_SWR_PORTS, &ch_mask[0],
-                                        &ch_rate[0], &spkleft_port_types[0]);
+					&ch_rate[0], &spkleft_port_types[0]);
 
 			wsa883x_codec_info_create_codec_entry(pdata->codec_root,
-					component);
+								component);
+			wsa_active_devs++;
+		} else {
+			pr_info("%s: wsa-codec.1 component is NULL\n", __func__);
 		}
 	}
 
-	/* If current platform has more than one WSA */
-	if (pdata->wsa_max_devs > 1) {
-		pr_debug("%s wsa-codec.2 ",__func__);
+        /* If current platform has more than one WSA */
+        if (pdata->wsa_max_devs > wsa_active_devs) {
 		component = snd_soc_rtdcom_lookup(rtd, "wsa-codec.2");
 		if (!component) {
 			pr_err("%s: wsa-codec.2 component is NULL\n", __func__);
+			pr_err("%s: %d WSA is found. Expect %d WSA.",
+				__func__, wsa_active_devs, pdata->wsa_max_devs);
 			return -EINVAL;
 		}
+
+		dapm = snd_soc_component_get_dapm(component);
 
 		wsa883x_set_channel_map(component, &spkright_ports[0],
 				WSA883X_MAX_SWR_PORTS, &ch_mask[0],
 				&ch_rate[0], &spkright_port_types[0]);
 
 		wsa883x_codec_info_create_codec_entry(pdata->codec_root,
-				component);
+							component);
 	}
 
-	pr_debug("%s msm_common_dai_link_init  \n",__func__);
-	msm_common_dai_link_init(rtd);
-
 	return 0;
-}
-
-static int msm_int_wsa_init(struct snd_soc_pcm_runtime *rtd)
-{
-	return msm_int_wsa883x_init(rtd);
 }
 
 static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
@@ -7850,8 +7847,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	struct snd_info_entry *entry;
 	struct snd_card *card = NULL;
 	struct msm_asoc_mach_data *pdata;
-	void *mbhc_calibration = NULL;
-	bool is_wcd937x = false;
 
 	pdata = snd_soc_card_get_drvdata(rtd->card);
 	if(!pdata)
@@ -7924,9 +7919,8 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	bolero_register_wake_irq(component, false);
 
 	if (pdata->wcd_disabled) {
-		bolero_set_port_map(bolero_component,
-			ARRAY_SIZE(sm_port_map), sm_port_map);
-		goto done;
+		codec_reg_done = true;
+		return 0;
 	}
 	component = snd_soc_rtdcom_lookup(rtd, WCD938X_DRV_NAME);
 	if (!component) {
@@ -7935,10 +7929,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 			pr_err("%s component is NULL\n", __func__);
 			return -EINVAL;
 		}
-		pr_err("%s is_wcd937x  is true \n",__func__);
-		is_wcd937x = true;
-	} else {
-		pr_debug("%s wcd938x is true \n",__func__);
 	}
 	dapm = snd_soc_component_get_dapm(component);
 	card = component->card->snd_card;
@@ -7957,20 +7947,16 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	    strlen(WCD937X_DRV_NAME))) {
 		wcd937x_info_create_codec_entry(pdata->codec_root, component);
 		codec_variant = wcd937x_get_codec_variant(component);
-		dev_err(component->dev, "%s: variant %d\n",
+		dev_dbg(component->dev, "%s: variant %d\n",
 			 __func__, codec_variant);
-		if (codec_variant == WCD9370_VARIANT) {
-			dev_err(component->dev, "%s: WCD9370_VARIANT \n",  __func__);
+		if (codec_variant == WCD9370_VARIANT)
 			ret = snd_soc_add_component_controls(component,
 				msm_int_wcd9370_snd_controls,
 				ARRAY_SIZE(msm_int_wcd9370_snd_controls));
-		}
-		else if (codec_variant == WCD9375_VARIANT) {
-			dev_err(component->dev, "%s: WCD9375_VARIANT \n",  __func__);
+		else if (codec_variant == WCD9375_VARIANT)
 			ret = snd_soc_add_component_controls(component,
 				msm_int_wcd9375_snd_controls,
 				ARRAY_SIZE(msm_int_wcd9375_snd_controls));
-		}
 		bolero_set_port_map(bolero_component,
 			ARRAY_SIZE(sm_port_map_wcd937x), sm_port_map_wcd937x);
 	} else if (!strncmp(component->driver->name, WCD938X_DRV_NAME,
@@ -7978,20 +7964,17 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 		wcd938x_info_create_codec_entry(pdata->codec_root, component);
 
 		codec_variant = wcd938x_get_codec_variant(component);
-		dev_err(component->dev, "%s: variant %d\n",
+		dev_dbg(component->dev, "%s: variant %d\n",
 			 __func__, codec_variant);
-		if (codec_variant == WCD9380) {
-			dev_err(component->dev, "%s: WCD9380_VARIANT \n",  __func__);
+		if (codec_variant == WCD9380)
 			ret = snd_soc_add_component_controls(component,
 				msm_int_wcd9380_snd_controls,
 				ARRAY_SIZE(msm_int_wcd9380_snd_controls));
-		}
-		else if (codec_variant == WCD9385) {
-			dev_err(component->dev, "%s: WCD9385_VARIANT \n",  __func__);
+		else if (codec_variant == WCD9385)
 			ret = snd_soc_add_component_controls(component,
 				msm_int_wcd9385_snd_controls,
 				ARRAY_SIZE(msm_int_wcd9385_snd_controls));
-		}
+
 		if ((strnstr(rtd->card->name, "shima", strlen(rtd->card->name))
 		    != NULL) || (strnstr(rtd->card->name, "yupik",
 		    strlen(rtd->card->name)) != NULL))
@@ -8012,36 +7995,8 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 		return ret;
 	}
 
-done:
 	codec_reg_done = true;
-	msm_common_dai_link_init(rtd);
-	pr_err("%s : codec_reg_done = true \n",__func__);
-
-	mbhc_calibration = def_wcd_mbhc_cal();
-	if (!mbhc_calibration)
-		return -ENOMEM;
-	wcd_mbhc_cfg.calibration = mbhc_calibration;
-	if (!is_wcd937x) {
-		pr_debug("%s wcd938x_mbhc_hs_detect  ",__func__);
-		ret = wcd938x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
-	}
-	else {
-		pr_debug("%s wcd937x_mbhc_hs_detect  ",__func__);
-		ret = wcd937x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
-	}
-	if (ret) {
-		dev_err(component->dev, "%s: mbhc hs detect failed, err:%d\n",
-				__func__, ret);
-		goto err_hs_detect;
-	}
 	return 0;
-
-err_hs_detect:
-	kfree(mbhc_calibration);
-	return ret;
-
-	msm_common_dai_link_init(rtd);
-        return 0;
 }
 
 static void msm_i2s_auxpcm_init(struct platform_device *pdev)
@@ -8069,7 +8024,7 @@ static void msm_i2s_auxpcm_init(struct platform_device *pdev)
 		}
 	}
 }
-#if 0
+
 static void msm_i2s_auxpcm_deinit(void)
 {
 	int count = 0;
@@ -8081,7 +8036,6 @@ static void msm_i2s_auxpcm_deinit(void)
 		mi2s_intf_conf[count].audio_core_vote = false;
 	}
 }
-#endif
 
 static int lahaina_ssr_enable(struct device *dev, void *data)
 {
@@ -8100,8 +8054,10 @@ static int lahaina_ssr_enable(struct device *dev, void *data)
 		dev_dbg(dev, "%s: TODO \n", __func__);
 	}
 
-	snd_card_notify_user(SND_CARD_STATUS_ONLINE);
-        dev_err(dev, "%s: setting snd_card to ONLINE\n", __func__);
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+	snd_soc_card_change_online_state(card, 1);
+#endif /* CONFIG_AUDIO_QGKI */
+	dev_dbg(dev, "%s: setting snd_card to ONLINE\n", __func__);
 
 err:
 	return ret;
@@ -8118,7 +8074,9 @@ static void lahaina_ssr_disable(struct device *dev, void *data)
 	}
 
 	dev_dbg(dev, "%s: setting snd_card to OFFLINE\n", __func__);
-	snd_card_notify_user(SND_CARD_STATUS_OFFLINE);
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+	snd_soc_card_change_online_state(card, 0);
+#endif /* CONFIG_AUDIO_QGKI */
 
 	if (!strcmp(card->name, "lahaina-stub-snd-card")) {
 		/* TODO */
@@ -8273,62 +8231,14 @@ static void parse_cps_configuration(struct platform_device *pdev,
 	}
 }
 
-struct msm_common_pdata *msm_common_get_pdata(struct snd_soc_card *card)
-{
-	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
-
-	if (!pdata)
-		return NULL;
-
-	return pdata->common_pdata;
-}
-
-void msm_common_set_pdata(struct snd_soc_card *card,
-				struct msm_common_pdata *common_pdata)
-{
-	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
-
-	if (!pdata)
-		return;
-
-	pdata->common_pdata = common_pdata;
-}
-
-static void qcom_check_hostless(void *data, struct snd_pcm_substream *substream, bool *no_buffer)
-{
-	if (!substream || !substream->pcm) return;
-
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-
-	if (!rtd)
-		return;
-
-	if (rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE1 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE2 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM1 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM2 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM3 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM4 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM5 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM6 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM7) {
-		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
-		*no_buffer = true;
-	}
-	else if (!strcmp(rtd->dai_link->stream_name, "Secondary MI2S_TX Hostless Capture")) {
-		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
-		*no_buffer = true;
-	}
-}
-
 static int msm_asoc_machine_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = NULL;
 	struct msm_asoc_mach_data *pdata = NULL;
 	const char *mbhc_audio_jack_type = NULL;
 	int ret = 0;
+	uint index = 0;
 	struct clk *lpass_audio_hw_vote = NULL;
-	uint32_t index = 0;
 
 	if (!pdev->dev.of_node) {
 		dev_err(&pdev->dev, "%s: No platform supplied from device tree\n", __func__);
@@ -8341,22 +8251,14 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	of_property_read_u32(pdev->dev.of_node,
+				"qcom,lito-is-v2-enabled",
+				&pdata->lito_v2_enabled);
+
+	of_property_read_u32(pdev->dev.of_node,
 				"qcom,wcd-disabled",
 				&pdata->wcd_disabled);
 
-	pr_err("%s &pdata->wcd_disabled = %d \n",__func__, pdata->wcd_disabled);
-	/* Get maximum WSA device count for this platform */
-	ret = of_property_read_u32(pdev->dev.of_node,
-				   "qcom,wsa-max-devs", &pdata->wsa_max_devs);
-	if (ret) {
-		dev_info(&pdev->dev,
-			 "%s: wsa-max-devs property missing in DT %s, ret = %d\n",
-			 __func__, pdev->dev.of_node->full_name, ret);
-		pdata->wsa_max_devs = 0;
-	}
-	pr_err("%s: pdata->wsa_max_devs = %d \n",__func__, pdata->wsa_max_devs);
-
-	card = populate_snd_card_dailinks(&pdev->dev, pdata->wsa_max_devs);
+	card = populate_snd_card_dailinks(&pdev->dev);
 	if (!card) {
 		dev_err(&pdev->dev, "%s: Card uninitialized\n", __func__);
 		ret = -EINVAL;
@@ -8387,10 +8289,18 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		goto err;
 	}
 
+        /* Get maximum WSA device count for this platform */
+        ret = of_property_read_u32(pdev->dev.of_node,
+                                   "qcom,wsa-max-devs", &pdata->wsa_max_devs);
+        if (ret) {
+                dev_info(&pdev->dev,
+                         "%s: wsa-max-devs property missing in DT %s, ret = %d\n",
+                         __func__, pdev->dev.of_node->full_name, ret);
+                pdata->wsa_max_devs = 0;
+        }
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
-		pr_err("%s: devm_snd_soc_register_card -EPROBE_DEFER\n",__func__);
 		if (codec_reg_done)
 			ret = -EINVAL;
 		goto err;
@@ -8472,13 +8382,11 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (wcd_mbhc_cfg.enable_usbc_analog)
 		wcd_mbhc_cfg.swap_gnd_mic = msm_usbc_swap_gnd_mic;
 
-#if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 	pdata->fsa_handle = of_parse_phandle(pdev->dev.of_node,
 					"fsa4480-i2c-handle", 0);
 	if (!pdata->fsa_handle)
 		dev_dbg(&pdev->dev, "property %s not detected in node %s\n",
 			"fsa4480-i2c-handle", pdev->dev.of_node->full_name);
-#endif
 
 	msm_i2s_auxpcm_init(pdev);
 	pdata->dmic01_gpio_p = of_parse_phandle(pdev->dev.of_node,
@@ -8527,23 +8435,15 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	pdata->lpass_audio_hw_vote = lpass_audio_hw_vote;
 	pdata->core_audio_vote_count = 0;
 
-
-	pr_err("%s is_initial_boot is true ", __func__);
-	is_initial_boot = true;
-
 	ret = msm_audio_ssr_register(&pdev->dev);
 	if (ret)
 		pr_err("%s: Registration with SND event FWK failed ret = %d\n",
-				__func__, ret);
+			__func__, ret);
+
+	is_initial_boot = true;
 
 	/* Add QoS request for audio tasks */
 	msm_audio_add_qos_request();
-
-	/* change card status to ONLINE */
-	dev_err(&pdev->dev, "%s: setting snd_card to ONLINE\n", __func__);
-	snd_card_set_card_status(SND_CARD_STATUS_ONLINE);
-
-	register_trace_android_vh_snd_pcm_check_no_buffer(qcom_check_hostless, NULL);
 
 	return 0;
 err:
@@ -8551,31 +8451,16 @@ err:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void msm_asoc_machine_remove(struct platform_device *pdev)
-#else
 static int msm_asoc_machine_remove(struct platform_device *pdev)
-#endif
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
-	struct msm_asoc_mach_data *pdata = NULL;
-	struct msm_common_pdata *common_pdata = NULL;
 
-	if (card)
-		pdata = snd_soc_card_get_drvdata(card);
-
-	if (pdata)
-		common_pdata = pdata->common_pdata;
-
-	msm_common_snd_deinit(common_pdata);
-	msm_audio_remove_qos_request();
 	snd_event_master_deregister(&pdev->dev);
 	snd_soc_unregister_card(card);
-	unregister_trace_android_vh_snd_pcm_check_no_buffer(qcom_check_hostless, NULL);
+	msm_i2s_auxpcm_deinit();
+	msm_audio_remove_qos_request();
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 
 static struct platform_driver lahaina_asoc_machine_driver = {
@@ -8589,19 +8474,7 @@ static struct platform_driver lahaina_asoc_machine_driver = {
 	.probe = msm_asoc_machine_probe,
 	.remove = msm_asoc_machine_remove,
 };
-
-static int __init msm_asoc_machine_init(void)
-{
-	snd_card_sysfs_init();
-	return platform_driver_register(&lahaina_asoc_machine_driver);
-}
-module_init(msm_asoc_machine_init);
-
-static void __exit msm_asoc_machine_exit(void)
-{
-	platform_driver_unregister(&lahaina_asoc_machine_driver);
-}
-module_exit(msm_asoc_machine_exit);
+module_platform_driver(lahaina_asoc_machine_driver);
 
 MODULE_SOFTDEP("pre: bt_fm_slim");
 MODULE_DESCRIPTION("ALSA SoC msm");

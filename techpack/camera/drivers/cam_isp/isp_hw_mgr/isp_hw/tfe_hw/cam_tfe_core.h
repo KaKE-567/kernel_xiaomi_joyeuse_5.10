@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
  */
 
 
 #ifndef _CAM_TFE_CORE_H_
 #define _CAM_TFE_CORE_H_
 
-#include <linux/spinlock_types.h>
+#include <linux/spinlock.h>
 #include "cam_hw_intf.h"
 #include "cam_tfe_bus.h"
 #include "cam_tfe_hw_intf.h"
@@ -25,10 +25,8 @@
 #define CAM_TFE_MAX_REG_DUMP_ENTRIES  20
 #define CAM_TFE_MAX_LUT_DUMP_ENTRIES  10
 
-#define CAM_TFE_MAX_CLC               40
+#define CAM_TFE_MAX_CLC               30
 #define CAM_TFE_CLC_NAME_LENGTH_MAX   32
-#define CAM_TFE_MAX_DEBUG_REG         10
-#define CAM_TFE_MAX_PERF_CNT           2
 
 /*we take each word as uint32_t, for dumping uint64_t count as 2 words
  * soc index
@@ -69,15 +67,6 @@ struct cam_tfe_reg_dump_data {
 		lut_entry[CAM_TFE_MAX_LUT_DUMP_ENTRIES];
 };
 
-struct cam_tfe_top_reg_perf_cfg {
-	uint32_t perf_cnt_cfg;
-	uint32_t perf_pixel_count;
-	uint32_t perf_line_count;
-	uint32_t perf_stall_count;
-	uint32_t perf_always_count;
-	uint32_t perf_count_status;
-};
-
 struct cam_tfe_top_reg_offset_common {
 	uint32_t hw_version;
 	uint32_t hw_capability;
@@ -97,19 +86,22 @@ struct cam_tfe_top_reg_offset_common {
 	uint32_t violation_status;
 	uint32_t stats_throttle_cnt_cfg_0;
 	uint32_t stats_throttle_cnt_cfg_1;
-	uint32_t num_debug_reg;
-	uint32_t debug_reg[CAM_TFE_MAX_DEBUG_REG];
+	uint32_t debug_0;
+	uint32_t debug_1;
+	uint32_t debug_2;
+	uint32_t debug_3;
 	uint32_t debug_cfg;
-	uint32_t num_perf_cfg;
-	struct   cam_tfe_top_reg_perf_cfg perf_cfg[CAM_TFE_MAX_PERF_CNT];
+	uint32_t perf_cnt_cfg;
+	uint32_t perf_pixel_count;
+	uint32_t perf_line_count;
+	uint32_t perf_stall_count;
+	uint32_t perf_always_count;
+	uint32_t perf_count_status;
 
 	/*reg data */
 	uint32_t diag_min_hbi_error_shift;
 	uint32_t diag_neq_hbi_shift;
 	uint32_t diag_sensor_hbi_mask;
-
-	/* configuration */
-	bool serializer_supported;
 };
 
 struct cam_tfe_camif_reg {
@@ -166,10 +158,6 @@ struct cam_tfe_camif_reg_data {
 	uint32_t     perf_client_sel_shift;
 	uint32_t     perf_window_start_shift;
 	uint32_t     perf_window_end_shift;
-
-	uint32_t     ai_c_srl_en_shift;
-	uint32_t     ds16_c_srl_en_shift;
-	uint32_t     ds4_c_srl_en_shift;
 };
 
 struct cam_tfe_camif_hw_info {

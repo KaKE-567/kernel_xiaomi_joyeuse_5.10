@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/platform_device.h>
-#include <linux/bitops.h>
 #include <linux/clk.h>
 #include <linux/pm_runtime.h>
-#include <linux/version.h>
 #include <sound/soc.h>
 #include <sound/pcm.h>
 #include <sound/pcm_params.h>
@@ -333,25 +331,6 @@ enum {
 	BAND_MAX,
 };
 
-#define RX_MACRO_IIR_FILTER_SIZE (sizeof(u32) * BAND_MAX)
-struct rx_macro_iir_filter_ctl {
-	unsigned int iir_idx;
-	unsigned int band_idx;
-	struct soc_bytes_ext bytes_ext;
-};
-
-#define RX_MACRO_IIR_FILTER_CTL(xname, iidx, bidx) \
-{	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
-	.info = rx_macro_iir_filter_info, \
-	.get = rx_macro_iir_band_audio_mixer_get, \
-	.put = rx_macro_iir_band_audio_mixer_put, \
-	.private_value = (unsigned long)&(struct rx_macro_iir_filter_ctl) { \
-		.iir_idx = iidx, \
-		.band_idx = bidx, \
-		.bytes_ext = {.max = RX_MACRO_IIR_FILTER_SIZE, }, \
-	} \
-}
-
 struct rx_macro_idle_detect_config {
 	u8 hph_idle_thr;
 	u8 hph_idle_detect_en;
@@ -378,16 +357,10 @@ static int rx_macro_core_vote(void *handle, bool enable);
 static int rx_macro_hw_params(struct snd_pcm_substream *substream,
 			       struct snd_pcm_hw_params *params,
 			       struct snd_soc_dai *dai);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int rx_macro_get_channel_map( const struct snd_soc_dai *dai,
+static int rx_macro_get_channel_map(struct snd_soc_dai *dai,
 				unsigned int *tx_num, unsigned int *tx_slot,
 				unsigned int *rx_num, unsigned int *rx_slot);
-#else
-static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
-#endif
-static int rx_macro_mute_stream(struct snd_soc_dai *dai, int mute, int stream);
+static int rx_macro_digital_mute(struct snd_soc_dai *dai, int mute);
 static int rx_macro_int_dem_inp_mux_put(struct snd_kcontrol *kcontrol,
 				     struct snd_ctl_elem_value *ucontrol);
 static int rx_macro_mux_get(struct snd_kcontrol *kcontrol,
@@ -492,7 +465,6 @@ struct rx_macro_priv {
 	u16 default_clk_id;
 	int8_t rx0_gain_val;
 	int8_t rx1_gain_val;
-	u32 rx_macro_wsa_slv;
 };
 
 static struct snd_soc_dai_driver rx_macro_dai[];
@@ -686,7 +658,7 @@ static const struct snd_kcontrol_new rx_mix_tx0_mux =
 static struct snd_soc_dai_ops rx_macro_dai_ops = {
 	.hw_params = rx_macro_hw_params,
 	.get_channel_map = rx_macro_get_channel_map,
-	.mute_stream = rx_macro_mute_stream,
+	.digital_mute = rx_macro_digital_mute,
 };
 
 static struct snd_soc_dai_driver rx_macro_dai[] = {
@@ -986,9 +958,9 @@ static int rx_macro_set_prim_interpolator_rate(struct snd_soc_dai *dai,
 		for (j = 0; j < INTERP_MAX; j++) {
 			int_mux_cfg1 = int_mux_cfg0 + 4;
 
-			int_mux_cfg0_val = snd_soc_component_read(
+			int_mux_cfg0_val = snd_soc_component_read32(
 						component, int_mux_cfg0);
-			int_mux_cfg1_val = snd_soc_component_read(
+			int_mux_cfg1_val = snd_soc_component_read32(
 						component, int_mux_cfg1);
 			inp0_sel = int_mux_cfg0_val & 0x0F;
 			inp1_sel = (int_mux_cfg0_val >> 4) & 0x0F;
@@ -1014,7 +986,7 @@ static int rx_macro_set_prim_interpolator_rate(struct snd_soc_dai *dai,
 					BOLERO_CDC_RX_IIR_INP_MUX_IIR0_MIX_CFG0
 					+ 4 * k;
 					iir_mux_cfg_val =
-					snd_soc_component_read(component,
+					snd_soc_component_read32(component,
 						iir_mux_cfg) & 0x1F;
 
 					if (iir_mux_cfg_val == int_1_mix1_inp
@@ -1040,7 +1012,7 @@ static int rx_macro_set_prim_interpolator_rate(struct snd_soc_dai *dai,
 					BOLERO_CDC_RX_IIR_INP_MUX_IIR1_MIX_CFG0
 					+ 4 * k;
 					iir_mux_cfg_val =
-					snd_soc_component_read(
+					snd_soc_component_read32(
 					component, iir_mux_cfg) & 0x1F;
 
 					if (iir_mux_cfg_val == int_1_mix1_inp
@@ -1093,7 +1065,7 @@ static int rx_macro_set_mix_interpolator_rate(struct snd_soc_dai *dai,
 
 		int_mux_cfg1 = BOLERO_CDC_RX_INP_MUX_RX_INT0_CFG1;
 		for (j = 0; j < INTERP_MAX; j++) {
-			int_mux_cfg1_val = snd_soc_component_read(
+			int_mux_cfg1_val = snd_soc_component_read32(
 						component, int_mux_cfg1) &
 						0x0F;
 			if (int_mux_cfg1_val == int_2_inp +
@@ -1201,15 +1173,9 @@ static int rx_macro_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int rx_macro_get_channel_map( const struct snd_soc_dai *dai,
-                                unsigned int *tx_num, unsigned int *tx_slot,
-                                unsigned int *rx_num, unsigned int *rx_slot)
-#else
-static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
-                                unsigned int *tx_num, unsigned int *tx_slot,
-                                unsigned int *rx_num, unsigned int *rx_slot)
-#endif
+static int rx_macro_get_channel_map(struct snd_soc_dai *dai,
+				unsigned int *tx_num, unsigned int *tx_slot,
+				unsigned int *rx_num, unsigned int *rx_slot)
 {
 	struct snd_soc_component *component = dai->component;
 	struct device *rx_dev = NULL;
@@ -1247,9 +1213,9 @@ static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
 		if ((ch_mask & 0x10) || (ch_mask & 0x20))
 			ch_mask = 0x1;
 		*rx_slot = ch_mask;
-		*rx_num = hweight_long(ch_mask);
+		*rx_num = rx_priv->active_ch_cnt[dai->id];
 		dev_dbg(rx_priv->dev,
-			"%s: dai->id:%d, ch_mask:0x%x, active_ch_cnt:%d active_mask: 0x%lx\n",
+			"%s: dai->id:%d, ch_mask:0x%x, active_ch_cnt:%d active_mask: 0x%x\n",
 			__func__, dai->id, *rx_slot, *rx_num, rx_priv->active_ch_mask[dai->id]);
 		break;
 	case RX_MACRO_AIF5_PB:
@@ -1267,7 +1233,7 @@ static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
 			__func__, dai->id, *rx_slot, *rx_num);
 		break;
 	case RX_MACRO_AIF_ECHO:
-		val = snd_soc_component_read(component,
+		val = snd_soc_component_read32(component,
 			BOLERO_CDC_RX_INP_MUX_RX_MIX_CFG4);
 		if (val & RX_MACRO_EC_MIX_TX0_MASK) {
 			mask |= 0x1;
@@ -1277,7 +1243,7 @@ static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
 			mask |= 0x2;
 			cnt++;
 		}
-		val = snd_soc_component_read(component,
+		val = snd_soc_component_read32(component,
 			BOLERO_CDC_RX_INP_MUX_RX_MIX_CFG5);
 		if (val & RX_MACRO_EC_MIX_TX2_MASK) {
 			mask |= 0x4;
@@ -1293,7 +1259,7 @@ static int rx_macro_get_channel_map( struct snd_soc_dai *dai,
 	return 0;
 }
 
-static int rx_macro_mute_stream(struct snd_soc_dai *dai, int mute, int stream)
+static int rx_macro_digital_mute(struct snd_soc_dai *dai, int mute)
 {
 	struct snd_soc_component *component = dai->component;
 	struct device *rx_dev = NULL;
@@ -1324,11 +1290,11 @@ static int rx_macro_mute_stream(struct snd_soc_dai *dai, int mute, int stream)
 			dsm_reg = BOLERO_CDC_RX_RX2_RX_PATH_DSM_CTL;
 		int_mux_cfg0 = BOLERO_CDC_RX_INP_MUX_RX_INT0_CFG0 + j * 8;
 		int_mux_cfg1 = int_mux_cfg0 + 4;
-		int_mux_cfg0_val = snd_soc_component_read(component,
+		int_mux_cfg0_val = snd_soc_component_read32(component,
 							int_mux_cfg0);
-		int_mux_cfg1_val = snd_soc_component_read(component,
+		int_mux_cfg1_val = snd_soc_component_read32(component,
 							int_mux_cfg1);
-		if (snd_soc_component_read(component, dsm_reg) & 0x01) {
+		if (snd_soc_component_read32(component, dsm_reg) & 0x01) {
 			if (int_mux_cfg0_val || (int_mux_cfg1_val & 0xF0))
 				snd_soc_component_update_bits(component,
 							reg, 0x20, 0x20);
@@ -1340,11 +1306,7 @@ static int rx_macro_mute_stream(struct snd_soc_dai *dai, int mute, int stream)
 			}
 		}
 	}
-
-	if (rx_priv->rx_macro_wsa_slv)
-		bolero_rx_pa_on(rx_dev);
-	break;
-
+		break;
 	default:
 		break;
 	}
@@ -1513,7 +1475,7 @@ static int rx_macro_event_handler(struct snd_soc_component *component,
 		reg = BOLERO_CDC_RX_COMPANDER0_CTL0 +
 				(rx_idx * RX_MACRO_COMP_OFFSET);
 		snd_soc_component_write(component, reg,
-				snd_soc_component_read(component, reg));
+				snd_soc_component_read32(component, reg));
 		break;
 	case BOLERO_MACRO_EVT_IMPED_TRUE:
 		rx_macro_wcd_clsh_imped_config(component, data, true);
@@ -1569,9 +1531,9 @@ static int rx_macro_event_handler(struct snd_soc_component *component,
 		bolero_rsc_clk_reset(rx_dev, RX_CORE_CLK);
 		break;
 	case BOLERO_MACRO_EVT_RX_PA_GAIN_UPDATE:
-		rx_priv->rx0_gain_val = snd_soc_component_read(component,
+		rx_priv->rx0_gain_val = snd_soc_component_read32(component,
 					BOLERO_CDC_RX_RX0_RX_VOL_CTL);
-		rx_priv->rx1_gain_val = snd_soc_component_read(component,
+		rx_priv->rx1_gain_val = snd_soc_component_read32(component,
 					BOLERO_CDC_RX_RX1_RX_VOL_CTL);
 		if (data) {
 			/* Reduce gain by half only if its greater than -6DB */
@@ -1664,7 +1626,7 @@ static int rx_macro_set_idle_detect_thr(struct snd_soc_component *component,
 	if (path_type == INTERP_MIX_PATH) {
 		mux_reg = BOLERO_CDC_RX_INP_MUX_RX_INT0_CFG1 +
 						2 * interp;
-		mux_reg_val = snd_soc_component_read(component, mux_reg) &
+		mux_reg_val = snd_soc_component_read32(component, mux_reg) &
 				0x0f;
 
 		if ((mux_reg_val >= INTn_2_INP_SEL_RX0) &&
@@ -1677,7 +1639,7 @@ static int rx_macro_set_idle_detect_thr(struct snd_soc_component *component,
 	if (path_type == INTERP_MAIN_PATH) {
 		mux_reg = BOLERO_CDC_RX_INP_MUX_RX_INT1_CFG0 +
 			  2 * (interp - 1);
-		mux_reg_val = snd_soc_component_read(component, mux_reg) &
+		mux_reg_val = snd_soc_component_read32(component, mux_reg) &
 				0x0f;
 		i = RX_MACRO_INTERP_MUX_NUM_INPUTS;
 
@@ -1689,7 +1651,7 @@ static int rx_macro_set_idle_detect_thr(struct snd_soc_component *component,
 				num_ports++;
 			}
 			mux_reg_val =
-				(snd_soc_component_read(component, mux_reg) &
+				(snd_soc_component_read32(component, mux_reg) &
 					0xf0) >> 4;
 			mux_reg += 1;
 			i--;
@@ -1775,7 +1737,7 @@ static int rx_macro_enable_mix_path(struct snd_soc_dapm_widget *w,
 		break;
 	case SND_SOC_DAPM_POST_PMU:
 		snd_soc_component_write(component, gain_reg,
-			snd_soc_component_read(component, gain_reg));
+			snd_soc_component_read32(component, gain_reg));
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		/* Clk Disable */
@@ -1799,8 +1761,8 @@ static bool rx_macro_adie_lb(struct snd_soc_component *component,
 
 	int_mux_cfg0 = BOLERO_CDC_RX_INP_MUX_RX_INT0_CFG0 + interp_idx * 8;
 	int_mux_cfg1 = int_mux_cfg0 + 4;
-	int_mux_cfg0_val = snd_soc_component_read(component, int_mux_cfg0);
-	int_mux_cfg1_val = snd_soc_component_read(component, int_mux_cfg1);
+	int_mux_cfg0_val = snd_soc_component_read32(component, int_mux_cfg0);
+	int_mux_cfg1_val = snd_soc_component_read32(component, int_mux_cfg1);
 
 	int_n_inp0 = int_mux_cfg0_val & 0x0F;
 	if (int_n_inp0 == INTn_1_INP_SEL_DEC0 ||
@@ -1864,7 +1826,7 @@ static int rx_macro_enable_main_path(struct snd_soc_dapm_widget *w,
 		break;
 	case SND_SOC_DAPM_POST_PMU:
 		snd_soc_component_write(component, gain_reg,
-			snd_soc_component_read(component, gain_reg));
+			snd_soc_component_read32(component, gain_reg));
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		rx_macro_enable_interp_clk(component, event, w->shift);
@@ -1895,7 +1857,7 @@ static int rx_macro_config_compander(struct snd_soc_component *component,
 					(comp * RX_MACRO_RX_PATH_OFFSET);
 	rx0_path_ctl_reg = BOLERO_CDC_RX_RX0_RX_PATH_CTL +
 					(comp * RX_MACRO_RX_PATH_OFFSET);
-	pcm_rate = (snd_soc_component_read(component, rx0_path_ctl_reg)
+	pcm_rate = (snd_soc_component_read32(component, rx0_path_ctl_reg)
 						& 0x0F);
 	if (pcm_rate < 0x06)
 		val = 0x03;
@@ -2213,7 +2175,7 @@ static int rx_macro_get_compander(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	int comp = ((struct soc_mixer_control *)
+	int comp = ((struct soc_multi_mixer_control *)
 		    kcontrol->private_value)->shift;
 	struct device *rx_dev = NULL;
 	struct rx_macro_priv *rx_priv = NULL;
@@ -2230,7 +2192,7 @@ static int rx_macro_set_compander(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	int comp = ((struct soc_mixer_control *)
+	int comp = ((struct soc_multi_mixer_control *)
 		    kcontrol->private_value)->shift;
 	int value = ucontrol->value.integer.value[0];
 	struct device *rx_dev = NULL;
@@ -2425,7 +2387,7 @@ static int rx_macro_vbat_bcl_gsm_mode_func_get(struct snd_kcontrol *kcontrol,
 			snd_soc_kcontrol_component(kcontrol);
 
 	ucontrol->value.integer.value[0] =
-		((snd_soc_component_read(
+		((snd_soc_component_read32(
 			component, BOLERO_CDC_RX_BCL_VBAT_CFG) & 0x04) ?
 		  1 : 0);
 
@@ -2910,15 +2872,15 @@ static int rx_macro_iir_enable_audio_mixer_get(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	int iir_idx = ((struct soc_mixer_control *)
+	int iir_idx = ((struct soc_multi_mixer_control *)
 					kcontrol->private_value)->reg;
-	int band_idx = ((struct soc_mixer_control *)
+	int band_idx = ((struct soc_multi_mixer_control *)
 					kcontrol->private_value)->shift;
 	/* IIR filter band registers are at integer multiples of 0x80 */
 	u16 iir_reg = BOLERO_CDC_RX_SIDETONE_IIR0_IIR_CTL + 0x80 * iir_idx;
 
 	ucontrol->value.integer.value[0] = (
-				snd_soc_component_read(component, iir_reg) &
+				snd_soc_component_read32(component, iir_reg) &
 				(1 << band_idx)) != 0;
 
 	dev_dbg(component->dev, "%s: IIR #%d band #%d enable %d\n", __func__,
@@ -2932,9 +2894,9 @@ static int rx_macro_iir_enable_audio_mixer_put(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	int iir_idx = ((struct soc_mixer_control *)
+	int iir_idx = ((struct soc_multi_mixer_control *)
 					kcontrol->private_value)->reg;
-	int band_idx = ((struct soc_mixer_control *)
+	int band_idx = ((struct soc_multi_mixer_control *)
 					kcontrol->private_value)->shift;
 	bool iir_band_en_status = 0;
 	int value = ucontrol->value.integer.value[0];
@@ -2951,7 +2913,7 @@ static int rx_macro_iir_enable_audio_mixer_put(struct snd_kcontrol *kcontrol,
 	snd_soc_component_update_bits(component, iir_reg, (1 << band_idx),
 			    (value << band_idx));
 
-	iir_band_en_status = ((snd_soc_component_read(component, iir_reg) &
+	iir_band_en_status = ((snd_soc_component_read32(component, iir_reg) &
 			      (1 << band_idx)) != 0);
 	dev_dbg(component->dev, "%s: IIR #%d band #%d enable %d\n", __func__,
 		iir_idx, band_idx, iir_band_en_status);
@@ -2970,7 +2932,7 @@ static uint32_t get_iir_band_coeff(struct snd_soc_component *component,
 		((band_idx * BAND_MAX + coeff_idx)
 		* sizeof(uint32_t)) & 0x7F);
 
-	value |= snd_soc_component_read(component,
+	value |= snd_soc_component_read32(component,
 		(BOLERO_CDC_RX_SIDETONE_IIR0_IIR_COEF_B2_CTL + 0x80 * iir_idx));
 
 	snd_soc_component_write(component,
@@ -2978,7 +2940,7 @@ static uint32_t get_iir_band_coeff(struct snd_soc_component *component,
 		((band_idx * BAND_MAX + coeff_idx)
 		* sizeof(uint32_t) + 1) & 0x7F);
 
-	value |= (snd_soc_component_read(component,
+	value |= (snd_soc_component_read32(component,
 			       (BOLERO_CDC_RX_SIDETONE_IIR0_IIR_COEF_B2_CTL +
 				0x80 * iir_idx)) << 8);
 
@@ -2987,7 +2949,7 @@ static uint32_t get_iir_band_coeff(struct snd_soc_component *component,
 		((band_idx * BAND_MAX + coeff_idx)
 		* sizeof(uint32_t) + 2) & 0x7F);
 
-	value |= (snd_soc_component_read(component,
+	value |= (snd_soc_component_read32(component,
 			       (BOLERO_CDC_RX_SIDETONE_IIR0_IIR_COEF_B2_CTL +
 				0x80 * iir_idx)) << 16);
 
@@ -2997,24 +2959,11 @@ static uint32_t get_iir_band_coeff(struct snd_soc_component *component,
 		* sizeof(uint32_t) + 3) & 0x7F);
 
 	/* Mask bits top 2 bits since they are reserved */
-	value |= ((snd_soc_component_read(component,
+	value |= ((snd_soc_component_read32(component,
 				(BOLERO_CDC_RX_SIDETONE_IIR0_IIR_COEF_B2_CTL +
 				 0x80 * iir_idx)) & 0x3F) << 24);
 
 	return value;
-}
-
-static int rx_macro_iir_filter_info(struct snd_kcontrol *kcontrol,
-			struct snd_ctl_elem_info *ucontrol)
-{
-	struct rx_macro_iir_filter_ctl *ctl =
-			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
-
-	ucontrol->type = SNDRV_CTL_ELEM_TYPE_BYTES;
-	ucontrol->count = params->max;
-
-	return 0;
 }
 
 static int rx_macro_iir_band_audio_mixer_get(struct snd_kcontrol *kcontrol,
@@ -3022,32 +2971,37 @@ static int rx_macro_iir_band_audio_mixer_get(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	struct rx_macro_iir_filter_ctl *ctl =
-			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
-	int iir_idx = ctl->iir_idx;
-	int band_idx = ctl->band_idx;
-	u32 coeff[BAND_MAX];
-	int coeff_idx = 0;
+	int iir_idx = ((struct soc_multi_mixer_control *)
+					kcontrol->private_value)->reg;
+	int band_idx = ((struct soc_multi_mixer_control *)
+					kcontrol->private_value)->shift;
 
-	for (coeff_idx = 0; coeff_idx < RX_MACRO_SIDETONE_IIR_COEFF_MAX;
-			coeff_idx++) {
-		coeff[coeff_idx] =
-			get_iir_band_coeff(component, iir_idx, band_idx, coeff_idx);
-	}
-
-	memcpy(ucontrol->value.bytes.data, &coeff[0], params->max);
+	ucontrol->value.integer.value[0] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 0);
+	ucontrol->value.integer.value[1] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 1);
+	ucontrol->value.integer.value[2] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 2);
+	ucontrol->value.integer.value[3] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 3);
+	ucontrol->value.integer.value[4] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 4);
 
 	dev_dbg(component->dev, "%s: IIR #%d band #%d b0 = 0x%x\n"
 		"%s: IIR #%d band #%d b1 = 0x%x\n"
 		"%s: IIR #%d band #%d b2 = 0x%x\n"
 		"%s: IIR #%d band #%d a1 = 0x%x\n"
 		"%s: IIR #%d band #%d a2 = 0x%x\n",
-		__func__, iir_idx, band_idx, coeff[0],
-		__func__, iir_idx, band_idx, coeff[1],
-		__func__, iir_idx, band_idx, coeff[2],
-		__func__, iir_idx, band_idx, coeff[3],
-		__func__, iir_idx, band_idx, coeff[4]);
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[0],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[1],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[2],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[3],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[4]);
 	return 0;
 }
 
@@ -3078,20 +3032,16 @@ static int rx_macro_iir_band_audio_mixer_put(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 				snd_soc_kcontrol_component(kcontrol);
-	struct rx_macro_iir_filter_ctl *ctl =
-			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
-	int iir_idx = ctl->iir_idx;
-	int band_idx = ctl->band_idx;
-	u32 coeff[BAND_MAX];
+	int iir_idx = ((struct soc_multi_mixer_control *)
+					kcontrol->private_value)->reg;
+	int band_idx = ((struct soc_multi_mixer_control *)
+					kcontrol->private_value)->shift;
 	int coeff_idx, idx = 0;
 	struct device *rx_dev = NULL;
 	struct rx_macro_priv *rx_priv = NULL;
 
 	if (!rx_macro_get_data(component, &rx_dev, &rx_priv, __func__))
 		return -EINVAL;
-
-	memcpy(&coeff[0], ucontrol->value.bytes.data, params->max);
 
 	/*
 	 * Mask top bit it is reserved
@@ -3104,7 +3054,7 @@ static int rx_macro_iir_band_audio_mixer_put(struct snd_kcontrol *kcontrol,
 	/* Store the coefficients in sidetone coeff array */
 	for (coeff_idx = 0; coeff_idx < RX_MACRO_SIDETONE_IIR_COEFF_MAX;
 		coeff_idx++) {
-		uint32_t value = coeff[coeff_idx];
+		uint32_t value = ucontrol->value.integer.value[coeff_idx];
 
 		set_iir_band_coeff(component, iir_idx, band_idx, value);
 
@@ -3151,36 +3101,36 @@ static int rx_macro_set_iir_gain(struct snd_soc_dapm_widget *w,
 		if (strnstr(w->name, "IIR0", sizeof("IIR0"))) {
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B1_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B1_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B2_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B2_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B3_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B3_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B4_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR0_IIR_GAIN_B4_CTL));
 		} else {
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B1_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B1_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B2_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B2_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B3_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B3_CTL));
 			snd_soc_component_write(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B4_CTL,
-			snd_soc_component_read(component,
+			snd_soc_component_read32(component,
 				BOLERO_CDC_RX_SIDETONE_IIR1_IIR_GAIN_B4_CTL));
 		}
 		break;
@@ -3291,16 +3241,36 @@ static const struct snd_kcontrol_new rx_macro_snd_controls[] = {
 		rx_macro_iir_enable_audio_mixer_get,
 		rx_macro_iir_enable_audio_mixer_put),
 
-	RX_MACRO_IIR_FILTER_CTL("IIR0 Band1", IIR0, BAND1),
-	RX_MACRO_IIR_FILTER_CTL("IIR0 Band2", IIR0, BAND2),
-	RX_MACRO_IIR_FILTER_CTL("IIR0 Band3", IIR0, BAND3),
-	RX_MACRO_IIR_FILTER_CTL("IIR0 Band4", IIR0, BAND4),
-	RX_MACRO_IIR_FILTER_CTL("IIR0 Band5", IIR0, BAND5),
-	RX_MACRO_IIR_FILTER_CTL("IIR1 Band1", IIR1, BAND1),
-	RX_MACRO_IIR_FILTER_CTL("IIR1 Band2", IIR1, BAND2),
-	RX_MACRO_IIR_FILTER_CTL("IIR1 Band3", IIR1, BAND3),
-	RX_MACRO_IIR_FILTER_CTL("IIR1 Band4", IIR1, BAND4),
-	RX_MACRO_IIR_FILTER_CTL("IIR1 Band5", IIR1, BAND5),
+	SOC_SINGLE_MULTI_EXT("IIR0 Band1", IIR0, BAND1, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR0 Band2", IIR0, BAND2, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR0 Band3", IIR0, BAND3, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR0 Band4", IIR0, BAND4, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR0 Band5", IIR0, BAND5, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR1 Band1", IIR1, BAND1, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR1 Band2", IIR1, BAND2, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR1 Band3", IIR1, BAND3, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR1 Band4", IIR1, BAND4, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
+	SOC_SINGLE_MULTI_EXT("IIR1 Band5", IIR1, BAND5, 255, 0, 5,
+		rx_macro_iir_band_audio_mixer_get,
+		rx_macro_iir_band_audio_mixer_put),
 };
 
 static int rx_macro_enable_echo(struct snd_soc_dapm_widget *w,
@@ -3319,14 +3289,14 @@ static int rx_macro_enable_echo(struct snd_soc_dapm_widget *w,
 
 	dev_dbg(rx_dev, "%s %d %s\n", __func__, event, w->name);
 
-	val = snd_soc_component_read(component,
+	val = snd_soc_component_read32(component,
 			BOLERO_CDC_RX_INP_MUX_RX_MIX_CFG4);
 	if (!(strcmp(w->name, "RX MIX TX0 MUX")))
 		ec_tx = ((val & 0xf0) >> 0x4) - 1;
 	else if (!(strcmp(w->name, "RX MIX TX1 MUX")))
 		ec_tx = (val & 0x0f) - 1;
 
-	val = snd_soc_component_read(component,
+	val = snd_soc_component_read32(component,
 			BOLERO_CDC_RX_INP_MUX_RX_MIX_CFG5);
 	if (!(strcmp(w->name, "RX MIX TX2 MUX")))
 		ec_tx = (val & 0x0f) - 1;
@@ -4115,10 +4085,10 @@ static void rx_macro_add_child_devices(struct work_struct *work)
 			rx_swr_master_node = true;
 
 		if(rx_swr_master_node)
-			strscpy(plat_dev_name, "rx_swr_ctrl",
+			strlcpy(plat_dev_name, "rx_swr_ctrl",
 				(RX_SWR_STRING_LEN - 1));
 		else
-			strscpy(plat_dev_name, node->name,
+			strlcpy(plat_dev_name, node->name,
 				(RX_SWR_STRING_LEN - 1));
 
 		pdev = platform_device_alloc(plat_dev_name, -1);
@@ -4198,7 +4168,7 @@ static int rx_macro_probe(struct platform_device *pdev)
 	struct rx_macro_priv *rx_priv = NULL;
 	u32 rx_base_addr = 0, muxsel = 0;
 	char __iomem *rx_io_base = NULL, *muxsel_io = NULL;
-	int ret = 0, val = 0;
+	int ret = 0;
 	u8 bcl_pmic_params[3];
 	u32 default_clk_id = 0;
 	u32 is_used_rx_swr_gpio = 1;
@@ -4230,14 +4200,6 @@ static int rx_macro_probe(struct platform_device *pdev)
 			__func__, "reg");
 		return ret;
 	}
-
-	ret = of_property_read_u32(pdev->dev.of_node, "qcom,rx-wsa-enable", &val);
-	if (ret == 0) {
-		rx_priv->rx_macro_wsa_slv = (val == 1) ? 1 : 0;
-		dev_info(&pdev->dev, "RX macro wsa slave is %s\n",
-			(val == 1) ? "connected" : "not connected");
-	}
-
 	ret = of_property_read_u32(pdev->dev.of_node, "qcom,default-clk-id",
 				   &default_clk_id);
 	if (ret) {
@@ -4341,22 +4303,15 @@ err_reg_macro:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void rx_macro_remove(struct platform_device *pdev)
-#else
 static int rx_macro_remove(struct platform_device *pdev)
-#endif
 {
-	int rc = 0;
 	struct rx_macro_priv *rx_priv = NULL;
 	u16 count = 0;
 
 	rx_priv = dev_get_drvdata(&pdev->dev);
 
-	if (!rx_priv){
-		rc = -EINVAL;
-		goto exit;
-        }
+	if (!rx_priv)
+		return -EINVAL;
 
 	for (count = 0; count < rx_priv->child_count &&
 		count < RX_MACRO_CHILD_DEVICES_MAX; count++)
@@ -4368,12 +4323,7 @@ static int rx_macro_remove(struct platform_device *pdev)
 	mutex_destroy(&rx_priv->mclk_lock);
 	mutex_destroy(&rx_priv->swr_clk_lock);
 	kfree(rx_priv->swr_ctrl_data);
-exit:
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
-#else
-	return rc;
-#endif
+	return 0;
 }
 
 static const struct of_device_id rx_macro_dt_match[] = {

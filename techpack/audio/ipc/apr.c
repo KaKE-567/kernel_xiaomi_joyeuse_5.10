@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2010-2014, 2016-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/kernel.h>
@@ -24,22 +23,18 @@
 #include <linux/ipc_logging.h>
 #include <linux/of_platform.h>
 #include <linux/ratelimit.h>
-#include <linux/firmware/qcom/qcom_scm.h>
-#include <linux/version.h>
+#include <soc/qcom/boot_stats.h>
+#include <soc/qcom/subsystem_restart.h>
+#include <linux/qcom_scm.h>
 #include <soc/snd_event.h>
 #include <dsp/apr_audio-v2.h>
 #include <dsp/audio_notifier.h>
 #include <ipc/apr.h>
 #include <ipc/apr_tal.h>
-#include <linux/remoteproc.h>
-#include <linux/remoteproc/qcom_rproc.h>
-#include <trace/events/rproc_qcom.h>
-
 
 #define APR_PKT_IPC_LOG_PAGE_CNT 2
 
 static int apr_pkt_cnt_adsp_restart = 20;
-static int apr_reg_initial_bootup = true;
 module_param(apr_pkt_cnt_adsp_restart, int, 0664);
 MODULE_PARM_DESC(apr_pkt_cnt_adsp_restart, "set apr pktcount for adsp restart feature");
 
@@ -59,7 +54,6 @@ struct apr_reset_work {
 	struct work_struct work;
 };
 
-struct rproc *rproc_h;
 struct apr_chld_device {
 	struct platform_device *pdev;
 	struct list_head node;
@@ -69,7 +63,6 @@ struct apr_private {
 	struct device *dev;
 	spinlock_t apr_lock;
 	bool is_initial_boot;
-	bool is_audio_pd_up;
 	struct work_struct add_chld_dev_work;
 };
 
@@ -283,6 +276,7 @@ EXPORT_SYMBOL(apr_get_q6_state);
 
 int apr_set_q6_state(enum apr_subsys_state state)
 {
+	pr_debug("%s: setting adsp state %d\n", __func__, state);
 	if (state < APR_SUBSYS_DOWN || state > APR_SUBSYS_LOADED)
 		return -EINVAL;
 	atomic_set(&q6.q6_state, state);
@@ -320,18 +314,39 @@ static void apr_add_child_devices(struct work_struct *work)
 
 static void apr_adsp_up(void)
 {
-	if (apr_get_q6_state() != APR_SUBSYS_LOADED) {
-		pr_info("%s: Q6 is Up\n", __func__);
-		dev_info(apr_priv->dev, "M - ADSP Ready\n");
-		apr_set_q6_state(APR_SUBSYS_LOADED);
+	pr_info("%s: Q6 is Up\n", __func__);
+	place_marker("M - ADSP Ready");
+	apr_set_q6_state(APR_SUBSYS_LOADED);
 
-		spin_lock(&apr_priv->apr_lock);
-		if (apr_priv->is_initial_boot)
-			schedule_work(&apr_priv->add_chld_dev_work);
-		spin_unlock(&apr_priv->apr_lock);
-		snd_event_notify(apr_priv->dev, SND_EVENT_UP);
-		cancel_work_sync(&apr_cb_work);
+	spin_lock(&apr_priv->apr_lock);
+	if (apr_priv->is_initial_boot)
+		schedule_work(&apr_priv->add_chld_dev_work);
+	spin_unlock(&apr_priv->apr_lock);
+	snd_event_notify(apr_priv->dev, SND_EVENT_UP);
+	cancel_work_sync(&apr_cb_work);
+}
+
+int apr_load_adsp_image(void)
+{
+	int rc = 0;
+
+	mutex_lock(&q6.lock);
+	if (apr_get_q6_state() == APR_SUBSYS_UP) {
+		q6.pil = subsystem_get("adsp");
+		if (IS_ERR(q6.pil)) {
+			rc = PTR_ERR(q6.pil);
+			pr_err("APR: Unable to load q6 image, error:%d\n", rc);
+		} else {
+			apr_set_q6_state(APR_SUBSYS_LOADED);
+			pr_debug("APR: Image is loaded, stated\n");
+		}
+	} else if (apr_get_q6_state() == APR_SUBSYS_LOADED) {
+		pr_debug("APR: q6 image already loaded\n");
+	} else {
+		pr_debug("APR: cannot load state %d\n", apr_get_q6_state());
 	}
+	mutex_unlock(&q6.lock);
+	return rc;
 }
 
 struct apr_client *apr_get_client(int dest_id, int client_id)
@@ -379,17 +394,6 @@ int apr_send_pkt(void *handle, uint32_t *buf)
 		   (apr_get_modem_state() == APR_SUBSYS_DOWN)) {
 		pr_err("apr: Still Modem is not Up\n");
 		return -ENETRESET;
-	} else if ((svc->dest_id == APR_DEST_QDSP6) &&
-		(apr_get_q6_state() == APR_SUBSYS_LOADED)) {
-		bool pd_up;
-		spin_lock(&apr_priv->apr_lock);
-		pd_up = apr_priv->is_audio_pd_up;
-		spin_unlock(&apr_priv->apr_lock);
-		if (!pd_up) {
-			if (__ratelimit(&rtl))
-				pr_err("%s:Q6 is up, but audio PD service not Up\n", __func__);
-			return -ENETRESET;
-		}
 	}
 
 	spin_lock_irqsave(&svc->w_lock, flags);
@@ -528,25 +532,9 @@ struct apr_svc *apr_register(char *dest, char *svc_name, apr_fn svc_fn,
 	dest_id = apr_get_dest_id(dest);
 
 	if (dest_id == APR_DEST_QDSP6) {
-
 		if (apr_get_q6_state() != APR_SUBSYS_LOADED) {
-			int rt;
-
-			if (!apr_reg_initial_bootup) {
-				pr_err_ratelimited("%s: ADSP is not UP", __func__);
-				return NULL;
-			}
-			rt = rproc_boot(rproc_h);
-			if (rt != 0) {
-				pr_err("%s: adsp not up rproc is NULL\n", __func__);
-				return NULL;
-			} else {
-				apr_adsp_up();
-				spin_lock(&apr_priv->apr_lock);
-				apr_priv->is_initial_boot = false;
-				spin_unlock(&apr_priv->apr_lock);
-				apr_reg_initial_bootup = false;
-			}
+			pr_err_ratelimited("%s: adsp not up\n", __func__);
+			return NULL;
 		}
 		pr_debug("%s: adsp Up\n", __func__);
 	} else if (dest_id == APR_DEST_MODEM) {
@@ -1129,27 +1117,17 @@ static int apr_notifier_service_cb(struct notifier_block *this,
 		spin_unlock(&apr_priv->apr_lock);
 		if (cb_data->domain == AUDIO_NOTIFIER_MODEM_DOMAIN)
 			apr_modem_down(opcode);
-		else {
+		else
 			apr_adsp_down(opcode);
-			apr_priv->is_audio_pd_up = false;
-		}
 		break;
 	case AUDIO_NOTIFIER_SERVICE_UP:
-		pr_debug("APR_TRACE: AUDIO_NOTIFIER_SERVICE_UP received, "
-			"domain=%d q6_state=%d\n",
-			cb_data->domain, apr_get_q6_state());
 		if (cb_data->domain == AUDIO_NOTIFIER_MODEM_DOMAIN)
 			apr_modem_up();
-		else {
-			pr_debug("APR_TRACE: audio_pd is up()\n");
-			apr_priv->is_audio_pd_up = true;
-			// Update Q6 state up
+		else
 			apr_adsp_up();
-		}
 		spin_lock(&apr_priv->apr_lock);
 		apr_priv->is_initial_boot = false;
 		spin_unlock(&apr_priv->apr_lock);
-		apr_reg_initial_bootup = false;
 		break;
 	default:
 		break;
@@ -1209,9 +1187,6 @@ static void apr_cleanup(void)
 static int apr_probe(struct platform_device *pdev)
 {
 	int i, j, k, ret = 0;
-	struct property *prop = NULL;
-	phandle rproc_phandle = 0;
-	int size = 0;
 
 	init_waitqueue_head(&modem_wait);
 
@@ -1222,25 +1197,6 @@ static int apr_probe(struct platform_device *pdev)
 	apr_priv->dev = &pdev->dev;
 	spin_lock_init(&apr_priv->apr_lock);
 	INIT_WORK(&apr_priv->add_chld_dev_work, apr_add_child_devices);
-
-	spin_lock(&apr_priv->apr_lock);
-	apr_priv->is_initial_boot = true;
-	spin_unlock(&apr_priv->apr_lock);
-
-	prop = of_find_property(pdev->dev.of_node, "qcom,rproc-handle", &size);
-	if (!prop) {
-		dev_err(&pdev->dev, "Missing remotproc handle\n");
-		ret = -EINVAL;
-		return ret;
-	}
-	rproc_phandle = be32_to_cpup(prop->value);
-
-	rproc_h = rproc_get_by_phandle(rproc_phandle);
-	if (!rproc_h) {
-		dev_info_ratelimited(&pdev->dev, "remotproc handle NULL\n");
-		ret = -EPROBE_DEFER;
-		return ret;
-	}
 
 	for (i = 0; i < APR_DEST_MAX; i++)
 		for (j = 0; j < APR_CLIENT_MAX; j++) {
@@ -1258,11 +1214,16 @@ static int apr_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
+#ifdef CONFIG_IPC_LOGGING
 	apr_pkt_ctx = ipc_log_context_create(APR_PKT_IPC_LOG_PAGE_CNT,
 						"apr", 0);
 	if (!apr_pkt_ctx)
 		pr_err("%s: Unable to create ipc log context\n", __func__);
+#endif  /* CONFIG_IPC_LOGGING */
 
+	spin_lock(&apr_priv->apr_lock);
+	apr_priv->is_initial_boot = true;
+	spin_unlock(&apr_priv->apr_lock);
 	ret = of_property_read_string(pdev->dev.of_node,
 				      "qcom,subsys-name",
 				      (const char **)(&subsys_name));
@@ -1296,21 +1257,13 @@ static int apr_probe(struct platform_device *pdev)
 	return apr_debug_init();
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void apr_remove(struct platform_device *pdev)
-#else
 static int apr_remove(struct platform_device *pdev)
-#endif
 {
 	snd_event_client_deregister(&pdev->dev);
 	apr_cleanup();
 	apr_tal_exit();
 	apr_priv = NULL;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
-#else
 	return 0;
-#endif
 }
 
 static const struct of_device_id apr_machine_of_match[]  = {

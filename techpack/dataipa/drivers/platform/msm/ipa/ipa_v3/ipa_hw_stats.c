@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/debugfs.h>
@@ -10,9 +10,6 @@
 #include "ipa_i.h"
 #include "ipahal.h"
 #include "ipahal_hw_stats.h"
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-#include <linux/vmalloc.h>
-#endif
 
 #define IPA_INIT_DROP_STATS_MAX_CMD_NUM 5
 #define IPA_INIT_TETH_STATS_MAX_CMD_NUM 5
@@ -21,7 +18,7 @@
 static inline u32 ipa_hw_stats_get_ep_bit_n_idx(enum ipa_client_type client,
 	u32 *reg_idx)
 {
-	int ep = ipa_get_ep_mapping(client);
+	int ep = ipa3_get_ep_mapping(client);
 
 	if (ep == IPA_EP_NOT_ALLOCATED)
 		return 0;
@@ -42,7 +39,7 @@ int ipa_hw_stats_init(void)
 
 	ipa3_ctx->hw_stats = kzalloc(sizeof(*ipa3_ctx->hw_stats), GFP_KERNEL);
 	if (!ipa3_ctx->hw_stats) {
-		IPAERR_BOOTUP("mem allocated failed!\n");
+		IPAERR("mem allocated failed!\n");
 		return -ENOMEM;
 	}
 
@@ -55,7 +52,7 @@ int ipa_hw_stats_init(void)
 
 	teth_stats_init = kzalloc(sizeof(*teth_stats_init), GFP_KERNEL);
 	if (!teth_stats_init) {
-		IPAERR_BOOTUP("mem allocated failed!\n");
+		IPAERR("mem allocated failed!\n");
 		return -ENOMEM;
 	}
 	/* enable prod mask */
@@ -90,10 +87,10 @@ int ipa_hw_stats_init(void)
 		if (ipa_hw_stats_get_ep_bit_n_idx(
 			IPA_CLIENT_MHI_PRIME_TETH_PROD,
 			&reg_idx)) {
-			ep_index = ipa_get_ep_mapping(
+			ep_index = ipa3_get_ep_mapping(
 				IPA_CLIENT_MHI_PRIME_TETH_PROD);
 			if (ep_index == -1) {
-				IPAERR_BOOTUP("Invalid client.\n");
+				IPAERR("Invalid client.\n");
 				ret = -EINVAL;
 				goto fail_free_stats_ctx;
 			}
@@ -176,9 +173,9 @@ int ipa_hw_stats_init(void)
 		if (ipa_hw_stats_get_ep_bit_n_idx(
 			IPA_CLIENT_Q6_WAN_PROD,
 			&reg_idx)) {
-			ep_index = ipa_get_ep_mapping(IPA_CLIENT_Q6_WAN_PROD);
+			ep_index = ipa3_get_ep_mapping(IPA_CLIENT_Q6_WAN_PROD);
 			if (ep_index == -1) {
-				IPAERR_BOOTUP("Invalid client.\n");
+				IPAERR("Invalid client.\n");
 				ret = -EINVAL;
 				goto fail_free_stats_ctx;
 			}
@@ -223,10 +220,10 @@ int ipa_hw_stats_init(void)
 		if (ipa_hw_stats_get_ep_bit_n_idx(
 			IPA_CLIENT_Q6_DL_NLO_DATA_PROD,
 			&reg_idx) && (ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5)) {
-			ep_index = ipa_get_ep_mapping(
+			ep_index = ipa3_get_ep_mapping(
 				IPA_CLIENT_Q6_DL_NLO_DATA_PROD);
 			if (ep_index == -1) {
-				IPAERR_BOOTUP("Invalid client.\n");
+				IPAERR("Invalid client.\n");
 				ret = -EINVAL;
 				goto fail_free_stats_ctx;
 			}
@@ -270,10 +267,10 @@ int ipa_hw_stats_init(void)
 		if (ipa_hw_stats_get_ep_bit_n_idx(
 			IPA_CLIENT_Q6_DL_NLO_LL_DATA_PROD,
 			&reg_idx) && (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_0)) {
-			ep_index = ipa_get_ep_mapping(
+			ep_index = ipa3_get_ep_mapping(
 					IPA_CLIENT_Q6_DL_NLO_LL_DATA_PROD);
 			if (ep_index == -1) {
-				IPAERR_BOOTUP("Invalid client.\n");
+				IPAERR("Invalid client.\n");
 				ret = -EINVAL;
 				goto fail_free_stats_ctx;
 			}
@@ -318,9 +315,9 @@ int ipa_hw_stats_init(void)
 	if (ipa_hw_stats_get_ep_bit_n_idx(
 		IPA_CLIENT_USB_PROD,
 		&reg_idx)) {
-		ep_index = ipa_get_ep_mapping(IPA_CLIENT_USB_PROD);
+		ep_index = ipa3_get_ep_mapping(IPA_CLIENT_USB_PROD);
 		if (ep_index == -1) {
-			IPAERR_BOOTUP("Invalid client.\n");
+			IPAERR("Invalid client.\n");
 			ret = -EINVAL;
 			goto fail_free_stats_ctx;
 		}
@@ -347,9 +344,9 @@ int ipa_hw_stats_init(void)
 	if (ipa_hw_stats_get_ep_bit_n_idx(
 		IPA_CLIENT_WLAN1_PROD,
 		&reg_idx)) {
-		ep_index = ipa_get_ep_mapping(IPA_CLIENT_WLAN1_PROD);
+		ep_index = ipa3_get_ep_mapping(IPA_CLIENT_WLAN1_PROD);
 		if (ep_index == -1) {
-			IPAERR_BOOTUP("Invalid client.\n");
+			IPAERR("Invalid client.\n");
 			ret = -EINVAL;
 			goto fail_free_stats_ctx;
 		}
@@ -376,9 +373,9 @@ int ipa_hw_stats_init(void)
 	if (ipa_hw_stats_get_ep_bit_n_idx(
 		IPA_CLIENT_WLAN2_PROD,
 		&reg_idx)) {
-		ep_index = ipa_get_ep_mapping(IPA_CLIENT_WLAN2_PROD);
+		ep_index = ipa3_get_ep_mapping(IPA_CLIENT_WLAN2_PROD);
 		if (ep_index == -1) {
-			IPAERR_BOOTUP("Invalid client.\n");
+			IPAERR("Invalid client.\n");
 			ret = -EINVAL;
 			goto fail_free_stats_ctx;
 		}
@@ -405,9 +402,9 @@ int ipa_hw_stats_init(void)
 	if (ipa_hw_stats_get_ep_bit_n_idx(
 		IPA_CLIENT_WIGIG_PROD,
 		&reg_idx)) {
-		ep_index = ipa_get_ep_mapping(IPA_CLIENT_WIGIG_PROD);
+		ep_index = ipa3_get_ep_mapping(IPA_CLIENT_WIGIG_PROD);
 		if (ep_index == -1) {
-			IPAERR_BOOTUP("Invalid client.\n");
+			IPAERR("Invalid client.\n");
 			ret = -EINVAL;
 			goto fail_free_stats_ctx;
 		}
@@ -434,7 +431,7 @@ int ipa_hw_stats_init(void)
 
 	ret = ipa_init_teth_stats(teth_stats_init);
 	if (ret != 0) {
-		IPAERR_BOOTUP("init teth stats fails\n");
+		IPAERR("init teth stats fails\n");
 		goto fail_free_stats_ctx;
 	}
 
@@ -456,7 +453,7 @@ static void ipa_close_coal_frame(struct ipahal_imm_cmd_pyld **coal_cmd_pyld)
 	struct ipahal_imm_cmd_register_write reg_write_coal_close;
 	u32 offset = 0;
 
-	i = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+	i = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 	reg_write_coal_close.skip_pipeline_clear = false;
 	reg_write_coal_close.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 	if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
@@ -529,7 +526,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 	pyld = ipahal_stats_generate_init_pyld(IPAHAL_HW_STATS_QUOTA,
 		&ipa3_ctx->hw_stats->quota.init, false);
 	if (!pyld) {
-		IPAERR_BOOTUP("failed to generate pyld\n");
+		IPAERR("failed to generate pyld\n");
 		return -EPERM;
 	}
 
@@ -543,17 +540,17 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 		pyld->len,
 		DMA_TO_DEVICE);
 	if (dma_mapping_error(ipa3_ctx->pdev, dma_address)) {
-		IPAERR_BOOTUP("failed to DMA map\n");
+		IPAERR("failed to DMA map\n");
 		ret = -EPERM;
 		goto destroy_init_pyld;
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	ipa_ep_idx = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+	ipa_ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 	if (ipa_ep_idx != IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&coal_cmd_pyld);
 		if (!coal_cmd_pyld) {
-			IPAERR_BOOTUP("failed to construct coal close IC\n");
+			IPAERR("failed to construct coal close IC\n");
 			ret = -ENOMEM;
 			goto unmap;
 		}
@@ -573,7 +570,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 			IPA_IMM_CMD_REGISTER_WRITE,
 			&quota_mask, false);
 		if (!quota_mask_pyld[0]) {
-			IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+			IPAERR("failed to construct register_write imm cmd\n");
 			ret = -ENOMEM;
 			goto destroy_coal_cmd;
 		}
@@ -595,7 +592,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 			if (!quota_mask_pyld[i]) {
 				int j;
 
-				IPAERR_BOOTUP(
+				IPAERR(
 					"failed to construct register_write imm cmd\n"
 				);
 				for (j = i - 1; j >= 0; j--)
@@ -622,7 +619,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 	quota_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&quota_base, false);
 	if (!quota_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_quota_mask;
 	}
@@ -642,7 +639,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 	cmd_pyld = ipahal_construct_imm_cmd(
 		IPA_IMM_CMD_DMA_SHARED_MEM, &cmd, false);
 	if (!cmd_pyld) {
-		IPAERR_BOOTUP("failed to construct dma_shared_mem imm cmd\n");
+		IPAERR("failed to construct dma_shared_mem imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_quota_base;
 	}
@@ -654,7 +651,7 @@ int ipa_init_quota_stats(u32 *pipe_bitmask)
 
 	ret = ipa3_send_cmd(num_cmd, desc);
 	if (ret) {
-		IPAERR_BOOTUP("failed to send immediate command (error %d)\n", ret);
+		IPAERR("failed to send immediate command (error %d)\n", ret);
 		goto destroy_imm;
 	}
 
@@ -720,7 +717,7 @@ int ipa_get_quota_stats(struct ipa_quota_stats_all *out)
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&cmd_pyld[num_cmd]);
 		if (!cmd_pyld[num_cmd]) {
@@ -775,7 +772,7 @@ int ipa_get_quota_stats(struct ipa_quota_stats_all *out)
 	 * hardware stats are 0 now
 	 */
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		int ep_idx = ipa_get_ep_mapping(i);
+		int ep_idx = ipa3_get_ep_mapping(i);
 
 		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
 			continue;
@@ -783,13 +780,13 @@ int ipa_get_quota_stats(struct ipa_quota_stats_all *out)
 		if (ipa3_ctx->ep[ep_idx].client != i)
 			continue;
 
-		ipa3_ctx->hw_stats->quota.stats.client[ep_idx].num_ipv4_bytes +=
+		ipa3_ctx->hw_stats->quota.stats.client[i].num_ipv4_bytes +=
 			stats->stats[ep_idx].num_ipv4_bytes;
-		ipa3_ctx->hw_stats->quota.stats.client[ep_idx].num_ipv4_pkts +=
+		ipa3_ctx->hw_stats->quota.stats.client[i].num_ipv4_pkts +=
 			stats->stats[ep_idx].num_ipv4_pkts;
-		ipa3_ctx->hw_stats->quota.stats.client[ep_idx].num_ipv6_bytes +=
+		ipa3_ctx->hw_stats->quota.stats.client[i].num_ipv6_bytes +=
 			stats->stats[ep_idx].num_ipv6_bytes;
-		ipa3_ctx->hw_stats->quota.stats.client[ep_idx].num_ipv6_pkts +=
+		ipa3_ctx->hw_stats->quota.stats.client[i].num_ipv6_pkts +=
 			stats->stats[ep_idx].num_ipv6_pkts;
 	}
 
@@ -812,7 +809,6 @@ int ipa_reset_quota_stats(enum ipa_client_type client)
 {
 	int ret;
 	struct ipa_quota_stats *stats;
-	int ep_idx;
 
 	if (!(ipa3_ctx->hw_stats && ipa3_ctx->hw_stats->enabled))
 		return 0;
@@ -829,14 +825,8 @@ int ipa_reset_quota_stats(enum ipa_client_type client)
 		return ret;
 	}
 
-	ep_idx = ipa_get_ep_mapping(client);
-	if (ep_idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("EP not allocated for client %d\n", client);
-		return EINVAL;
-	}
-
 	/* reset driver's cache */
-	stats = &ipa3_ctx->hw_stats->quota.stats.client[ep_idx];
+	stats = &ipa3_ctx->hw_stats->quota.stats.client[client];
 	memset(stats, 0, sizeof(*stats));
 	return 0;
 }
@@ -884,7 +874,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 		return 0;
 
 	if (!in || (!in->prod_mask[0] && !in->prod_mask[1])) {
-		IPAERR_BOOTUP("invalid params\n");
+		IPAERR("invalid params\n");
 		return -EINVAL;
 	}
 
@@ -901,19 +891,19 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 					has_cons = true;
 			}
 			if (!has_cons) {
-				IPAERR_BOOTUP("prod %d doesn't have cons\n", i);
+				IPAERR("prod %d doesn't have cons\n", i);
 				return -EINVAL;
 			}
 		}
 	}
 
-	IPADBG_BOOTUP("prod_mask=[0x%x][0x%x]\n",
+	IPADBG("prod_mask=[0x%x][0x%x]\n",
 		in->prod_mask[0], in->prod_mask[1]);
 
 	/* reset driver's cache */
 	memset(&ipa3_ctx->hw_stats->teth.init, 0,
 		sizeof(ipa3_ctx->hw_stats->teth.init));
-	for (i = 0; i < IPA5_PIPES_NUM; i++) {
+	for (i = 0; i < IPA_CLIENT_MAX; i++) {
 		memset(&ipa3_ctx->hw_stats->teth.prod_stats_sum[i], 0,
 			sizeof(ipa3_ctx->hw_stats->teth.prod_stats_sum[i]));
 		memset(&ipa3_ctx->hw_stats->teth.prod_stats[i], 0,
@@ -934,7 +924,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 	}
 
 	if (pyld->len > IPA_MEM_PART(stats_tethering_size)) {
-		IPAERR_BOOTUP("SRAM partition too small: %d needed %d\n",
+		IPAERR("SRAM partition too small: %d needed %d\n",
 			IPA_MEM_PART(stats_tethering_size), pyld->len);
 		ret = -EPERM;
 		goto destroy_init_pyld;
@@ -945,17 +935,17 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 		pyld->len,
 		DMA_TO_DEVICE);
 	if (dma_mapping_error(ipa3_ctx->pdev, dma_address)) {
-		IPAERR_BOOTUP("failed to DMA map\n");
+		IPAERR("failed to DMA map\n");
 		ret = -EPERM;
 		goto destroy_init_pyld;
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&coal_cmd_pyld);
 		if (!coal_cmd_pyld) {
-			IPAERR_BOOTUP("failed to construct coal close IC\n");
+			IPAERR("failed to construct coal close IC\n");
 			ret = -ENOMEM;
 			goto unmap;
 		}
@@ -977,7 +967,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 				IPA_IMM_CMD_REGISTER_WRITE,
 				&teth_mask, false);
 			if (!teth_mask_pyld[i]) {
-				IPAERR_BOOTUP(
+				IPAERR(
 				"failed to construct register_write imm cmd\n");
 				for (j = i - 1; j >= 0; j--) {
 					ipahal_destroy_imm_cmd(
@@ -1003,7 +993,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 			IPA_IMM_CMD_REGISTER_WRITE,
 			&teth_mask, false);
 		if (!teth_mask_pyld[0]) {
-			IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+			IPAERR("failed to construct register_write imm cmd\n");
 			ret = -ENOMEM;
 			goto destroy_coal_cmd;
 		}
@@ -1024,7 +1014,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 	teth_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&teth_base, false);
 	if (!teth_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_teth_mask;
 	}
@@ -1044,7 +1034,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 	cmd_pyld = ipahal_construct_imm_cmd(
 		IPA_IMM_CMD_DMA_SHARED_MEM, &cmd, false);
 	if (!cmd_pyld) {
-		IPAERR_BOOTUP("failed to construct dma_shared_mem imm cmd\n");
+		IPAERR("failed to construct dma_shared_mem imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_teth_base;
 	}
@@ -1056,7 +1046,7 @@ int ipa_init_teth_stats(struct ipa_teth_stats_endpoints *in)
 
 	ret = ipa3_send_cmd(num_cmd, desc);
 	if (ret) {
-		IPAERR_BOOTUP("failed to send immediate command (error %d)\n", ret);
+		IPAERR("failed to send immediate command (error %d)\n", ret);
 		goto destroy_imm;
 	}
 
@@ -1135,7 +1125,7 @@ int ipa_get_teth_stats(void)
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&cmd_pyld[num_cmd]);
 		if (!cmd_pyld[num_cmd]) {
@@ -1171,7 +1161,7 @@ int ipa_get_teth_stats(void)
 		goto destroy_imm;
 	}
 
-	stats_all = vmalloc(sizeof(*stats_all));
+	stats_all = kzalloc(sizeof(*stats_all), GFP_KERNEL);
 	if (!stats_all) {
 		IPADBG("failed to alloc memory\n");
 		ret = -ENOMEM;
@@ -1186,7 +1176,7 @@ int ipa_get_teth_stats(void)
 	}
 
 	/* reset prod_stats cache */
-	for (i = 0; i < IPA5_PIPES_NUM; i++) {
+	for (i = 0; i < IPA_CLIENT_MAX; i++) {
 		memset(&ipa3_ctx->hw_stats->teth.prod_stats[i], 0,
 			sizeof(ipa3_ctx->hw_stats->teth.prod_stats[i]));
 	}
@@ -1198,8 +1188,8 @@ int ipa_get_teth_stats(void)
 	 */
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
 		for (j = 0; j < IPA_CLIENT_MAX; j++) {
-			int prod_idx = ipa_get_ep_mapping(i);
-			int cons_idx = ipa_get_ep_mapping(j);
+			int prod_idx = ipa3_get_ep_mapping(i);
+			int cons_idx = ipa3_get_ep_mapping(j);
 
 			if (prod_idx == -1 ||
 				prod_idx >= ipa3_get_max_num_pipes())
@@ -1231,7 +1221,7 @@ int ipa_get_teth_stats(void)
 
 				/* update stats*/
 				quota_stats =
-					&sw_stats->prod_stats[prod_idx].client[cons_idx];
+					&sw_stats->prod_stats[i].client[j];
 				quota_stats->num_ipv4_bytes =
 					stats->num_ipv4_bytes;
 				quota_stats->num_ipv4_pkts =
@@ -1243,7 +1233,7 @@ int ipa_get_teth_stats(void)
 
 				/* Accumulated stats */
 				quota_stats =
-					&sw_stats->prod_stats_sum[prod_idx].client[cons_idx];
+					&sw_stats->prod_stats_sum[i].client[j];
 				quota_stats->num_ipv4_bytes +=
 					stats->num_ipv4_bytes;
 				quota_stats->num_ipv4_pkts +=
@@ -1258,7 +1248,7 @@ int ipa_get_teth_stats(void)
 
 	ret = 0;
 free_stats:
-	vfree(stats_all);
+	kfree(stats_all);
 	stats = NULL;
 destroy_imm:
 	for (i = 0; i < num_cmd; i++)
@@ -1272,28 +1262,20 @@ free_dma_mem:
 int ipa_query_teth_stats(enum ipa_client_type prod,
 	struct ipa_quota_stats_all *out, bool reset)
 {
-	int ipa_ep_idx;
-
 	if (!(ipa3_ctx->hw_stats && ipa3_ctx->hw_stats->enabled &&
 		ipa3_ctx->hw_stats->teth_stats_enabled))
 		return 0;
 
-	if (!IPA_CLIENT_IS_PROD(prod) || ipa_get_ep_mapping(prod) == -1) {
+	if (!IPA_CLIENT_IS_PROD(prod) || ipa3_get_ep_mapping(prod) == -1) {
 		IPAERR("invalid prod %d\n", prod);
 		return -EINVAL;
 	}
 
-	ipa_ep_idx = ipa_get_ep_mapping(prod);
-	if (ipa_ep_idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("EP not allocated for prod %d\n", prod);
-		return EINVAL;
-	}
-
 	/* copy results to out parameter */
 	if (reset)
-		*out = ipa3_ctx->hw_stats->teth.prod_stats[ipa_ep_idx];
+		*out = ipa3_ctx->hw_stats->teth.prod_stats[prod];
 	else
-		*out = ipa3_ctx->hw_stats->teth.prod_stats_sum[ipa_ep_idx];
+		*out = ipa3_ctx->hw_stats->teth.prod_stats_sum[prod];
 	return 0;
 }
 
@@ -1301,7 +1283,6 @@ int ipa_reset_teth_stats(enum ipa_client_type prod, enum ipa_client_type cons)
 {
 	int ret;
 	struct ipa_quota_stats *stats;
-	int prod_ep_idx, cons_ep_idx;
 
 	if (!(ipa3_ctx->hw_stats && ipa3_ctx->hw_stats->enabled &&
 		ipa3_ctx->hw_stats->teth_stats_enabled))
@@ -1312,18 +1293,6 @@ int ipa_reset_teth_stats(enum ipa_client_type prod, enum ipa_client_type cons)
 		return -EINVAL;
 	}
 
-	prod_ep_idx = ipa_get_ep_mapping(prod);
-	if (prod_ep_idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("EP not allocated for prod %d\n", prod);
-		return EINVAL;
-	}
-
-	cons_ep_idx = ipa_get_ep_mapping(cons);
-	if (cons_ep_idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("EP not allocated for cons %d\n", cons);
-		return EINVAL;
-	}
-
 	/* reading stats will reset them in hardware */
 	ret = ipa_get_teth_stats();
 	if (ret) {
@@ -1332,7 +1301,7 @@ int ipa_reset_teth_stats(enum ipa_client_type prod, enum ipa_client_type cons)
 	}
 
 	/* reset driver's cache */
-	stats = &ipa3_ctx->hw_stats->teth.prod_stats_sum[prod_ep_idx].client[cons_ep_idx];
+	stats = &ipa3_ctx->hw_stats->teth.prod_stats_sum[prod].client[cons];
 	memset(stats, 0, sizeof(*stats));
 	return 0;
 }
@@ -1342,7 +1311,6 @@ int ipa_reset_all_cons_teth_stats(enum ipa_client_type prod)
 	int ret;
 	int i;
 	struct ipa_quota_stats *stats;
-	int ipa_ep_idx;
 
 	if (!(ipa3_ctx->hw_stats && ipa3_ctx->hw_stats->enabled &&
 		ipa3_ctx->hw_stats->teth_stats_enabled))
@@ -1353,12 +1321,6 @@ int ipa_reset_all_cons_teth_stats(enum ipa_client_type prod)
 		return -EINVAL;
 	}
 
-	ipa_ep_idx = ipa_get_ep_mapping(prod);
-	if (ipa_ep_idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("EP not allocated for prod %d\n", prod);
-		return EINVAL;
-	}
-
 	/* reading stats will reset them in hardware */
 	ret = ipa_get_teth_stats();
 	if (ret) {
@@ -1367,8 +1329,8 @@ int ipa_reset_all_cons_teth_stats(enum ipa_client_type prod)
 	}
 
 	/* reset driver's cache */
-	for (i = 0; i < IPA5_PIPES_NUM; i++) {
-		stats = &ipa3_ctx->hw_stats->teth.prod_stats_sum[ipa_ep_idx].client[i];
+	for (i = 0; i < IPA_CLIENT_MAX; i++) {
+		stats = &ipa3_ctx->hw_stats->teth.prod_stats_sum[prod].client[i];
 		memset(stats, 0, sizeof(*stats));
 	}
 
@@ -1387,7 +1349,7 @@ int ipa_reset_all_teth_stats(void)
 
 	/* reading stats will reset them in hardware */
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		if (IPA_CLIENT_IS_PROD(i) && ipa_get_ep_mapping(i) != -1) {
+		if (IPA_CLIENT_IS_PROD(i) && ipa3_get_ep_mapping(i) != -1) {
 			ret = ipa_get_teth_stats();
 			if (ret) {
 				IPAERR("ipa_get_teth_stats failed %d\n", ret);
@@ -1399,7 +1361,7 @@ int ipa_reset_all_teth_stats(void)
 	}
 
 	/* reset driver's cache */
-	for (i = 0; i < IPA5_PIPES_NUM; i++) {
+	for (i = 0; i < IPA_CLIENT_MAX; i++) {
 		stats = &ipa3_ctx->hw_stats->teth.prod_stats_sum[i];
 		memset(stats, 0, sizeof(*stats));
 	}
@@ -1438,12 +1400,12 @@ int ipa_init_flt_rt_stats(void)
 	pyld = ipahal_stats_generate_init_pyld(IPAHAL_HW_STATS_FNR,
 		(void *)(uintptr_t)(IPA_MAX_FLT_RT_CNT_INDEX), false);
 	if (!pyld) {
-		IPAERR_BOOTUP("failed to generate pyld\n");
+		IPAERR("failed to generate pyld\n");
 		return -EPERM;
 	}
 
 	if (pyld->len > smem_size) {
-		IPAERR_BOOTUP("SRAM partition too small: %d needed %d\n",
+		IPAERR("SRAM partition too small: %d needed %d\n",
 			smem_size, pyld->len);
 		ret = -EPERM;
 		goto destroy_init_pyld;
@@ -1454,17 +1416,17 @@ int ipa_init_flt_rt_stats(void)
 		pyld->len,
 		DMA_TO_DEVICE);
 	if (dma_mapping_error(ipa3_ctx->pdev, dma_address)) {
-		IPAERR_BOOTUP("failed to DMA map\n");
+		IPAERR("failed to DMA map\n");
 		ret = -EPERM;
 		goto destroy_init_pyld;
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&coal_cmd_pyld);
 		if (!coal_cmd_pyld) {
-			IPAERR_BOOTUP("failed to construct coal close IC\n");
+			IPAERR("failed to construct coal close IC\n");
 			ret = -ENOMEM;
 			goto unmap;
 		}
@@ -1488,7 +1450,7 @@ int ipa_init_flt_rt_stats(void)
 	flt_v4_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&flt_v4_base, false);
 	if (!flt_v4_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_coal_cmd;
 	}
@@ -1508,7 +1470,7 @@ int ipa_init_flt_rt_stats(void)
 	flt_v6_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&flt_v6_base, false);
 	if (!flt_v6_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_flt_v4_base;
 	}
@@ -1528,7 +1490,7 @@ int ipa_init_flt_rt_stats(void)
 	rt_v4_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&rt_v4_base, false);
 	if (!rt_v4_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_flt_v6_base;
 	}
@@ -1548,7 +1510,7 @@ int ipa_init_flt_rt_stats(void)
 	rt_v6_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&rt_v6_base, false);
 	if (!rt_v6_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_rt_v4_base;
 	}
@@ -1568,7 +1530,7 @@ int ipa_init_flt_rt_stats(void)
 	cmd_pyld = ipahal_construct_imm_cmd(
 		IPA_IMM_CMD_DMA_SHARED_MEM, &cmd, false);
 	if (!cmd_pyld) {
-		IPAERR_BOOTUP("failed to construct dma_shared_mem imm cmd\n");
+		IPAERR("failed to construct dma_shared_mem imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_rt_v6_base;
 	}
@@ -1580,7 +1542,7 @@ int ipa_init_flt_rt_stats(void)
 
 	ret = ipa3_send_cmd(num_cmd, desc);
 	if (ret) {
-		IPAERR_BOOTUP("failed to send immediate command (error %d)\n", ret);
+		IPAERR("failed to send immediate command (error %d)\n", ret);
 		goto destroy_imm;
 	}
 
@@ -1659,7 +1621,7 @@ static int __ipa_get_flt_rt_stats(struct ipa_ioc_flt_rt_query *query)
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&cmd_pyld[num_cmd]);
 		if (!cmd_pyld[num_cmd]) {
@@ -1750,7 +1712,7 @@ int ipa_get_flt_rt_stats(struct ipa_ioc_flt_rt_query *query)
 	}
 
 	if (query->stats_size > sizeof(struct ipa_flt_rt_stats)) {
-		IPAERR("stats_size %d > ipa_flt_rt_stats %lu\n",
+		IPAERR("stats_size %d > ipa_flt_rt_stats %d\n",
 			query->stats_size, sizeof(struct ipa_flt_rt_stats));
 		return -EINVAL;
 	}
@@ -1873,6 +1835,7 @@ int ipa_drop_stats_init(void)
 {
 	u32 reg_idx;
 	u32 mask, pipe_bitmask[IPA_EP_ARR_SIZE] = {0};
+	int client_type;
 
 	mask = ipa_hw_stats_get_ep_bit_n_idx(
 		IPA_CLIENT_USB_CONS,
@@ -1888,19 +1851,15 @@ int ipa_drop_stats_init(void)
 
 	if (ipa3_ctx->platform_type == IPA_PLAT_TYPE_MDM) {
 		if (ipa3_ctx->ipa_wdi3_2g_holb_timeout) {
+			client_type = ipa3_ctx->is_dual_pine_config ?
+					IPA_CLIENT_WLAN4_CONS :
+					IPA_CLIENT_WLAN2_CONS1;
 			mask = ipa_hw_stats_get_ep_bit_n_idx(
-				IPA_CLIENT_WLAN2_CONS1,
+				client_type,
 				&reg_idx);
 			pipe_bitmask[reg_idx] |= mask;
 		}
 
-		if (ipa3_ctx->use_tput_est_ep) {
-			mask = ipa_hw_stats_get_ep_bit_n_idx(
-				IPA_CLIENT_TPUT_CONS,
-				&reg_idx);
-			pipe_bitmask[reg_idx] |= mask;
-
-		}
 	} else {
 		/* ADPL pipe hw stats is now taken care by IPA Q6 */
 		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0) {
@@ -1911,22 +1870,6 @@ int ipa_drop_stats_init(void)
 
 			mask = ipa_hw_stats_get_ep_bit_n_idx(
 				IPA_CLIENT_ODL_DPL_CONS,
-				&reg_idx);
-			pipe_bitmask[reg_idx] |= mask;
-		}
-
-		/* Add drop stats for WAN if IPA_HW >=5.2 */
-		if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_2) {
-			mask = ipa_hw_stats_get_ep_bit_n_idx(
-				IPA_CLIENT_APPS_WAN_CONS,
-				&reg_idx);
-			pipe_bitmask[reg_idx] |= mask;
-		}
-
-		/* Add drop stats for WAN_COAL as well if IPA_HW >=5.5 */
-		if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-			mask = ipa_hw_stats_get_ep_bit_n_idx(
-				IPA_CLIENT_APPS_WAN_COAL_CONS,
 				&reg_idx);
 			pipe_bitmask[reg_idx] |= mask;
 		}
@@ -1966,7 +1909,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 
 	desc = kzalloc(sizeof(*desc) * IPA_INIT_DROP_STATS_MAX_CMD_NUM, GFP_KERNEL);
 	if (!desc) {
-		IPAERR_BOOTUP("failed to allocate memory\n");
+		IPAERR("failed to allocate memory\n");
 		return -ENOMEM;
 	}
 
@@ -1980,13 +1923,13 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 	pyld = ipahal_stats_generate_init_pyld(IPAHAL_HW_STATS_DROP,
 		&tmp_drop.init, false);
 	if (!pyld) {
-		IPAERR_BOOTUP("failed to generate pyld\n");
+		IPAERR("failed to generate pyld\n");
 		ret = -EPERM;
 		goto fail_free_desc;
 	}
 
 	if (pyld->len > IPA_MEM_PART(stats_drop_size)) {
-		IPAERR_BOOTUP("SRAM partition too small: %d bytes (%d pipes)."
+		IPAERR("SRAM partition too small: %d bytes (%d pipes)."
 			"Tried to add %d bytes (%d pipes)."
 			"Please disable some stats before adding new ones.\n",
 			IPA_MEM_PART(stats_drop_size), IPA_MEM_PART(stats_drop_size)/8,
@@ -2004,17 +1947,17 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 		pyld->len,
 		DMA_TO_DEVICE);
 	if (dma_mapping_error(ipa3_ctx->pdev, dma_address)) {
-		IPAERR_BOOTUP("failed to DMA map\n");
+		IPAERR("failed to DMA map\n");
 		ret = -EPERM;
 		goto destroy_init_pyld;
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&coal_cmd_pyld);
 		if (!coal_cmd_pyld) {
-			IPAERR_BOOTUP("failed to construct coal close IC\n");
+			IPAERR("failed to construct coal close IC\n");
 			ret = -ENOMEM;
 			goto unmap;
 		}
@@ -2035,7 +1978,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 			IPA_IMM_CMD_REGISTER_WRITE,
 			&drop_mask, false);
 		if (!drop_mask_pyld[0]) {
-			IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+			IPAERR("failed to construct register_write imm cmd\n");
 			ret = -ENOMEM;
 			goto destroy_coal_cmd;
 		}
@@ -2056,7 +1999,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 			if (!drop_mask_pyld[i]) {
 				int j;
 
-				IPAERR_BOOTUP(
+				IPAERR(
 					"failed to construct register_write imm cmd\n"
 				);
 				for (j = i - 1; j >= 0; j--)
@@ -2083,7 +2026,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 	drop_base_pyld = ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
 		&drop_base, false);
 	if (!drop_base_pyld) {
-		IPAERR_BOOTUP("failed to construct register_write imm cmd\n");
+		IPAERR("failed to construct register_write imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_drop_mask;
 	}
@@ -2103,7 +2046,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 	cmd_pyld = ipahal_construct_imm_cmd(
 		IPA_IMM_CMD_DMA_SHARED_MEM, &cmd, false);
 	if (!cmd_pyld) {
-		IPAERR_BOOTUP("failed to construct dma_shared_mem imm cmd\n");
+		IPAERR("failed to construct dma_shared_mem imm cmd\n");
 		ret = -ENOMEM;
 		goto destroy_drop_base;
 	}
@@ -2115,7 +2058,7 @@ int ipa_init_drop_stats(u32 *pipe_bitmask)
 
 	ret = ipa3_send_cmd(num_cmd, desc);
 	if (ret) {
-		IPAERR_BOOTUP("failed to send immediate command (error %d)\n", ret);
+		IPAERR("failed to send immediate command (error %d)\n", ret);
 		goto destroy_imm;
 	}
 
@@ -2184,7 +2127,7 @@ int ipa_get_drop_stats(struct ipa_drop_stats_all *out)
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) !=
 		IPA_EP_NOT_ALLOCATED && !ipa3_ctx->ulso_wa) {
 		ipa_close_coal_frame(&cmd_pyld[num_cmd]);
 		if (!cmd_pyld[num_cmd]) {
@@ -2239,7 +2182,7 @@ int ipa_get_drop_stats(struct ipa_drop_stats_all *out)
 	 * hardware stats are 0 now
 	 */
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		int ep_idx = ipa_get_ep_mapping(i);
+		int ep_idx = ipa3_get_ep_mapping(i);
 
 		if (ep_idx == -1 || ep_idx >= ipa3_get_max_num_pipes())
 			continue;
@@ -2374,7 +2317,7 @@ static ssize_t ipa_debugfs_print_quota_stats(struct file *file,
 		return res;
 	}
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		int ep_idx = ipa_get_ep_mapping(i);
+		int ep_idx = ipa3_get_ep_mapping(i);
 
 		if (ep_idx == -1)
 			continue;
@@ -2394,19 +2337,19 @@ static ssize_t ipa_debugfs_print_quota_stats(struct file *file,
 		nbytes += scnprintf(dbg_buff + nbytes,
 			IPA_MAX_MSG_LEN - nbytes,
 			"num_ipv4_bytes=%llu\n",
-			out->client[ep_idx].num_ipv4_bytes);
+			out->client[i].num_ipv4_bytes);
 		nbytes += scnprintf(dbg_buff + nbytes,
 			IPA_MAX_MSG_LEN - nbytes,
 			"num_ipv6_bytes=%llu\n",
-			out->client[ep_idx].num_ipv6_bytes);
+			out->client[i].num_ipv6_bytes);
 		nbytes += scnprintf(dbg_buff + nbytes,
 			IPA_MAX_MSG_LEN - nbytes,
 			"num_ipv4_pkts=%u\n",
-			out->client[ep_idx].num_ipv4_pkts);
+			out->client[i].num_ipv4_pkts);
 		nbytes += scnprintf(dbg_buff + nbytes,
 			IPA_MAX_MSG_LEN - nbytes,
 			"num_ipv6_pkts=%u\n",
-			out->client[ep_idx].num_ipv6_pkts);
+			out->client[i].num_ipv6_pkts);
 		nbytes += scnprintf(dbg_buff + nbytes,
 			IPA_MAX_MSG_LEN - nbytes,
 			"\n");
@@ -2467,7 +2410,7 @@ static ssize_t ipa_debugfs_print_tethering_stats(struct file *file,
 	}
 
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		int ep_idx = ipa_get_ep_mapping(i);
+		int ep_idx = ipa3_get_ep_mapping(i);
 
 		if (ep_idx == -1)
 			continue;
@@ -2491,7 +2434,7 @@ static ssize_t ipa_debugfs_print_tethering_stats(struct file *file,
 		}
 
 		for (j = 0; j < IPA_CLIENT_MAX; j++) {
-			int cons_idx = ipa_get_ep_mapping(j);
+			int cons_idx = ipa3_get_ep_mapping(j);
 
 			if (cons_idx == -1)
 				continue;
@@ -2513,19 +2456,19 @@ static ssize_t ipa_debugfs_print_tethering_stats(struct file *file,
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"num_ipv4_bytes=%llu\n",
-				out->client[cons_idx].num_ipv4_bytes);
+				out->client[j].num_ipv4_bytes);
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"num_ipv6_bytes=%llu\n",
-				out->client[cons_idx].num_ipv6_bytes);
+				out->client[j].num_ipv6_bytes);
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"num_ipv4_pkts=%u\n",
-				out->client[cons_idx].num_ipv4_pkts);
+				out->client[j].num_ipv4_pkts);
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"num_ipv6_pkts=%u\n",
-				out->client[cons_idx].num_ipv6_pkts);
+				out->client[j].num_ipv6_pkts);
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"\n");
@@ -2696,7 +2639,7 @@ static ssize_t ipa_debugfs_print_drop_stats(struct file *file,
 	}
 
 	for (i = 0; i < IPA_CLIENT_MAX; i++) {
-		int ep_idx = ipa_get_ep_mapping(i);
+		int ep_idx = ipa3_get_ep_mapping(i);
 
 		if (ep_idx == -1)
 			continue;
@@ -2717,7 +2660,8 @@ static ssize_t ipa_debugfs_print_drop_stats(struct file *file,
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				"IPA_CLIENT_WLAN2_HIGHSPEED_CONS:\n");
-		} else if(i == IPA_CLIENT_WLAN2_CONS1) {
+		} else if(i == IPA_CLIENT_WLAN2_CONS1 ||
+				i == IPA_CLIENT_WLAN4_CONS) {
 			nbytes += scnprintf(dbg_buff + nbytes,
 				IPA_MAX_MSG_LEN - nbytes,
 				" IPA_CLIENT_WLAN2_LOWSPEED_CONS:\n");
@@ -2781,7 +2725,7 @@ static ssize_t ipa_debugfs_enable_disable_drop_stats(struct file *file,
 		goto bail;
 	}
 	dbg_buff[count] = '\0';
-	IPADBG_BOOTUP("data is %s", dbg_buff);
+	IPADBG("data is %s", dbg_buff);
 
 	i = 0;
 	while (dbg_buff[i] != ' ' && i < count)
@@ -2791,7 +2735,7 @@ static ssize_t ipa_debugfs_enable_disable_drop_stats(struct file *file,
 	if (i < count) {
 		if (dbg_buff[i] == '0') {
 			enable_pipe = false;
-			IPAERR_BOOTUP("Drop stats will be disabled for pipes:");
+			IPADBG("Drop stats will be disabled for pipes:");
 		}
 	}
 
@@ -2815,7 +2759,7 @@ static ssize_t ipa_debugfs_enable_disable_drop_stats(struct file *file,
 
 			else if (pipe_num >= 0 && pipe_num < ipa3_ctx->ipa_num_pipes
 				&& pipe_num_temp < IPA_CLIENT_MAX) {
-				IPAERR_BOOTUP("pipe number %u\n", pipe_num);
+				IPADBG("pipe number %u\n", pipe_num);
 				if (enable_pipe)
 					pipe_bitmask[pipe_ep_reg_idx] |=
 						pipe_ep_reg_bit;
@@ -2832,10 +2776,10 @@ static ssize_t ipa_debugfs_enable_disable_drop_stats(struct file *file,
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_0 &&
 		(pipe_num_temp == IPA_CLIENT_USB_DPL_CONS ||
 		pipe_num_temp == IPA_CLIENT_ODL_DPL_CONS)) {
-		IPADBG_BOOTUP("Enable/Disable hw stats on DPL is not supported");
+		IPAERR("Enable/Disable hw stats on DPL is not supported");
 	} else if (is_pipe && pipe_num >= 0 && pipe_num < ipa3_ctx->ipa_num_pipes &&
 		ipa3_get_client_by_pipe(pipe_num) < IPA_CLIENT_MAX) {
-		IPADBG_BOOTUP("pipe number %u\n", pipe_num);
+		IPADBG("pipe number %u\n", pipe_num);
 		if (enable_pipe)
 			pipe_bitmask[pipe_ep_reg_idx] |= pipe_ep_reg_bit;
 		else
@@ -2885,42 +2829,42 @@ int ipa_debugfs_init_stats(struct dentry *parent)
 
 	dent = debugfs_create_dir("hw_stats", parent);
 	if (IS_ERR_OR_NULL(dent)) {
-		IPAERR_BOOTUP("fail to create folder in debug_fs\n");
+		IPAERR("fail to create folder in debug_fs\n");
 		return -EFAULT;
 	}
 
 	file = debugfs_create_file("quota", read_write_mode, dent, NULL,
 		&ipa3_quota_ops);
 	if (IS_ERR_OR_NULL(file)) {
-		IPAERR_BOOTUP("fail to create file %s\n", "quota");
+		IPAERR("fail to create file %s\n", "quota");
 		goto fail;
 	}
 
 	file = debugfs_create_file("drop", read_write_mode, dent, NULL,
 		&ipa3_drop_ops);
 	if (IS_ERR_OR_NULL(file)) {
-		IPAERR_BOOTUP("fail to create file %s\n", "drop");
+		IPAERR("fail to create file %s\n", "drop");
 		goto fail;
 	}
 
 	file = debugfs_create_file("enable_drop_stats", write_mode, dent, NULL,
 		&ipa3_enable_drop_ops);
 	if (IS_ERR_OR_NULL(file)) {
-		IPAERR_BOOTUP("fail to create file %s\n", "enable_drop_stats");
+		IPAERR("fail to create file %s\n", "enable_drop_stats");
 		goto fail;
 	}
 
 	file = debugfs_create_file("tethering", read_write_mode, dent, NULL,
 		&ipa3_tethering_ops);
 	if (IS_ERR_OR_NULL(file)) {
-		IPAERR_BOOTUP("fail to create file %s\n", "tethering");
+		IPAERR("fail to create file %s\n", "tethering");
 		goto fail;
 	}
 
 	file = debugfs_create_file("flt_rt", read_write_mode, dent, NULL,
 		&ipa3_flt_rt_ops);
 	if (IS_ERR_OR_NULL(file)) {
-		IPAERR_BOOTUP("fail to create file flt_rt\n");
+		IPAERR("fail to create file flt_rt\n");
 		goto fail;
 	}
 

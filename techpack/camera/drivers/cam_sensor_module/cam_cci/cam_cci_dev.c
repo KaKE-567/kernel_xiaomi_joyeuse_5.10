@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_cci_dev.h"
@@ -13,18 +11,19 @@
 
 #define CCI_MAX_DELAY 1000000
 
-static struct v4l2_subdev *g_cci_subdev[MAX_CCI] = { 0 };
+static struct v4l2_subdev *g_cci_subdev[MAX_CCI];
 static struct dentry *debugfs_root;
 
 struct v4l2_subdev *cam_cci_get_subdev(int cci_dev_index)
 {
 	struct v4l2_subdev *sub_device = NULL;
 
-	if ((cci_dev_index < MAX_CCI) && (g_cci_subdev[cci_dev_index] != NULL))
+	if (cci_dev_index < MAX_CCI)
 		sub_device = g_cci_subdev[cci_dev_index];
 	else
-		CAM_WARN(CAM_CCI, "CCI subdev not available at Index: %u, MAX_CCI : %u",
-			cci_dev_index, MAX_CCI);
+		CAM_WARN(CAM_CCI, "Index: %u is beyond max num CCI allowed: %u",
+			cci_dev_index,
+			MAX_CCI);
 
 	return sub_device;
 }
@@ -75,7 +74,7 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 	irq_status0 = cam_io_r_mb(base + CCI_IRQ_STATUS_0_ADDR);
 	irq_status1 = cam_io_r_mb(base + CCI_IRQ_STATUS_1_ADDR);
 	CAM_DBG(CAM_CCI,
-		"BASE: %p, irq0:%x irq1:%x",
+		"BASE: %pK, irq0:%x irq1:%x",
 		base, irq_status0, irq_status1);
 
 	cam_io_w_mb(irq_status0, base + CCI_IRQ_CLEAR_0_ADDR);
@@ -364,7 +363,7 @@ static int cam_cci_irq_routine(struct v4l2_subdev *sd, u32 status,
 	struct cam_hw_soc_info *soc_info =
 		&cci_dev->soc_info;
 
-	ret = cam_cci_irq(soc_info->irq_num, cci_dev);
+	ret = cam_cci_irq(soc_info->irq_line->start, cci_dev);
 	*handled = true;
 	return 0;
 }
@@ -480,7 +479,7 @@ static int cam_cci_component_bind(struct device *dev,
 		&cci_subdev_intern_ops;
 	new_cci_dev->v4l2_dev_str.ops =
 		&cci_subdev_ops;
-	strscpy(new_cci_dev->device_name, CAMX_CCI_DEV_NAME,
+	strlcpy(new_cci_dev->device_name, CAMX_CCI_DEV_NAME,
 		sizeof(new_cci_dev->device_name));
 	new_cci_dev->v4l2_dev_str.name =
 		new_cci_dev->device_name;
@@ -512,7 +511,7 @@ static int cam_cci_component_bind(struct device *dev,
 	cpas_parms.cell_index = soc_info->index;
 	cpas_parms.dev = &pdev->dev;
 	cpas_parms.userdata = new_cci_dev;
-	strscpy(cpas_parms.identifier, "cci", CAM_HW_IDENTIFIER_LENGTH);
+	strlcpy(cpas_parms.identifier, "cci", CAM_HW_IDENTIFIER_LENGTH);
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
 		CAM_ERR(CAM_CCI, "CPAS registration failed rc:%d", rc);
@@ -550,7 +549,6 @@ static void cam_cci_component_unbind(struct device *dev,
 
 	cam_cpas_unregister_client(cci_dev->cpas_handle);
 	debugfs_remove_recursive(debugfs_root);
-	debugfs_root = NULL;
 	cam_cci_soc_remove(pdev, cci_dev);
 	rc = cam_unregister_subdev(&(cci_dev->v4l2_dev_str));
 	if (rc < 0)
@@ -576,9 +574,10 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static void cam_cci_device_remove(struct platform_device *pdev)
+static int cam_cci_device_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_cci_component_ops);
+	return 0;
 }
 
 static const struct of_device_id cam_cci_dt_match[] = {

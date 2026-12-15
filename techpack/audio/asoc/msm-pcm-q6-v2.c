@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+* Add support for 24 and 32bit format for ASM loopback and playback session.
+*/
+
+
 #include <linux/init.h>
 #include <linux/err.h>
 #include <linux/module.h>
@@ -11,7 +16,6 @@
 #include <linux/wait.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
-#include <linux/version.h>
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -21,16 +25,19 @@
 #include <sound/timer.h>
 #include <asm/dma.h>
 #include <linux/dma-mapping.h>
-#include <linux/msm_audio.h>
+#include <audio/linux/msm_audio.h>
 
 #include <linux/of_device.h>
 #include <sound/tlv.h>
 #include <sound/pcm_params.h>
-#include <sound/devdep_params.h>
+#include <audio/sound/devdep_params.h>
 #include <dsp/msm_audio_ion.h>
 #include <dsp/q6audio-v2.h>
 #include <dsp/q6core.h>
 #include <dsp/q6asm-v2.h>
+#ifdef CONFIG_MSM_BOOT_STATS
+#include <soc/qcom/boot_stats.h>
+#endif
 
 #include "msm-pcm-q6-v2.h"
 #include "msm-pcm-routing-v2.h"
@@ -143,7 +150,6 @@ static void msm_pcm_route_event_handler(enum msm_pcm_routing_event event,
 		q6asm_cmd(prtd->audio_client, CMD_PAUSE);
 		q6asm_cmd(prtd->audio_client, CMD_FLUSH);
 		q6asm_run(prtd->audio_client, 0, 0, 0);
-		fallthrough;
 		/* fallthrough */
 	default:
 		break;
@@ -212,7 +218,7 @@ static int msm_pcm_soft_volume_ctl_get(struct snd_kcontrol *kcontrol,
 	ucontrol->value.integer.value[0] = soft_params.period;
 	ucontrol->value.integer.value[1] = soft_params.step;
 	ucontrol->value.integer.value[2] = soft_params.rampingcurve;
-	pr_debug("%s: period = %ld, step = %ld , ramping curve: %ld",__func__,
+	pr_debug("%s: period = %d, step = %d , ramping curve: %d",__func__,
 				ucontrol->value.integer.value[0],
 				ucontrol->value.integer.value[1],
 				ucontrol->value.integer.value[2]);
@@ -268,39 +274,33 @@ static int msm_pcm_soft_volume_ctl_put(struct snd_kcontrol *kcontrol,
 	if (substream->ref_count > 0) {
 		prtd = substream->runtime->private_data;
 
-	if (prtd) {
-		if ((ucontrol->value.integer.value[0] < 0) ||
-			(ucontrol->value.integer.value[0] > 15000)) {
-			pr_err("%s : Ramp period range (0 to 15000), input value is out of range: %ld\n",
-				__func__, ucontrol->value.integer.value[0]);
-			goto exit;
-		} else {
-			soft_params.period = ucontrol->value.integer.value[0];
-		}
-		if ((ucontrol->value.integer.value[1] < 0) ||
-			(ucontrol->value.integer.value[1] > 15000000)) {
-			pr_err("%s : Ramp step range (0 to 15000000), input value is out of range: %ld\n",
-				__func__, ucontrol->value.integer.value[1]);
-			goto exit;
-		} else {
-			soft_params.step = ucontrol->value.integer.value[1];
-		}
-		if ((ucontrol->value.integer.value[2] < 0) ||
-			(ucontrol->value.integer.value[2] >= SOFT_VOLUME_CURVE_ENUM_MAX)) {
-			pr_err("%s : Ramping curve range (0 to 2), input value is out of range: %ld\n",
-				__func__, ucontrol->value.integer.value[2]);
-			goto exit;
-		} else {
-			soft_params.rampingcurve = ucontrol->value.integer.value[2];
-		}
+		if ( prtd) {
+			if ((ucontrol->value.integer.value[0] < 0) || (ucontrol->value.integer.value[0] > 15000)) {
+				pr_err("%s : Ramp period range (0 to 15000), input value is out of range: %d",__func__,ucontrol->value.integer.value[0]);
+				goto exit;
+			} else {
+				soft_params.period = ucontrol->value.integer.value[0];
+			}
+			if ((ucontrol->value.integer.value[1] < 0) || (ucontrol->value.integer.value[1] > 15000000)) {
+				pr_err("%s : Ramp step range (0 to 15000000), input value is out of range: %d",__func__,ucontrol->value.integer.value[1]);
+				goto exit;
+			} else {
+				soft_params.step = ucontrol->value.integer.value[1];
+			}
+			if ((ucontrol->value.integer.value[2] < 0) || (ucontrol->value.integer.value[2] >= SOFT_VOLUME_CURVE_ENUM_MAX)) {
+				pr_err("%s : Ramping curve range (0 to 2), input value is out of range: %d",__func__,ucontrol->value.integer.value[2]);
+				goto exit;
+			} else {
+				soft_params.rampingcurve = ucontrol->value.integer.value[2];
+			}
 
-		pr_debug("%s : soft vol params, period: %d, step: %d, ramp curve: %d\n",
-			__func__, soft_params.period, soft_params.step, soft_params.rampingcurve);
-		rc = msm_pcm_set_soft_volume_params(prtd, &soft_params);
-	} else {
-		pr_err("%s: prtd not found\n", __func__);
-		return -ENODEV;
-	}
+			pr_debug("%s : soft vol params, period: %d, step: %d, ramp curve: %d",__func__,soft_params.period,
+											soft_params.step,soft_params.rampingcurve);
+			rc = msm_pcm_set_soft_volume_params(prtd, &soft_params);
+		} else {
+			pr_err("%s: prtd not found\n", __func__);
+			return -ENODEV;
+		}
 	} else {
 		pr_err("%s: substream ref count is invalid\n", __func__);
 		return -ENODEV;
@@ -565,8 +565,6 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 	uint16_t format = 0;
 	uint16_t req_format = 0;
 	uint16_t input_file_format = 0;
-	int port_id = 0, copp_idx = -1;
-	bool found = false;
 
 	if (!component) {
 		pr_err("%s: component is NULL\n", __func__);
@@ -693,15 +691,6 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 		return ret;
 	}
 
-	found = msm_pcm_routing_get_portid_copp_idx(soc_prtd->dai_link->id,
-				SESSION_TYPE_RX, &port_id, &copp_idx);
-	if (found) {
-		q6adm_update_rtd_info(soc_prtd, port_id, copp_idx,
-					soc_prtd->dai_link->id, 1);
-	} else {
-		pr_err("%s: copp_idx not found\n", __func__);
-	}
-
 	/*Format block is configure with input file bits_per_sample*/
 	switch (input_file_format) {
 	case SNDRV_PCM_FORMAT_S32_LE:
@@ -726,7 +715,7 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 		ret = q6asm_media_format_block_gen_compr(
 			prtd->audio_client, runtime->rate,
 			runtime->channels, !prtd->set_channel_map,
-			prtd->channel_map,format_blk_bits_per_sample);
+			prtd->channel_map, format_blk_bits_per_sample);
 	} else {
 
 		if ((q6core_get_avcs_api_version_per_service(
@@ -736,7 +725,7 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 			ret = q6asm_media_format_block_multi_ch_pcm_v5(
 				prtd->audio_client, runtime->rate,
 				runtime->channels, !chmap->set_channel_map,
-				chmap->channel_map,format_blk_bits_per_sample,
+				chmap->channel_map, format_blk_bits_per_sample,
 				format_blk_sample_word_size, ASM_LITTLE_ENDIAN,
 				DEFAULT_QF);
 		} else {
@@ -925,8 +914,7 @@ static int msm_pcm_capture_prepare(struct snd_pcm_substream *substream)
 	return ret;
 }
 
-static int msm_pcm_trigger(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream, int cmd)
+static int msm_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	int ret = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -938,7 +926,9 @@ static int msm_pcm_trigger(struct snd_soc_component *component,
 	case SNDRV_PCM_TRIGGER_RESUME:
 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
 		if (first_time) {
-			pr_debug("K - Early chime\n");
+#ifdef CONFIG_MSM_BOOT_STATS
+			place_marker("K - Early chime");
+#endif
 			first_time = 0;
 		}
 		pr_debug("%s: Trigger start\n", __func__);
@@ -973,10 +963,12 @@ static int msm_pcm_trigger(struct snd_soc_component *component,
 	return ret;
 }
 
-static int msm_pcm_open(struct snd_soc_component *component, struct snd_pcm_substream *substream)
+static int msm_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *soc_prtd = substream->private_data;
+	struct snd_soc_component *component =
+			snd_soc_rtdcom_lookup(soc_prtd, DRV_NAME);
 	struct msm_audio *prtd;
 	struct msm_plat_data *pdata;
 	enum apr_subsys_state subsys_state;
@@ -1016,31 +1008,12 @@ static int msm_pcm_open(struct snd_soc_component *component, struct snd_pcm_subs
 
 	prtd->audio_client->dev = component->dev;
 
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		long wait_time = MSM_PCM_PLAYBACK_MAX_WAIT;
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		runtime->hw = msm_pcm_hardware_playback;
 
-		if (runtime->rate) {
-			long t = runtime->period_size * 2 /
-			runtime->rate;
-			wait_time = max(t, wait_time);
-		}
-
-		substream->wait_time = msecs_to_jiffies(wait_time * 1000);
-	}
 	/* Capture path */
-	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
-		long wait_time = MSM_PCM_CAPTURE_MAX_WAIT;
+	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
 		runtime->hw = msm_pcm_hardware_capture;
-
-		if (runtime->rate) {
-			long t = runtime->period_size * 2 /
-			runtime->rate;
-			wait_time = max(t, wait_time);
-		}
-
-		substream->wait_time = msecs_to_jiffies(wait_time * 1000);
-	}
 	else {
 		pr_err("Invalid Stream type %d\n", substream->stream);
 		return -EINVAL;
@@ -1097,10 +1070,8 @@ static int msm_pcm_open(struct snd_soc_component *component, struct snd_pcm_subs
 	prtd->reset_event = false;
 	runtime->private_data = prtd;
 
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		msm_adsp_init_mixer_ctl_pp_event_queue(soc_prtd);
-		msm_adsp_init_mixer_ctl_adm_pp_event_queue(soc_prtd);
-	}
 
 	/* Vote to update the Rx thread priority to RT Thread for playback */
 	if ((substream->stream == SNDRV_PCM_STREAM_PLAYBACK) &&
@@ -1111,12 +1082,11 @@ static int msm_pcm_open(struct snd_soc_component *component, struct snd_pcm_subs
 }
 
 static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
-	unsigned long hwoff, struct iov_iter *iter, unsigned long fbytes)
+	unsigned long hwoff, void __user *buf, unsigned long fbytes)
 {
 	int ret = 0;
 	int xfer = 0;
-	size_t rc = 0;
-	void *bufptr = NULL;
+	char *bufptr = NULL;
 	void *data = NULL;
 	uint32_t idx = 0;
 	uint32_t size = 0;
@@ -1172,19 +1142,19 @@ static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
 
 		bufptr = data;
 		if (bufptr) {
-			/*pr_debug("%s:fbytes =%lu: xfer=%d size=%d\n",
-				 __func__, fbytes, xfer, size);*/
-			rc = copy_from_iter((void __force *)bufptr, xfer, iter);
-			if (rc == 0) {
+			pr_debug("%s:fbytes =%lu: xfer=%d size=%d\n",
+				 __func__, fbytes, xfer, size);
+			if (copy_from_user(bufptr, buf, xfer)) {
 				ret = -EFAULT;
 				pr_err("%s: copy_from_user failed\n",
 					__func__);
 				q6asm_cpu_buf_release(IN, prtd->audio_client);
 				goto fail;
 			}
+			buf += xfer;
 			fbytes -= xfer;
-			pr_debug("%s:fbytes = %lu: xfer=%d, iov_offset=%zu \n", __func__,
-				 fbytes, xfer, iter->iov_offset);
+			pr_debug("%s:fbytes = %lu: xfer=%d\n", __func__,
+				 fbytes, xfer);
 			if (atomic_read(&prtd->start)) {
 				pr_debug("%s:writing %d bytes of buffer to dsp\n",
 						__func__, xfer);
@@ -1219,8 +1189,6 @@ static int msm_pcm_playback_close(struct snd_pcm_substream *substream)
 	uint32_t timeout;
 	int dir = 0;
 	int ret = 0;
-	int port_id = 0, copp_idx = -1;
-	bool found = false;
 
 	pr_debug("%s: cmd_pending 0x%lx\n", __func__, prtd->cmd_pending);
 
@@ -1263,39 +1231,25 @@ static int msm_pcm_playback_close(struct snd_pcm_substream *substream)
 		ret = wait_event_timeout(the_locks.eos_wait,
 					 !test_bit(CMD_EOS, &prtd->cmd_pending),
 					 timeout);
-		if (!ret) {
+		if (!ret)
 			pr_err("%s: CMD_EOS failed, cmd_pending 0x%lx\n",
 			       __func__, prtd->cmd_pending);
-			ret = -ETIMEDOUT;
-		}
 		q6asm_cmd(prtd->audio_client, CMD_CLOSE);
 		q6asm_audio_client_buf_free_contiguous(dir,
 					prtd->audio_client);
 		q6asm_audio_client_free(prtd->audio_client);
 	}
-
-	found = msm_pcm_routing_get_portid_copp_idx(soc_prtd->dai_link->id,
-				SESSION_TYPE_RX, &port_id, &copp_idx);
-	if (found) {
-		q6adm_update_rtd_info(soc_prtd, port_id, copp_idx,
-					soc_prtd->dai_link->id, 0);
-		q6adm_clear_callback();
-	} else {
-		pr_err("%s: copp_idx not found\n", __func__);
-	}
-
 	msm_pcm_routing_dereg_phy_stream(soc_prtd->dai_link->id,
 						SNDRV_PCM_STREAM_PLAYBACK);
 	msm_adsp_clean_mixer_ctl_pp_event_queue(soc_prtd);
-	msm_adsp_clean_mixer_ctl_adm_pp_event_queue(soc_prtd);
 	kfree(prtd);
 	runtime->private_data = NULL;
 	mutex_unlock(&pdata->lock);
-	return ret;
+	return 0;
 }
 
 static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
-		 int channel, unsigned long hwoff, struct iov_iter *iter,
+		 int channel, unsigned long hwoff, void __user *buf,
 						 unsigned long fbytes)
 {
 	int ret = 0;
@@ -1304,7 +1258,6 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 	void *data = NULL;
 	uint32_t idx = 0;
 	uint32_t size = 0;
-	size_t rc = 0;
 	uint32_t offset = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct msm_audio *prtd = substream->runtime->private_data;
@@ -1348,14 +1301,7 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 			xfer = size;
 		offset = prtd->in_frame_info[idx].offset;
 		pr_debug("Offset value = %d\n", offset);
-		if (size && offset >= size) {
-			pr_err("%s: Invalid dsp buf offset\n", __func__);
-			ret = -EFAULT;
-			q6asm_cpu_buf_release(OUT, prtd->audio_client);
-			goto fail;
-		}
-
-		if ((size == 0 || size < prtd->pcm_count) && ((offset + size) < prtd->pcm_count)) {
+		if (size == 0 || size < prtd->pcm_count) {
 			memset(bufptr + offset + size, 0, prtd->pcm_count - size);
 			if (fbytes > prtd->pcm_count)
 				size = xfer = prtd->pcm_count;
@@ -1363,8 +1309,7 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 				size = xfer = fbytes;
 		}
 
-		rc = copy_to_iter((void __force *)bufptr+offset, xfer, iter);
-		if (rc == 0) {
+		if (copy_to_user(buf, bufptr+offset, xfer)) {
 			pr_err("Failed to copy buf to user\n");
 			ret = -EFAULT;
 			q6asm_cpu_buf_release(OUT, prtd->audio_client);
@@ -1373,8 +1318,8 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 		fbytes -= xfer;
 		size -= xfer;
 		prtd->in_frame_info[idx].offset += xfer;
-		pr_debug("%s:fbytes = %lu: size=%d: xfer=%d, iov_offset=%zu\n",
-					__func__, fbytes, size, xfer, iter->iov_offset);
+		pr_debug("%s:fbytes = %lu: size=%d: xfer=%d\n",
+					__func__, fbytes, size, xfer);
 		pr_debug(" Sending next buffer to dsp\n");
 		memset(&prtd->in_frame_info[idx], 0,
 		       sizeof(struct msm_audio_in_frame_info));
@@ -1433,21 +1378,19 @@ static int msm_pcm_capture_close(struct snd_pcm_substream *substream)
 	return 0;
 }
 
-static int msm_pcm_copy(struct snd_soc_component *component,
-	struct snd_pcm_substream *substream, int a,
-	 unsigned long hwoff, struct iov_iter *iter, unsigned long fbytes)
+static int msm_pcm_copy(struct snd_pcm_substream *substream, int a,
+	 unsigned long hwoff, void __user *buf, unsigned long fbytes)
 {
 	int ret = 0;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-		ret = msm_pcm_playback_copy(substream, a, hwoff, iter, fbytes);
+		ret = msm_pcm_playback_copy(substream, a, hwoff, buf, fbytes);
 	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
-		ret = msm_pcm_capture_copy(substream, a, hwoff, iter, fbytes);
+		ret = msm_pcm_capture_copy(substream, a, hwoff, buf, fbytes);
 	return ret;
 }
 
-static int msm_pcm_close(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream)
+static int msm_pcm_close(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 
@@ -1458,8 +1401,7 @@ static int msm_pcm_close(struct snd_soc_component *component,
 	return ret;
 }
 
-static int msm_pcm_prepare(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream)
+static int msm_pcm_prepare(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 
@@ -1470,8 +1412,7 @@ static int msm_pcm_prepare(struct snd_soc_component *component,
 	return ret;
 }
 
-static snd_pcm_uframes_t msm_pcm_pointer(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t msm_pcm_pointer(struct snd_pcm_substream *substream)
 {
 
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1484,8 +1425,7 @@ static snd_pcm_uframes_t msm_pcm_pointer(struct snd_soc_component *component,
 	return bytes_to_frames(runtime, (prtd->pcm_irq_pos));
 }
 
-static int msm_pcm_mmap(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream,
+static int msm_pcm_mmap(struct snd_pcm_substream *substream,
 				struct vm_area_struct *vma)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1506,8 +1446,7 @@ static int msm_pcm_mmap(struct snd_soc_component *component,
 	return msm_audio_ion_mmap(ab, vma);
 }
 
-static int msm_pcm_hw_params(struct snd_soc_component *component,
-				struct snd_pcm_substream *substream,
+static int msm_pcm_hw_params(struct snd_pcm_substream *substream,
 				struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1547,7 +1486,7 @@ static int msm_pcm_hw_params(struct snd_soc_component *component,
 	return 0;
 }
 
-static int msm_pcm_ioctl(struct snd_soc_component *component, struct snd_pcm_substream *substream,
+static int msm_pcm_ioctl(struct snd_pcm_substream *substream,
 			 unsigned int cmd, void __user *arg)
 {
 	struct msm_audio *prtd = NULL;
@@ -1641,6 +1580,21 @@ static int msm_pcm_compat_ioctl(struct snd_pcm_substream *substream,
 #else
 #define msm_pcm_compat_ioctl NULL
 #endif
+
+static const struct snd_pcm_ops msm_pcm_ops = {
+	.open           = msm_pcm_open,
+	.copy_user	= msm_pcm_copy,
+	.hw_params	= msm_pcm_hw_params,
+	.close          = msm_pcm_close,
+	.ioctl          = msm_pcm_ioctl,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+	.compat_ioctl   = msm_pcm_compat_ioctl,
+#endif /* CONFIG_AUDIO_QGKI */
+	.prepare        = msm_pcm_prepare,
+	.trigger        = msm_pcm_trigger,
+	.pointer        = msm_pcm_pointer,
+	.mmap		= msm_pcm_mmap,
+};
 
 static int msm_pcm_adsp_stream_cmd_put(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
@@ -1850,6 +1804,7 @@ done:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 static int msm_pcm_set_volume(struct msm_audio *prtd, uint32_t volume)
 {
 	int rc = 0;
@@ -1993,6 +1948,13 @@ static int msm_pcm_add_volume_control(struct snd_soc_pcm_runtime *rtd,
 	kctl->tlv.p = msm_pcm_vol_gain;
 	return 0;
 }
+#else
+static int msm_pcm_add_volume_control(struct snd_soc_pcm_runtime *rtd,
+				      int stream)
+{
+	return 0;
+}
+#endif /* CONFIG_AUDIO_QGKI */
 
 static int msm_pcm_compress_ctl_info(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_info *uinfo)
@@ -2155,7 +2117,7 @@ static int msm_pcm_chmap_ctl_put(struct snd_kcontrol *kcontrol,
 	bool reset_override_out_ch_map = false;
 	bool reset_override_in_ch_map = false;
 
-	pr_debug("%s: chmap ctl for fe_id: %llu, session_type: %d\n",
+	pr_debug("%s: chmap ctl for fe_id: %d, session_type: %d\n",
 			__func__, fe_id, session_type);
 	substream = snd_pcm_chmap_substream(info, idx);
 	if (!substream)
@@ -2247,7 +2209,7 @@ static int msm_pcm_chmap_ctl_get(struct snd_kcontrol *kcontrol,
 	u64 fe_id = kcontrol->private_value & 0xFF;
 	int session_type = (kcontrol->private_value >> 8) & 0xFF;
 
-	pr_debug("%s: chmap ctl for fe_id: %llu, session_type: %d\n",
+	pr_debug("%s: chmap ctl for fe_id: %d, session_type: %d\n",
 			__func__, fe_id, session_type);
 
 	chmap = msm_pcm_get_chmap(fe_id, session_type);
@@ -2349,6 +2311,7 @@ fail:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 static int msm_pcm_playback_app_type_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
@@ -2487,16 +2450,13 @@ static int msm_pcm_add_app_type_controls(struct snd_soc_pcm_runtime *rtd)
 	const char *deviceNo		= "NN";
 	const char *suffix		= "App Type Cfg";
 	int ctl_len, ret = 0;
-	char kctl_name[SNDRV_CTL_ELEM_ID_NAME_MAXLEN] = {0};
 
 	if (pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream) {
 		ctl_len = strlen(playback_mixer_ctl_name) + 1 +
 				strlen(deviceNo) + 1 + strlen(suffix) + 1;
-		snprintf(kctl_name, ctl_len, "%s %d %s",
-			playback_mixer_ctl_name, rtd->pcm->device, suffix);
 		pr_debug("%s: Playback app type cntrl add\n", __func__);
 		ret = snd_pcm_add_usr_ctls(pcm, SNDRV_PCM_STREAM_PLAYBACK,
-					NULL, 1, kctl_name, rtd->dai_link->id,
+					NULL, 1, ctl_len, rtd->dai_link->id,
 					&app_type_info);
 		if (ret < 0) {
 			pr_err("%s: playback app type cntrl add failed: %d\n",
@@ -2504,6 +2464,8 @@ static int msm_pcm_add_app_type_controls(struct snd_soc_pcm_runtime *rtd)
 			return ret;
 		}
 		kctl = app_type_info->kctl;
+		snprintf(kctl->id.name, ctl_len, "%s %d %s",
+			playback_mixer_ctl_name, rtd->pcm->device, suffix);
 		kctl->put = msm_pcm_playback_app_type_cfg_ctl_put;
 		kctl->get = msm_pcm_playback_app_type_cfg_ctl_get;
 	}
@@ -2511,11 +2473,9 @@ static int msm_pcm_add_app_type_controls(struct snd_soc_pcm_runtime *rtd)
 	if (pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream) {
 		ctl_len = strlen(capture_mixer_ctl_name) + 1 +
 				strlen(deviceNo) + 1 + strlen(suffix) + 1;
-		snprintf(kctl_name, ctl_len, "%s %d %s",
-			capture_mixer_ctl_name, rtd->pcm->device, suffix);
 		pr_debug("%s: Capture app type cntrl add\n", __func__);
 		ret = snd_pcm_add_usr_ctls(pcm, SNDRV_PCM_STREAM_CAPTURE,
-					NULL, 1, kctl_name, rtd->dai_link->id,
+					NULL, 1, ctl_len, rtd->dai_link->id,
 					&app_type_info);
 		if (ret < 0) {
 			pr_err("%s: capture app type cntrl add failed: %d\n",
@@ -2523,12 +2483,20 @@ static int msm_pcm_add_app_type_controls(struct snd_soc_pcm_runtime *rtd)
 			return ret;
 		}
 		kctl = app_type_info->kctl;
+		snprintf(kctl->id.name, ctl_len, "%s %d %s",
+			capture_mixer_ctl_name, rtd->pcm->device, suffix);
 		kctl->put = msm_pcm_capture_app_type_cfg_ctl_put;
 		kctl->get = msm_pcm_capture_app_type_cfg_ctl_get;
 	}
 
 	return 0;
 }
+#else
+static int msm_pcm_add_app_type_controls(struct snd_soc_pcm_runtime *rtd)
+{
+	return 0;
+}
+#endif /* CONFIG_AUDIO_QGKI */
 
 static struct msm_pcm_channel_mixer *msm_pcm_get_chmixer(
 			struct msm_plat_data *pdata,
@@ -2678,17 +2646,10 @@ static int msm_pcm_channel_mixer_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 	if (chmixer_pspd->enable && prtd && prtd->audio_client) {
 		stream_id = prtd->audio_client->session;
 		be_id = chmixer_pspd->port_idx;
-#ifdef CONFIG_AUTO_AUDIO
-		msm_pcm_routing_set_channel_mixer_runtime(fe_id, be_id,
-				stream_id,
-				session_type,
-				chmixer_pspd);
-#else
 		msm_pcm_routing_set_channel_mixer_runtime(be_id,
 				stream_id,
 				session_type,
 				chmixer_pspd);
-#endif
 	}
 
 	if (reset_override_out_ch_map)
@@ -3743,7 +3704,7 @@ static int msm_pcm_add_controls(struct snd_soc_pcm_runtime *rtd)
 	return ret;
 }
 
-static int msm_asoc_pcm_new(struct snd_soc_component *component, struct snd_soc_pcm_runtime *rtd)
+static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_card *card = rtd->card->snd_card;
 	int ret = 0;
@@ -3823,17 +3784,12 @@ static snd_pcm_sframes_t msm_pcm_delay_blk(struct snd_pcm_substream *substream,
 #endif /* CONFIG_AUDIO_QGKI */
 
 static struct snd_soc_component_driver msm_soc_component = {
-	.name			= DRV_NAME,
-	.open           	= msm_pcm_open,
-	.copy			= msm_pcm_copy,
-	.hw_params		= msm_pcm_hw_params,
-	.close          	= msm_pcm_close,
-	.ioctl          	= msm_pcm_ioctl,
-	.prepare        	= msm_pcm_prepare,
-	.trigger        	= msm_pcm_trigger,
-	.pointer        	= msm_pcm_pointer,
-	.mmap			= msm_pcm_mmap,
-	.pcm_construct	= msm_asoc_pcm_new,
+	.name		= DRV_NAME,
+	.ops		= &msm_pcm_ops,
+	.pcm_new	= msm_asoc_pcm_new,
+#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+	.delay_blk      = msm_pcm_delay_blk,
+#endif /* CONFIG_AUDIO_QGKI */
 };
 
 static int msm_pcm_probe(struct platform_device *pdev)
@@ -3885,11 +3841,7 @@ static int msm_pcm_probe(struct platform_device *pdev)
 					NULL, 0);
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void msm_pcm_remove(struct platform_device *pdev)
-#else
 static int msm_pcm_remove(struct platform_device *pdev)
-#endif
 {
 	struct msm_plat_data *pdata;
 	int i = 0;
@@ -3905,10 +3857,7 @@ static int msm_pcm_remove(struct platform_device *pdev)
 	mutex_destroy(&pdata->lock);
 	kfree(pdata);
 	snd_soc_unregister_component(&pdev->dev);
-
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 static const struct of_device_id msm_pcm_dt_match[] = {
 	{.compatible = "qcom,msm-pcm-dsp"},

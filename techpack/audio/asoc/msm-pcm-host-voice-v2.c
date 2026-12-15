@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2013-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/init.h>
@@ -11,7 +10,6 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/dma-mapping.h>
-#include <linux/version.h>
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -51,16 +49,6 @@
 #define VoMMode2_TX_PLAYBACK_DAI_ID "VoiceMMode2 HOST TX PLAYBACK"
 #define VoMMode2_RX_CAPTURE_DAI_ID  "VoiceMMode2 HOST RX CAPTURE"
 #define VoMMode2_RX_PLAYBACK_DAI_ID "VoiceMMode2 HOST RX PLAYBACK"
-
-#define SOC_SINGLE_MULTI_EXT(xname, xreg, xshift, xmax, xinvert, xcount,\
-	xhandler_get, xhandler_put) \
-{	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
-	.info = snd_soc_info_volsw, \
-	.get = xhandler_get, .put = xhandler_put, \
-	.private_value = (unsigned long)&(struct soc_mixer_control) \
-		{.reg = xreg, .shift = xshift, .rshift = xshift, .max = xcount, \
-		/*.count = xcount,*/ .platform_max = xmax, .invert = xinvert} }
-
 
 enum {
 	RX = 1,
@@ -125,7 +113,7 @@ struct session {
 	struct tap_point rx_tap_point;
 	phys_addr_t sess_paddr;
 	void *sess_kvaddr;
-	void *mem_handle;
+	struct dma_buf *dma_buf;
 	struct mem_map_table tp_mem_table;
 };
 
@@ -457,10 +445,10 @@ static void hpcm_free_allocated_mem(struct hpcm_drv *prtd)
 	paddr = sess->sess_paddr;
 
 	if (paddr) {
-		msm_audio_ion_free(sess->mem_handle);
-		sess->mem_handle = NULL;
-		msm_audio_ion_free(sess->tp_mem_table.mem_handle);
-		sess->tp_mem_table.mem_handle = NULL;
+		msm_audio_ion_free(sess->dma_buf);
+		sess->dma_buf = NULL;
+		msm_audio_ion_free(sess->tp_mem_table.dma_buf);
+		sess->tp_mem_table.dma_buf = NULL;
 		sess->sess_paddr = 0;
 		sess->sess_kvaddr = 0;
 
@@ -529,7 +517,7 @@ static int hpcm_allocate_shared_memory(struct hpcm_drv *prtd)
 	txtp = &sess->tx_tap_point;
 	rxtp = &sess->rx_tap_point;
 
-	result = msm_audio_ion_alloc(&sess->mem_handle,
+	result = msm_audio_ion_alloc(&sess->dma_buf,
 				     VHPCM_BLOCK_SIZE,
 				     &sess->sess_paddr,
 				     &mem_len,
@@ -545,7 +533,7 @@ static int hpcm_allocate_shared_memory(struct hpcm_drv *prtd)
 	pr_debug("%s: Host PCM memory block allocated\n", __func__);
 
 	/* Allocate mem_map_table for tap point */
-	result = msm_audio_ion_alloc(&sess->tp_mem_table.mem_handle,
+	result = msm_audio_ion_alloc(&sess->tp_mem_table.dma_buf,
 			sizeof(struct vss_imemory_table_t),
 			&sess->tp_mem_table.phys,
 			&len,
@@ -554,8 +542,8 @@ static int hpcm_allocate_shared_memory(struct hpcm_drv *prtd)
 	if (result) {
 		pr_err("%s: msm_audio_ion_alloc error, rc = %d\n",
 			__func__, result);
-		msm_audio_ion_free(sess->mem_handle);
-		sess->mem_handle = NULL;
+		msm_audio_ion_free(sess->dma_buf);
+		sess->dma_buf = NULL;
 		sess->sess_paddr = 0;
 		sess->sess_kvaddr = 0;
 		ret = -ENOMEM;
@@ -638,12 +626,6 @@ static int hpcm_start_vocpcm(char *pcm_id, struct hpcm_drv *prtd,
 		}
 	}
 
-	if (*no_of_tp != no_of_tp_req && *no_of_tp > 2) {
-		pr_err("%s:: Invalid hpcm start request\n", __func__);
-		memset(&prtd->start_cmd, 0, sizeof(struct start_cmd));
-		return -EINVAL;
-	}
-
 	if ((prtd->mixer_conf.tx.enable || prtd->mixer_conf.rx.enable) &&
 	    *no_of_tp == no_of_tp_req) {
 		voc_send_cvp_start_vocpcm(voc_get_session_id(sess_name),
@@ -674,13 +656,6 @@ static void hpcm_copy_playback_data_from_queue(struct dai_data *dai_data,
 				struct hpcm_buf_node, list);
 		list_del(&buf_node->list);
 		*len = buf_node->frame.len;
-
-		if (*len > HPCM_MAX_VOC_PKT_SIZE) {
-			pr_err("%s:Playback data len %d overflow\n",
-				__func__, *len);
-			return;
-		}
-
 		memcpy((u8 *)dai_data->vocpcm_ion_buffer.kvaddr,
 		       &buf_node->frame.voc_pkt[0],
 		       buf_node->frame.len);
@@ -707,12 +682,6 @@ static void hpcm_copy_capture_data_to_queue(struct dai_data *dai_data,
 
 	if (dai_data->substream == NULL)
 		return;
-
-	if (len > HPCM_MAX_VOC_PKT_SIZE) {
-		pr_err("%s: Copy capture data len %d overflow\n",
-				__func__, len);
-		return;
-	}
 
 	/* Copy out buffer packet into free_queue */
 	spin_lock_irqsave(&dai_data->dsp_lock, dsp_flags);
@@ -753,13 +722,6 @@ void hpcm_notify_evt_processing(uint8_t *data, char *session,
 	if ((notify_evt->notify_mask & VSS_IVPCM_NOTIFY_MASK_TIMETICK) == 0) {
 		pr_err("%s: Error notification. mask=%d\n", __func__,
 			notify_evt->notify_mask);
-		return;
-	}
-
-	if (prtd->mixer_conf.sess_indx < VOICE_INDEX ||
-		prtd->mixer_conf.sess_indx >= MAX_SESSION) {
-		pr_err("%s:: Invalid session idx %d\n",
-			__func__, prtd->mixer_conf.sess_indx);
 		return;
 	}
 
@@ -1016,7 +978,7 @@ static struct snd_pcm_hw_constraint_list constraints_sample_rates = {
 	.mask = 0,
 };
 
-static int msm_pcm_close(struct snd_soc_component *component, struct snd_pcm_substream *substream)
+static int msm_pcm_close(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct list_head *ptr = NULL;
@@ -1107,7 +1069,7 @@ done:
 }
 
 static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
-				 unsigned long hwoff, struct iov_iter *iter,
+				 unsigned long hwoff, void __user *buf,
 				 unsigned long fbytes)
 {
 	int ret = 0;
@@ -1136,7 +1098,8 @@ static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
 						struct hpcm_buf_node, list);
 			list_del(&buf_node->list);
 			spin_unlock_irqrestore(&dai_data->dsp_lock, dsp_flags);
-			ret = copy_from_iter(&buf_node->frame.voc_pkt, fbytes, iter);
+			ret = copy_from_user(&buf_node->frame.voc_pkt, buf,
+					     fbytes);
 			buf_node->frame.len = fbytes;
 			spin_lock_irqsave(&dai_data->dsp_lock, dsp_flags);
 			list_add_tail(&buf_node->list, &dai_data->filled_queue);
@@ -1159,7 +1122,7 @@ done:
 
 static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 				int channel, unsigned long hwoff,
-				 struct iov_iter *iter, unsigned long fbytes)
+				void __user *buf, unsigned long fbytes)
 {
 	int ret = 0;
 	struct hpcm_buf_node *buf_node = NULL;
@@ -1187,8 +1150,8 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 					struct hpcm_buf_node, list);
 			list_del(&buf_node->list);
 			spin_unlock_irqrestore(&dai_data->dsp_lock, dsp_flags);
-			ret = copy_to_iter(&buf_node->frame.voc_pkt,
-					   buf_node->frame.len, iter);
+			ret = copy_to_user(buf, &buf_node->frame.voc_pkt,
+					   buf_node->frame.len);
 			if (ret) {
 				pr_err("%s: Copy to user returned %d\n",
 					__func__, ret);
@@ -1216,25 +1179,23 @@ done:
 	return ret;
 }
 
-static int msm_pcm_copy(struct snd_soc_component *component,
-	struct snd_pcm_substream *substream, int channel,
-	unsigned long hwoff,  struct iov_iter *iter,
-	unsigned long fbytes)
+static int msm_pcm_copy(struct snd_pcm_substream *substream, int channel,
+			unsigned long hwoff, void __user *buf,
+			unsigned long fbytes)
 {
 	int ret = 0;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
 		ret = msm_pcm_playback_copy(substream, channel,
-					    hwoff, iter, fbytes);
+					    hwoff, buf, fbytes);
 	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
 		ret = msm_pcm_capture_copy(substream, channel,
-					   hwoff, iter, fbytes);
+					   hwoff, buf, fbytes);
 
 	return ret;
 }
 
-static snd_pcm_uframes_t msm_pcm_pointer(struct snd_soc_component *component,
-			struct snd_pcm_substream *substream)
+static snd_pcm_uframes_t msm_pcm_pointer(struct snd_pcm_substream *substream)
 {
 	struct dai_data *dai_data = NULL;
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1259,8 +1220,7 @@ done:
 	return ret;
 }
 
-static int msm_pcm_trigger(struct snd_soc_component *component,
-			struct snd_pcm_substream *substream, int cmd)
+static int msm_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	int ret = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1297,8 +1257,7 @@ done:
 	return ret;
 }
 
-static int msm_pcm_prepare(struct snd_soc_component *component,
-			struct snd_pcm_substream *substream)
+static int msm_pcm_prepare(struct snd_pcm_substream *substream)
 {
 	int ret = 0;
 	struct snd_pcm_runtime *runtime = substream->runtime;
@@ -1344,9 +1303,8 @@ done:
 	return ret;
 }
 
-static int msm_pcm_hw_params(struct snd_soc_component *component,
-			struct snd_pcm_substream *substream,
-			struct snd_pcm_hw_params *params)
+static int msm_pcm_hw_params(struct snd_pcm_substream *substream,
+			     struct snd_pcm_hw_params *params)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_dma_buffer *dma_buf = &substream->dma_buffer;
@@ -1402,8 +1360,7 @@ done:
 	return ret;
 }
 
-static int msm_pcm_open(struct snd_soc_component *component,
-			struct snd_pcm_substream *substream)
+static int msm_pcm_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct hpcm_drv *prtd = &hpcm_drv;
@@ -1459,8 +1416,17 @@ done:
 	return ret;
 }
 
-static int msm_asoc_pcm_new(struct snd_soc_component *component,
-			struct snd_soc_pcm_runtime *rtd)
+static const struct snd_pcm_ops msm_pcm_ops = {
+	.open           = msm_pcm_open,
+	.hw_params      = msm_pcm_hw_params,
+	.prepare        = msm_pcm_prepare,
+	.trigger        = msm_pcm_trigger,
+	.pointer        = msm_pcm_pointer,
+	.copy_user      = msm_pcm_copy,
+	.close          = msm_pcm_close,
+};
+
+static int msm_asoc_pcm_new(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_card *card = rtd->card->snd_card;
 
@@ -1481,15 +1447,9 @@ static int msm_pcm_hpcm_probe(struct snd_soc_component *component)
 
 static struct snd_soc_component_driver msm_soc_component = {
 	.name		= DRV_NAME,
-	.pcm_construct	= msm_asoc_pcm_new,
+	.ops		= &msm_pcm_ops,
+	.pcm_new	= msm_asoc_pcm_new,
 	.probe		= msm_pcm_hpcm_probe,
-	.open           = msm_pcm_open,
-	.hw_params      = msm_pcm_hw_params,
-	.prepare        = msm_pcm_prepare,
-	.trigger        = msm_pcm_trigger,
-	.pointer        = msm_pcm_pointer,
-	.copy		= msm_pcm_copy,
-	.close          = msm_pcm_close,
 };
 
 static int msm_pcm_probe(struct platform_device *pdev)
@@ -1500,16 +1460,10 @@ static int msm_pcm_probe(struct platform_device *pdev)
 					  NULL, 0);
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void msm_pcm_remove(struct platform_device *pdev)
-#else
 static int msm_pcm_remove(struct platform_device *pdev)
-#endif
 {
 	snd_soc_unregister_component(&pdev->dev);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 
 static const struct of_device_id msm_voice_host_pcm_dt_match[] = {

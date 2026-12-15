@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
  */
-#define __NO_FORTIFY
 #include <linux/slab.h>
 #include <linux/debugfs.h>
 #include <linux/kernel.h>
@@ -28,7 +27,7 @@
 #define WAKELOCK_TIMEOUT	5000
 #define AFE_CLK_TOKEN	1024
 #define AFE_NOWAIT_TOKEN	2048
-#define MAX_VOC_SESSIONS	8
+
 #define SP_V4_NUM_MAX_SPKRS SP_V2_NUM_MAX_SPKRS
 #define MAX_LSM_SESSIONS 8
 
@@ -219,7 +218,6 @@ struct afe_ctl {
 	u32 afe_cal_mode[AFE_MAX_PORTS];
 
 	u16 dtmf_gen_rx_portid;
-	u16 dtmf_gen_rx_session_portid[MAX_VOC_SESSIONS];
 	struct audio_cal_info_spk_prot_cfg	prot_cfg;
 	struct afe_spkr_prot_calib_get_resp	calib_data;
 	struct audio_cal_info_sp_th_vi_ftm_cfg	th_ftm_cfg;
@@ -676,7 +674,13 @@ static void av_dev_drift_afe_cb_handler(uint32_t opcode, uint32_t *payload,
 		return;
 	}
 
-	atomic_set(&this_afe.state, 0);
+	if (!this_afe.av_dev_drift_resp.status) {
+		atomic_set(&this_afe.state, 0);
+	} else {
+		pr_debug("%s: av_dev_drift_resp status: %d\n", __func__,
+			 this_afe.av_dev_drift_resp.status);
+		atomic_set(&this_afe.state, -1);
+	}
 }
 
 static void doa_tracking_mon_afe_cb_handler(uint32_t opcode, uint32_t *payload,
@@ -777,111 +781,33 @@ static int32_t sp_make_afe_callback(uint32_t opcode, uint32_t *payload,
 
 	switch (param_hdr.param_id) {
 	case AFE_PARAM_ID_CALIB_RES_CFG_V2:
-		num_ch = data_start[0];
 		expected_size += sizeof(struct asm_calib_res_cfg);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d exceeds maximum allowed %d\n",
-				__func__,num_ch, SP_V2_NUM_MAX_SPKRS);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct asm_calib_res_cfg) - ((2 - num_ch) * 4))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.calib_data;
 		break;
 	case AFE_PARAM_ID_SP_V2_TH_VI_FTM_PARAMS:
-		num_ch = data_start[0];
 		expected_size += sizeof(struct afe_sp_th_vi_ftm_params);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				__func__,num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_th_vi_ftm_params) - ((2 - num_ch) * 4 * 3))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.th_vi_resp;
 		break;
 	case AFE_PARAM_ID_SP_V2_TH_VI_V_VALI_PARAMS:
-		num_ch = data_start[0];
 		expected_size += sizeof(struct afe_sp_th_vi_v_vali_params);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				__func__,num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_th_vi_v_vali_params) - ((2 - num_ch) * 4 * 2))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.th_vi_v_vali_resp;
 		break;
 	case AFE_PARAM_ID_SP_V2_EX_VI_FTM_PARAMS:
-		num_ch = data_start[0];
 		expected_size += sizeof(struct afe_sp_ex_vi_ftm_params);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				__func__,num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_ex_vi_ftm_params) - ((2 - num_ch) * 4 * 4))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.ex_vi_resp;
 		break;
 	case AFE_PARAM_ID_SP_RX_TMAX_XMAX_LOGGING:
-		num_ch = data_start[0];
 		expected_size += sizeof(
 				struct afe_sp_rx_tmax_xmax_logging_param);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				__func__,num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (num_ch * sizeof(struct afe_sp_rx_tmax_xmax_logging_param))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.xt_logging_resp;
 		break;
 	case AFE_PARAM_ID_SP_V4_CALIB_RES_CFG:
-		num_ch = data_start[0];
 		expected_size += sizeof(
 				struct afe_sp_v4_param_th_vi_calib_res_cfg);
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				__func__,num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(
-				struct afe_sp_v4_param_th_vi_calib_res_cfg) - (2 - num_ch) * 4)) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		data_dest = (u32 *) &this_afe.spv4_calib_data;
 		break;
 	case AFE_PARAM_ID_SP_V4_TH_VI_FTM_PARAMS:
 		num_ch = data_start[0];
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				 __func__, num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_v4_param_th_vi_ftm_params) +
-			(num_ch * sizeof(struct afe_sp_v4_channel_ftm_params)))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-			         __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		this_afe.spv4_th_vi_ftm_rcvd_param_size = param_hdr.param_size;
 		data_dest = (u32 *)&this_afe.spv4_th_vi_ftm_resp;
 		expected_size +=
@@ -890,18 +816,6 @@ static int32_t sp_make_afe_callback(uint32_t opcode, uint32_t *payload,
 		break;
 	case AFE_PARAM_ID_SP_V4_TH_VI_V_VALI_PARAMS:
 		num_ch = data_start[0];
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				 __func__, num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_v4_param_th_vi_v_vali_params) +
-				(num_ch *
-				sizeof(struct afe_sp_v4_channel_v_vali_params)))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		this_afe.spv4_v_vali_rcvd_param_size = param_hdr.param_size;
 		data_dest = (u32 *)&this_afe.spv4_v_vali_resp;
 		expected_size +=
@@ -911,18 +825,6 @@ static int32_t sp_make_afe_callback(uint32_t opcode, uint32_t *payload,
 		break;
 	case AFE_PARAM_ID_SP_V4_EX_VI_FTM_PARAMS:
 		num_ch = data_start[0];
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-				 __func__, num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size !=  (sizeof(struct afe_sp_v4_param_ex_vi_ftm_params) +
-				(num_ch *
-				sizeof(struct afe_sp_v4_channel_ex_vi_ftm_params)))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				 __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		this_afe.spv4_ex_vi_ftm_rcvd_param_size = param_hdr.param_size;
 		data_dest = (u32 *)&this_afe.spv4_ex_vi_ftm_resp;
 		expected_size +=
@@ -931,18 +833,6 @@ static int32_t sp_make_afe_callback(uint32_t opcode, uint32_t *payload,
 		break;
 	case AFE_PARAM_ID_SP_V4_RX_TMAX_XMAX_LOGGING:
 		num_ch = data_start[0];
-		if (num_ch > SP_V2_NUM_MAX_SPKRS) {
-			pr_err("%s: Error: num_ch %d is greater than expected\n",
-			       __func__, num_ch);
-			return -EINVAL;
-		}
-		if (param_hdr.param_size != (sizeof(struct afe_sp_v4_param_tmax_xmax_logging) +
-				(num_ch *
-				sizeof(struct afe_sp_v4_channel_tmax_xmax_params)))) {
-			pr_err("%s: Error: param_size %d is greater than expected\n",
-				  __func__, param_hdr.param_size);
-			return -EINVAL;
-		}
 		this_afe.spv4_max_log_rcvd_param_size = param_hdr.param_size;
 		data_dest = (u32 *)&this_afe.spv4_max_log_resp;
 		expected_size +=
@@ -1183,8 +1073,6 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 	} else if (data->opcode ==
 			AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST) {
 		uint32_t *payload = data->payload;
-		if (!data->payload_size || (data->payload_size < sizeof(uint32_t)))
-			return -EINVAL;
 
 		pr_debug("%s: AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST handle %d\n",
 			__func__, payload[0]);
@@ -1197,8 +1085,6 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 	} else if (data->payload_size) {
 		uint32_t *payload;
 		uint16_t port_id = 0;
-		if (!data->payload_size || (data->payload_size < sizeof(uint32_t)))
-			return -EINVAL;
 
 		payload = data->payload;
 		if (data->opcode == APR_BASIC_RSP_RESULT) {
@@ -1225,7 +1111,6 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 				if (rtac_make_afe_callback(payload,
 							   data->payload_size))
 					return 0;
-				fallthrough;
 			case AFE_PORT_CMD_DEVICE_STOP:
 			case AFE_PORT_CMD_DEVICE_START:
 			case AFE_PSEUDOPORT_CMD_START:
@@ -1332,8 +1217,7 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 			struct afe_port_mod_evt_rsp_hdr *evt_pl =
 				(struct afe_port_mod_evt_rsp_hdr *)payload;
 
-			if (!payload || (data->token >= AFE_MAX_PORTS) ||
-				(data->payload_size < sizeof(struct afe_port_mod_evt_rsp_hdr))) {
+			if (!payload || (data->token >= AFE_MAX_PORTS)) {
 				pr_err("%s: Error: size %d payload %pK token %d\n",
 					__func__, data->payload_size,
 					payload, data->token);
@@ -1342,9 +1226,6 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 			if ((evt_pl->module_id == AFE_MODULE_SPEAKER_PROTECTION_V2_EX_VI) &&
 			    (evt_pl->event_id == AFE_PORT_SP_DC_DETECTION_EVENT) &&
 			    (evt_pl->payload_size == sizeof(flag_dc_presence))) {
-				if (data->payload_size < (sizeof(struct afe_port_mod_evt_rsp_hdr) +
-						sizeof(flag_dc_presence)))
-					return -EINVAL;
 
 				memcpy(&flag_dc_presence,
 					(uint8_t *)payload +
@@ -1363,9 +1244,6 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 				    (uint32_t *)((uint8_t *)payload +
 				    sizeof(struct afe_port_mod_evt_rsp_hdr));
 				uint32_t *dc_presence_flag = num_channels + 1;
-
-				if (*num_channels < 1 || *num_channels > 4)
-					return -EINVAL;
 
 				for (i = 0; i < *num_channels; i++) {
 					if (dc_presence_flag[i] == 1)
@@ -2264,31 +2142,30 @@ static int afe_send_cal_block(u16 port_id, struct cal_block_data *cal_block)
 		result = -EINVAL;
 		goto done;
 	}
-	if (cal_block->cal_data.size < 0) {
-		pr_debug("%s: AFE cal has invalid size!\n", __func__);
-		result = -EINVAL;
-		goto done;
-	}
-	if (cal_block->cal_data.size == 0) {
-		pr_debug("%s: AFE cal size is zero!\n", __func__);
-		goto done;
-	}
-	payload_size = cal_block->cal_data.size;
-	mem_hdr.data_payload_addr_lsw =
-		lower_32_bits(cal_block->cal_data.paddr);
-	mem_hdr.data_payload_addr_msw =
-		msm_audio_populate_upper_32_bits(cal_block->cal_data.paddr);
-	mem_hdr.mem_map_handle = cal_block->map_data.q6map_handle;
+	if (cal_block->cal_data.size != 0) {
+	       payload_size = cal_block->cal_data.size;
+	       mem_hdr.data_payload_addr_lsw =
+	          lower_32_bits(cal_block->cal_data.paddr);
+	       mem_hdr.data_payload_addr_msw =
+                    msm_audio_populate_upper_32_bits(cal_block->cal_data.paddr);
+	       mem_hdr.mem_map_handle = cal_block->map_data.q6map_handle;
 
-	pr_debug("%s: AFE cal sent for device port = 0x%x, cal size = %zd, cal addr = 0x%pK\n",
-		__func__, port_id,
-		cal_block->cal_data.size, &cal_block->cal_data.paddr);
+	       pr_debug("%s: AFE cal sent for device port = 0x%x, cal size = %zd, cal addr = 0x%pK\n",
+			       __func__, port_id,
+			       cal_block->cal_data.size, &cal_block->cal_data.paddr);
 
-	result = q6afe_set_params(port_id, q6audio_get_port_index(port_id),
+	       result = q6afe_set_params(port_id, q6audio_get_port_index(port_id),
 				  &mem_hdr, NULL, payload_size);
-	if (result)
-		pr_err("%s: AFE cal for port 0x%x failed %d\n",
-		       __func__, port_id, result);
+	       if (result)
+                   pr_err("%s: AFE cal for port 0x%x failed %d\n",
+		              __func__, port_id, result);
+	}
+	else {
+                pr_debug("%s: AFE cal has invalid size!\n", __func__);
+                result = -EINVAL;
+                goto done;
+        }
+
 
 done:
 	return result;
@@ -3258,8 +3135,6 @@ static int afe_get_cal_topology_id(u16 port_id, u32 *topology_id,
 	}
 	*topology_id = 0;
 
-	pr_debug("%s: port_id 0x%x\n", __func__, port_id);
-
 	mutex_lock(&this_afe.cal_data[cal_type_index]->lock);
 	cal_block = afe_find_cal_topo_id_by_port(
 		this_afe.cal_data[cal_type_index], port_id);
@@ -3296,7 +3171,7 @@ static int afe_port_topology_deregister(u16 port_id)
 	uint32_t build_major_version = 0;
 	uint32_t build_minor_version = 0;
 	uint32_t build_branch_version = 0;
-	int afe_api_version = 0;
+        int afe_api_version = 0;
 
 	ret = q6core_get_avcs_avs_build_version_info(&build_major_version,
 						     &build_minor_version,
@@ -3435,8 +3310,7 @@ int afe_send_port_power_mode(u16 port_id)
 		APRV2_IDS_SERVICE_ID_ADSP_AFE_V) >= AFE_API_VERSION_V4)) {
 		pr_debug("%s: AFE port[%d] API version is invalid!\n",
 			__func__, port_id);
-		pr_err("%s Ignore and continue ",__func__);
-		//return 0;
+		return 0;
 	}
 
 	memset(&power_mode_cfg, 0, sizeof(power_mode_cfg));
@@ -3512,8 +3386,7 @@ int afe_send_port_island_mode(u16 port_id)
 		APRV2_IDS_SERVICE_ID_ADSP_AFE_V) >= AFE_API_VERSION_V4)) {
 		pr_debug("%s: AFE port[%d] API version is invalid!\n",
 				__func__, port_id);
-		pr_err("%s Ignore and continue to set island mode",__func__);
-		//return 0;
+		return 0;
 	}
 
 	memset(&island_cfg, 0, sizeof(island_cfg));
@@ -3678,7 +3551,7 @@ static int remap_cal_data(struct cal_block_data *cal_block, int cal_index)
 {
 	int ret = 0;
 
-	if (cal_block->map_data.mem_handle == NULL) {
+	if (cal_block->map_data.dma_buf == NULL) {
 		pr_err("%s: No ION allocation for cal index %d!\n",
 			__func__, cal_index);
 		ret = -EINVAL;
@@ -5248,7 +5121,6 @@ static int q6afe_send_dec_config(u16 port_id,
 			}
 			break;
 		}
-		fallthrough;
 		/* fall through for abr enabled case */
 	default:
 		pr_debug("%s:sending AFE_ENCDEC_PARAM_ID_DEC_TO_ENC_COMMUNICATION to DSP payload\n",
@@ -5292,7 +5164,6 @@ static int q6afe_send_dec_config(u16 port_id,
 				AFE_PORT_SAMPLE_RATE_48K;
 			break;
 		}
-		fallthrough;
 		/* fall through for abr enabled case */
 	case ASM_MEDIA_FMT_APTX_AD_SPEECH:
 		media_type.sample_rate = AFE_PORT_SAMPLE_RATE_32K;
@@ -7805,7 +7676,7 @@ int q6afe_audio_client_buf_alloc_contiguous(unsigned int dir,
 
 	ac->port[dir].buf = buf;
 
-	rc = msm_audio_ion_alloc(&buf[0].mem_handle,
+	rc = msm_audio_ion_alloc(&buf[0].dma_buf,
 				bufsz * bufcnt,
 				&buf[0].phys, &len,
 				&buf[0].data);
@@ -8051,13 +7922,13 @@ int q6afe_audio_client_buf_free_contiguous(unsigned int dir,
 	cnt = port->max_buf_cnt - 1;
 
 	if (port->buf[0].data) {
-		pr_debug("%s: data[%pK], phys[%pK], mem_handle[%pK]\n",
+		pr_debug("%s: data[%pK], phys[%pK], dma_buf[%pK]\n",
 			__func__,
 			port->buf[0].data,
 			&port->buf[0].phys,
-			port->buf[0].mem_handle);
-		msm_audio_ion_free(port->buf[0].mem_handle);
-		port->buf[0].mem_handle = NULL;
+			port->buf[0].dma_buf);
+		msm_audio_ion_free(port->buf[0].dma_buf);
+		port->buf[0].dma_buf = NULL;
 	}
 
 	while (cnt >= 0) {
@@ -8640,24 +8511,6 @@ void afe_set_dtmf_gen_rx_portid(u16 port_id, int set)
 EXPORT_SYMBOL(afe_set_dtmf_gen_rx_portid);
 
 /**
- * afe_set_dtmf_gen_rx_portid_session -
- *         Set port_id for DTMF tone generation
- *
- * @port_id: AFE port id
- * @set: set or reset port id value for dtmf gen
- * @session_idx: session index of voice call
- *
- */
-void afe_set_dtmf_gen_rx_portid_session(u16 port_id, int set, int session_idx)
-{
-	if (set)
-		this_afe.dtmf_gen_rx_session_portid[session_idx] = port_id;
-	else if (this_afe.dtmf_gen_rx_session_portid[session_idx] == port_id)
-		this_afe.dtmf_gen_rx_session_portid[session_idx] = -1;
-}
-EXPORT_SYMBOL_GPL(afe_set_dtmf_gen_rx_portid_session);
-
-/**
  * afe_dtmf_generate_rx - command to generate AFE DTMF RX
  *
  * @duration_in_ms: Duration in ms for dtmf tone
@@ -8791,14 +8644,6 @@ static int afe_sidetone_iir(u16 tx_port_id)
 		pr_debug("%s: adding 2 to size:%d\n", __func__, size);
 		size = size + 2;
 	}
-
-	if (size > MAX_SIDETONE_IIR_DATA_SIZE) {
-		pr_err("%s: iir_config size is out of bounds:%d\n", __func__, size);
-		mutex_unlock(&this_afe.cal_data[cal_index]->lock);
-		ret = -EINVAL;
-		goto done;
-	}
-
 	memcpy(&filter_data.iir_config, &st_iir_cal_info->iir_config, size);
 	mutex_unlock(&this_afe.cal_data[cal_index]->lock);
 
@@ -9755,7 +9600,9 @@ static int afe_get_clk_src(u16 port_id, char *clk_src)
 		return -EINVAL;
 	}
 
-	strscpy(clk_src, clkinfo_per_port[idx].clk_src_name,
+	if (clkinfo_per_port[idx].clk_src_name == NULL)
+		return -EINVAL;
+	strlcpy(clk_src, clkinfo_per_port[idx].clk_src_name,
 				CLK_SRC_NAME_MAX);
 	pr_debug("%s: clk src name %s port id 0x%x\n", __func__, clk_src,
 		  idx);
@@ -9784,7 +9631,7 @@ int afe_set_source_clk(u16 port_id, const char *clk_src)
 
 	if (clk_src == NULL)
 		return -EINVAL;
-	strscpy(clkinfo_per_port[idx].clk_src_name, clk_src, CLK_SRC_NAME_MAX);
+	strlcpy(clkinfo_per_port[idx].clk_src_name, clk_src, CLK_SRC_NAME_MAX);
 	pr_debug("%s: updated clk src name %s port id 0x%x\n", __func__,
 		  clkinfo_per_port[idx].clk_src_name, idx);
 
@@ -9804,7 +9651,7 @@ void afe_set_clk_src_array(const char *clk_src_array[CLK_SRC_MAX])
 
 	for (i = 0; i < CLK_SRC_MAX; i++) {
 		if (clk_src_array[i] != NULL)
-			strscpy(clk_src_name[i], clk_src_array[i],
+			strlcpy(clk_src_name[i], clk_src_array[i],
 					CLK_SRC_NAME_MAX);
 	}
 }
@@ -9877,7 +9724,7 @@ int afe_set_pll_clk_drift(u16 port_id, int32_t set_clk_drift,
 
 	clk_drift.clk_drift = set_clk_drift;
 	clk_drift.clk_reset = clk_reset;
-	strscpy(clk_drift.clk_src_name, clk_src_name, CLK_SRC_NAME_MAX);
+	strlcpy(clk_drift.clk_src_name, clk_src_name, CLK_SRC_NAME_MAX);
 	pr_debug("%s: clk src= %s clkdrft= %d clkrst= %d port id 0x%x\n",
 		  __func__, clk_drift.clk_src_name, clk_drift.clk_drift,
 		 clk_drift.clk_reset, port_id);
@@ -10152,20 +9999,19 @@ int afe_set_lpass_clock_v2(u16 port_id, struct afe_clk_set *cfg)
 		return -EINVAL;
 	}
 
-#ifndef CONFIG_SA410M_CLK_FRACT_INTEGRAL
-	if (cfg->clk_freq_in_hz % AFE_SAMPLING_RATE_8KHZ) {
-		if (clk_src_name[CLK_SRC_FRACT] != NULL)
+	if (clk_src_name != NULL) {
+		if (cfg->clk_freq_in_hz % AFE_SAMPLING_RATE_8KHZ) {
+			if (clk_src_name[CLK_SRC_FRACT] != NULL)
+				ret = afe_set_source_clk(port_id,
+						clk_src_name[CLK_SRC_FRACT]);
+		} else if (clk_src_name[CLK_SRC_INTEGRAL] != NULL) {
 			ret = afe_set_source_clk(port_id,
-					clk_src_name[CLK_SRC_FRACT]);
-	} else if (clk_src_name[CLK_SRC_INTEGRAL] != NULL) {
-		ret = afe_set_source_clk(port_id,
-				clk_src_name[CLK_SRC_INTEGRAL]);
+					clk_src_name[CLK_SRC_INTEGRAL]);
+		}
+		if (ret < 0)
+			pr_err("%s: afe_set_source_clk fail %d\n",
+				__func__, ret);
 	}
-#endif
-
-	if (ret < 0)
-		pr_err("%s: afe_set_source_clk fail %d\n", __func__, ret);
-
 	idx = afe_get_port_idx(port_id);
 	if (idx < 0) {
 		pr_err("%s: cannot get clock id for port id 0x%x\n", __func__,
@@ -10882,7 +10728,6 @@ static int afe_spv4_get_calib_data(
 	struct param_hdr_v3 param_hdr;
 	int port = SLIMBUS_4_TX;
 	int ret = -EINVAL;
-	uint32_t th_vi_ca_state;
 
 	if (!calib_resp) {
 		pr_err("%s: Invalid params\n", __func__);
@@ -10904,12 +10749,6 @@ static int afe_spv4_get_calib_data(
 		       __func__, port, param_hdr.param_id, ret);
 		goto get_params_fail;
 	}
-	th_vi_ca_state = this_afe.spv4_calib_data.res_cfg.th_vi_ca_state;
-	if (th_vi_ca_state < FBSP_INCORRECT_OP_MODE ||
-		th_vi_ca_state > MAX_FBSP_STATE) {
-		pr_err("%s: invalid fbsp state %d\n", __func__, th_vi_ca_state);
-		goto get_params_fail;
-	}
 	memcpy(&calib_resp->res_cfg, &this_afe.spv4_calib_data.res_cfg,
 		sizeof(this_afe.calib_data.res_cfg));
 	pr_info("%s: state %s resistance %d %d\n", __func__,
@@ -10928,7 +10767,6 @@ int afe_spk_prot_get_calib_data(struct afe_spkr_prot_get_vi_calib *calib_resp)
 	struct param_hdr_v3 param_hdr;
 	int port = SLIMBUS_4_TX;
 	int ret = -EINVAL;
-	uint32_t th_vi_ca_state;
 
 	if (!calib_resp) {
 		pr_err("%s: Invalid params\n", __func__);
@@ -10948,12 +10786,6 @@ int afe_spk_prot_get_calib_data(struct afe_spkr_prot_get_vi_calib *calib_resp)
 	if (ret < 0) {
 		pr_err("%s: get param port 0x%x param id[0x%x]failed %d\n",
 		       __func__, port, param_hdr.param_id, ret);
-		goto get_params_fail;
-	}
-	th_vi_ca_state = this_afe.calib_data.res_cfg.th_vi_ca_state;
-	if (th_vi_ca_state < FBSP_INCORRECT_OP_MODE ||
-		th_vi_ca_state > MAX_FBSP_STATE) {
-		pr_err("%s: invalid fbsp state %d\n", __func__, th_vi_ca_state);
 		goto get_params_fail;
 	}
 	memcpy(&calib_resp->res_cfg, &this_afe.calib_data.res_cfg,
@@ -11242,11 +11074,8 @@ static int afe_get_cal_hw_delay(int32_t path,
 	mutex_lock(&this_afe.cal_data[AFE_HW_DELAY_CAL]->lock);
 	cal_block = afe_find_hw_delay_by_path(
 		this_afe.cal_data[AFE_HW_DELAY_CAL], path);
-	if (cal_block == NULL) {
-		pr_debug("%s: afe_find_hw_delay_by_path returned NULL for the path %d\n",
-			__func__, path);
+	if (cal_block == NULL)
 		goto unlock;
-	}
 
 	hw_delay_info = &((struct audio_cal_info_hw_delay *)
 		cal_block->cal_info)->data;
@@ -12037,7 +11866,7 @@ int __init afe_init(void)
 	atomic_set(&this_afe.clk_status, 0);
 	atomic_set(&this_afe.mem_map_cal_index, -1);
 	this_afe.apr = NULL;
-	this_afe.dtmf_gen_rx_portid = AFE_PORT_ID_PRIMARY_MI2S_RX;
+	this_afe.dtmf_gen_rx_portid = -1;
 	this_afe.mmap_handle = 0;
 	this_afe.vi_tx_port = -1;
 	this_afe.vi_rx_port = -1;
@@ -12190,7 +12019,7 @@ int afe_vote_lpass_core_hw(uint32_t hw_block_id, char *client_name,
 	cmd_ptr->hdr.token = hw_block_id;
 	cmd_ptr->hdr.opcode = AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST;
 	cmd_ptr->hw_block_id = hw_block_id;
-	strscpy(cmd_ptr->client_name, client_name,
+	strlcpy(cmd_ptr->client_name, client_name,
 			sizeof(cmd_ptr->client_name));
 
 	pr_debug("%s: lpass core hw vote opcode[0x%x] hw id[0x%x]\n",

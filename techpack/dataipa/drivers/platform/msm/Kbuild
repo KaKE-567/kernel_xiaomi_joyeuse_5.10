@@ -1,17 +1,18 @@
-LINUXINCLUDE := -I$(srctree)/techpack/dataipa/drivers/platform/msm/include \
-	-I$(srctree)/techpack/dataipa/drivers/platform/msm/include/uapi \
-	$(LINUXINCLUDE)
 # SPDX-License-Identifier: GPL-2.0-only
-DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
-ccflags-y += -Wno-error -Wno-strict-prototypes
 
 ifeq ($(CONFIG_SC_GCC_7180), y)
-LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/atoll_dataipa.h
+DATAIPADRVTOP := $(srctree)/techpack/dataipa/drivers/platform/msm
 include $(srctree)/techpack/dataipa/config/atoll_dataipa.conf
+LINUXINCLUDE += -include $(srctree)/techpack/dataipa/config/atoll_dataipa.h
+LINUXINCLUDE += -I$(DATAIPADRVTOP)/gsi -I$(DATAIPADRVTOP)/gsi/gsihal
+LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa -I$(DATAIPADRVTOP)/ipa/ipa_v3 -I$(DATAIPADRVTOP)/ipa/ipa_v3/ipahal -I$(DATAIPADRVTOP)/ipa/ipa_clients
+LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa4.5
+ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
+DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
 
 #MSMs - GKI
-ifeq ($(CONFIG_ARCH_LAHAINA), y)
+ifeq ($(filter $(CONFIG_ARCH_LAHAINA) $(CONFIG_ARCH_HOLI), y),y)
 LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa.h
 ifeq ($(CONFIG_QGKI),y)
 include $(srctree)/techpack/dataipa/config/dataipa_QGKI.conf
@@ -24,23 +25,27 @@ include $(srctree)/techpack/dataipa/config/dataipa_GKI.conf
 endif
 endif
 
+
 #MSM - Vendor SI
-ifeq ($(filter $(CONFIG_ARCH_WAIPIO) $(CONFIG_ARCH_KALAMA) $(CONFIG_ARCH_PINEAPPLE) $(CONFIG_ARCH_CLIFFS) $(CONFIG_ARCH_PARROT), y),y)
+ifeq ($(CONFIG_ARCH_PARROT), y)
 DATAIPADRVTOP = $(srctree)/../../vendor/qcom/opensource/dataipa/drivers/platform/msm
 LINUXINCLUDE    += -include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_vendor.h
 include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_GKI.conf
 ifeq ($(CONFIG_LOCALVERSION), "-gki-consolidate")
-include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_GKI_consolidate.conf
+include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_debug.conf
 LINUXINCLUDE    += -include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_debug.h
 endif
 endif
 
-ifeq ($(filter $(CONFIG_ARCH_KHAJE) $(CONFIG_ARCH_BLAIR) $(CONFIG_ARCH_HOLI) $(CONFIG_ARCH_MONACO), y), y)
+
+
+#MSM - Vendor SI
+ifeq ($(CONFIG_ARCH_WAIPIO), y)
 DATAIPADRVTOP = $(srctree)/../../vendor/qcom/opensource/dataipa/drivers/platform/msm
-LINUXINCLUDE    += -include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_vendor_ipav4.h
-include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_GKI_ipav4.conf
+LINUXINCLUDE    += -include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_vendor.h
+include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_GKI.conf
 ifeq ($(CONFIG_LOCALVERSION), "-gki-consolidate")
-include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_GKI_consolidate.conf
+include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_debug.conf
 LINUXINCLUDE    += -include $(srctree)/../../vendor/qcom/opensource/dataipa/config/dataipa_debug.h
 endif
 endif
@@ -65,8 +70,35 @@ endif
 endif
 
 ifeq ($(CONFIG_ARCH_SCUBA), y)
-LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/sa410mdataipa.h
-include $(srctree)/techpack/dataipa/config/sa410mdataipa_QGKI.conf
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/auto_dataipa.h
+include $(srctree)/techpack/dataipa/config/auto_dataipa_QGKI.conf
+ifneq ($(CONFIG_LOCALVERSION), "-perf")
+include $(srctree)/techpack/dataipa/config/dataipa_debug.conf
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_debug.h
+endif
+endif
+
+ifeq ($(CONFIG_ARCH_SA515M), y)
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/auto_dataipa.h
+include $(srctree)/techpack/dataipa/config/auto_dataipa_QGKI.conf
+ifneq ($(CONFIG_LOCALVERSION), "-perf")
+include $(srctree)/techpack/dataipa/config/dataipa_debug.conf
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_debug.h
+endif
+endif
+
+ifeq ($(CONFIG_ARCH_SA415M), y)
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/auto_dataipa.h
+include $(srctree)/techpack/dataipa/config/auto_dataipa_QGKI.conf
+ifneq ($(CONFIG_LOCALVERSION), "-perf")
+include $(srctree)/techpack/dataipa/config/dataipa_debug.conf
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_debug.h
+endif
+endif
+
+ifeq ($(CONFIG_ARCH_KHAJE), y)
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa.h
+include $(srctree)/techpack/dataipa/config/dataipa_QGKI.conf
 ifneq ($(CONFIG_LOCALVERSION), "-perf")
 include $(srctree)/techpack/dataipa/config/dataipa_debug.conf
 LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_debug.h
@@ -74,9 +106,6 @@ endif
 endif
 
 ifneq (,$(filter $(CONFIG_IPA3) $(CONFIG_GSI),y m))
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/include
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/include/linux
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/include/uapi
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/gsi
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/gsi/gsihal
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa
@@ -98,10 +127,6 @@ endif
 
 ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_5_0),y m))
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa5.0
-endif
-
-ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_5_5),y m))
-LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa5.5
 endif
 
 

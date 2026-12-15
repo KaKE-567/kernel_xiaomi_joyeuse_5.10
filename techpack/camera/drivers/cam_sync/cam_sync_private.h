@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __CAM_SYNC_PRIVATE_H__
@@ -19,7 +18,7 @@
 #include <media/v4l2-ioctl.h>
 #include "cam_sync_api.h"
 
-#if IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX) || defined(CONFIG_TARGET_SYNX_ENABLE)
+#if IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX)
 #include <synx_api.h>
 #endif
 
@@ -141,7 +140,6 @@ struct sync_user_payload {
  * @callback_list     : Linked list of kernel callbacks registered
  * @user_payload_list : LInked list of user space payloads registered
  * @ref_cnt           : ref count of the number of usage of the fence.
- * @wait_ref_cnt      : Ref count for active waiting threads for sync
  */
 struct sync_table_row {
 	char name[CAM_SYNC_OBJ_NAME_LEN];
@@ -157,7 +155,6 @@ struct sync_table_row {
 	struct list_head callback_list;
 	struct list_head user_payload_list;
 	atomic_t ref_cnt;
-	refcount_t wait_ref_cnt;
 };
 
 /**
@@ -202,7 +199,7 @@ struct sync_device {
 	struct v4l2_fh *cam_sync_eventq;
 	spinlock_t cam_sync_eventq_lock;
 	DECLARE_BITMAP(bitmap, CAM_SYNC_MAX_OBJS);
-#if IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX) || defined(CONFIG_TARGET_SYNX_ENABLE)
+#if IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX)
 	struct synx_register_params params;
 #endif
 	uint32_t version;

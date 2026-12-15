@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2012-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for
  * any purpose with or without fee is hereby granted, provided that the
@@ -426,24 +426,6 @@ struct sock *cesium_nl_srv_sock;
 #ifdef FEATURE_WLAN_AUTO_SHUTDOWN
 static void wlan_hdd_auto_shutdown_cb(void);
 #endif
-
-struct net_device *hdd_wdev_get_netdev(struct wireless_dev *wdev)
-{
-	struct hdd_adapter *adapter;
-
-	if (!wdev)
-		return NULL;
-
-	if (wdev->netdev)
-		return wdev->netdev;
-
-	/* Fallback: wireless_dev is embedded in hdd_adapter */
-	adapter = container_of(wdev, struct hdd_adapter, wdev);
-	if (adapter && adapter->dev)
-		return adapter->dev;
-
-	return NULL;
-}
 
 bool hdd_adapter_is_ap(struct hdd_adapter *adapter)
 {
@@ -1780,6 +1762,7 @@ hdd_update_feature_cfg_club_get_sta_in_ll_stats_req(
 static void
 hdd_init_get_sta_in_ll_stats_config(struct hdd_adapter *adapter)
 {
+	adapter->hdd_stats.is_ll_stats_req_in_progress = false;
 	adapter->hdd_stats.sta_stats_cached_timestamp = 0;
 }
 #else
@@ -6288,7 +6271,7 @@ hdd_alloc_station_adapter(struct hdd_context *hdd_ctx, tSirMacAddr mac_addr,
 	qdf_atomic_init(&adapter->cache_sta_count);
 
 	/* Init the net_device structure */
-	strscpy(dev->name, name, IFNAMSIZ);
+	strlcpy(dev->name, name, IFNAMSIZ);
 
 	qdf_net_update_net_device_dev_addr(dev, mac_addr, sizeof(tSirMacAddr));
 	qdf_mem_copy(adapter->mac_addr.bytes, mac_addr, sizeof(tSirMacAddr));
@@ -6324,7 +6307,6 @@ hdd_alloc_station_adapter(struct hdd_context *hdd_ctx, tSirMacAddr mac_addr,
 	adapter->start_time = qdf_system_ticks();
 	adapter->last_time = adapter->start_time;
 
-	qdf_atomic_init(&adapter->hdd_stats.is_ll_stats_req_pending);
 	hdd_init_get_sta_in_ll_stats_config(adapter);
 
 	return adapter;
@@ -6817,6 +6799,14 @@ QDF_STATUS hdd_init_station_mode(struct hdd_adapter *adapter)
 
 	hdd_roam_profile_init(adapter);
 	hdd_register_wext(adapter->dev);
+
+	/* set fast roaming capability in sme session */
+	status = ucfg_user_space_enable_disable_rso(hdd_ctx->pdev,
+						    adapter->vdev_id,
+						    true);
+	if (QDF_IS_STATUS_ERROR(status))
+		hdd_err("ROAM_CONFIG: sme_config_fast_roaming failed with status=%d",
+			status);
 
 	/* Set the default operation channel freq*/
 	sta_ctx->conn_info.chan_freq = hdd_ctx->config->operating_chan_freq;
@@ -8154,55 +8144,14 @@ void hdd_ipa_ap_disconnect_evt(struct hdd_context *hdd_ctx,
 	}
 }
 
-#ifdef WLAN_FEATURE_NAN
-/**
- * hdd_ndp_state_cleanup() - API to set NDP state to Disconnected
- * @psoc: pointer to psoc object
- * @ndi_vdev_id: vdev_id of the NDI
- *
- * Return: None
- */
 static void
-hdd_ndp_state_cleanup(struct wlan_objmgr_psoc *psoc, uint8_t ndi_vdev_id)
-{
-	struct wlan_objmgr_vdev *ndi_vdev;
-
-	ndi_vdev = wlan_objmgr_get_vdev_by_id_from_psoc(psoc, ndi_vdev_id,
-							WLAN_NAN_ID);
-	if (!ndi_vdev) {
-		hdd_err("Cannot obtain NDI vdev object!");
-		return;
-	}
-
-	ucfg_nan_set_ndi_state(ndi_vdev, NAN_DATA_DISCONNECTED_STATE);
-
-	wlan_objmgr_vdev_release_ref(ndi_vdev, WLAN_NAN_ID);
-}
-
-/**
- * hdd_ndp_peer_cleanup() - This API will delete NDP peer if exist and modifies
- * the NDP state.
- * @hdd_ctx: hdd context
- * @adapter: hdd adapter
- *
- * Return: None
- */
-static void
-hdd_ndp_peer_cleanup(struct hdd_context *hdd_ctx, struct hdd_adapter *adapter)
+hdd_peer_cleanup(struct hdd_context *hdd_ctx, struct hdd_adapter *adapter)
 {
 	QDF_STATUS qdf_status = QDF_STATUS_E_FAILURE;
 
 	/* Check if there is any peer present on the adapter */
-	if (!hdd_any_valid_peer_present(adapter)) {
-		/*
-		 * No peers are connected to the NDI. So, set the NDI state to
-		 * DISCONNECTED. If there are any peers, ucfg_nan_disable_ndi()
-		 * would take care of cleanup all the peers and setting the
-		 * state to DISCONNECTED.
-		 */
-		hdd_ndp_state_cleanup(hdd_ctx->psoc, adapter->vdev_id);
+	if (!hdd_any_valid_peer_present(adapter))
 		return;
-	}
 
 	if (adapter->device_mode == QDF_NDI_MODE)
 		qdf_status = ucfg_nan_disable_ndi(hdd_ctx->psoc,
@@ -8216,17 +8165,6 @@ hdd_ndp_peer_cleanup(struct hdd_context *hdd_ctx, struct hdd_adapter *adapter)
 	if (QDF_IS_STATUS_ERROR(qdf_status))
 		hdd_debug("peer_cleanup_done wait fail");
 }
-#else
-static inline void
-hdd_ndp_state_cleanup(struct wlan_objmgr_psoc *psoc, uint8_t ndi_vdev_id)
-{
-}
-
-static inline void
-hdd_ndp_peer_cleanup(struct hdd_context *hdd_ctx, struct hdd_adapter *adapter)
-{
-}
-#endif /* WLAN_FEATURE_NAN */
 
 #ifdef FUNC_CALL_MAP
 
@@ -8345,7 +8283,7 @@ QDF_STATUS hdd_stop_adapter_ext(struct hdd_context *hdd_ctx,
 
 			/* For NDI do not use roam_profile */
 			if (adapter->device_mode == QDF_NDI_MODE) {
-				hdd_ndp_peer_cleanup(hdd_ctx, adapter);
+				hdd_peer_cleanup(hdd_ctx, adapter);
 				status = sme_roam_ndi_stop(mac_handle,
 							   adapter->vdev_id);
 				if (QDF_IS_STATUS_SUCCESS(status)) {
@@ -9078,18 +9016,6 @@ int wlan_hdd_set_mon_chan(struct hdd_adapter *adapter, qdf_freq_t freq,
 }
 #endif
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 21))
-static void _hdd_delete_sta(struct hdd_adapter *adapter, const u8 *mac)
-{
-	cfg80211_del_sta(&adapter->wdev, mac, GFP_KERNEL);
-}
-#else
-static void _hdd_delete_sta(struct hdd_adapter *adapter, const u8 *mac)
-{
-	cfg80211_del_sta(adapter->dev, mac, GFP_KERNEL);
-}
-#endif
-
 #if defined MSM_PLATFORM && (LINUX_VERSION_CODE <= KERNEL_VERSION(4, 19, 0))
 /**
  * hdd_stop_p2p_go() - call cfg80211 API to stop P2P GO
@@ -9131,7 +9057,9 @@ static void hdd_delete_sta(struct hdd_adapter *adapter)
 
 	hdd_debug("[SSR] send restart supplicant");
 	/* event supplicant to restart */
-	_hdd_delete_sta(adapter, (const u8 *)&bcast_mac.bytes[0]);
+	cfg80211_del_sta(adapter->dev,
+			 (const u8 *)&bcast_mac.bytes[0],
+			 GFP_KERNEL);
 }
 #endif
 
@@ -10060,8 +9988,6 @@ void hdd_wlan_exit(struct hdd_context *hdd_ctx)
 		hdd_lpass_notify_stop(hdd_ctx);
 	}
 
-	wlan_hdd_free_iface_combination_mem(hdd_ctx);
-
 	hdd_deinit_regulatory_update_event(hdd_ctx);
 	hdd_exit_netlink_services(hdd_ctx);
 #ifdef FEATURE_WLAN_CH_AVOID
@@ -10482,11 +10408,6 @@ static inline void _hdd_pm_qos_update_request(struct hdd_context *hdd_ctx,
 
 	if (qdf_cpumask_empty(pm_qos_cpu_mask)) {
 		for_each_present_cpu(cpu) {
-			if (!hdd_ctx->pm_qos_req[cpu].dev) {
-				hdd_info_rl("Skip pm_qos update for cpu %d: dev is null",
-					    cpu);
-				continue;
-			}
 			dev_pm_qos_update_request(
 				&hdd_ctx->pm_qos_req[cpu],
 				default_latency);
@@ -10496,22 +10417,12 @@ static inline void _hdd_pm_qos_update_request(struct hdd_context *hdd_ctx,
 			  default_latency);
 	} else { /* Set latency to default for CPUs not included in mask */
 		qdf_for_each_cpu_not(cpu, &hdd_ctx->qos_cpu_mask) {
-			if (!hdd_ctx->pm_qos_req[cpu].dev) {
-				hdd_info_rl("Skip pm_qos update for cpu %d: dev is null",
-					    cpu);
-				continue;
-			}
 			dev_pm_qos_update_request(
 				&hdd_ctx->pm_qos_req[cpu],
 				default_latency);
 		}
 		/* Set latency for CPUs included in mask */
 		qdf_for_each_cpu(cpu, &hdd_ctx->qos_cpu_mask) {
-			if (!hdd_ctx->pm_qos_req[cpu].dev) {
-				hdd_info_rl("Skip pm_qos update for cpu %d: dev is null",
-					    cpu);
-				continue;
-			}
 			dev_pm_qos_update_request(
 				&hdd_ctx->pm_qos_req[cpu],
 				latency);
@@ -10567,11 +10478,6 @@ static inline void hdd_pm_qos_remove_request(struct hdd_context *hdd_ctx)
 	int cpu;
 
 	for_each_present_cpu(cpu) {
-		if (!hdd_ctx->pm_qos_req[cpu].dev) {
-			hdd_info_rl("Skip pm_qos remove for cpu %d: dev is null",
-				    cpu);
-			continue;
-		}
 		dev_pm_qos_remove_request(&hdd_ctx->pm_qos_req[cpu]);
 		hdd_debug("Remove dev_pm_qos_request for all cpus: %d", cpu);
 	}
@@ -16157,28 +16063,12 @@ uint8_t *wlan_hdd_get_mlo_intf_addr(struct hdd_context *hdd_ctx,
  *
  * Return: QDF_STATUS
  */
-static QDF_STATUS hdd_open_p2p_interface(struct hdd_context *hdd_ctx,
-					 bool restore_intf)
+static QDF_STATUS hdd_open_p2p_interface(struct hdd_context *hdd_ctx)
 {
 	QDF_STATUS status;
 	bool p2p_dev_addr_admin;
 	bool is_p2p_locally_administered = false;
 	struct hdd_adapter_create_param params = {0};
-	struct hdd_adapter *adapter;
-
-	params.is_add_virtual_iface = 1;
-	if (!qdf_is_macaddr_zero(&hdd_ctx->p2p_random_mac_addr_cache) &&
-	    restore_intf) {
-		hdd_debug("Restoring cached P2P random MAC "
-			  QDF_MAC_ADDR_FMT
-			  " after monitor interface deletion",
-			  QDF_MAC_ADDR_REF(
-				  hdd_ctx->p2p_random_mac_addr_cache.bytes));
-		qdf_copy_macaddr(&hdd_ctx->p2p_device_address,
-				 &hdd_ctx->p2p_random_mac_addr_cache);
-		qdf_zero_macaddr(&hdd_ctx->p2p_random_mac_addr_cache);
-		goto open_adapter;
-	}
 
 	cfg_p2p_get_device_addr_admin(hdd_ctx->psoc, &p2p_dev_addr_admin);
 
@@ -16222,7 +16112,6 @@ static QDF_STATUS hdd_open_p2p_interface(struct hdd_context *hdd_ctx,
 			     p2p_dev_addr, QDF_MAC_ADDR_SIZE);
 	}
 
-open_adapter:
 	status = hdd_open_adapter_no_trans(hdd_ctx, QDF_P2P_DEVICE_MODE,
 					   "p2p%d",
 					   hdd_ctx->p2p_device_address.bytes,
@@ -16235,14 +16124,10 @@ open_adapter:
 		return QDF_STATUS_E_INVAL;
 	}
 
-	adapter = hdd_get_adapter(hdd_ctx, QDF_P2P_DEVICE_MODE);
-	adapter->is_virtual_iface = true;
-
 	return QDF_STATUS_SUCCESS;
 }
 #else
-static inline QDF_STATUS hdd_open_p2p_interface(struct hdd_context *hdd_ctx,
-						bool restore_intf)
+static inline QDF_STATUS hdd_open_p2p_interface(struct hdd_context *hdd_ctx)
 {
 	return QDF_STATUS_SUCCESS;
 }
@@ -16325,7 +16210,7 @@ hdd_open_adapters_for_mission_mode(struct hdd_context *hdd_ctx)
 	/* opening concurrent STA is best effort, continue on error */
 	hdd_open_concurrent_interface(hdd_ctx);
 
-	status = hdd_open_p2p_interface(hdd_ctx, false);
+	status = hdd_open_p2p_interface(hdd_ctx);
 	if (status)
 		goto err_close_adapters;
 
@@ -16464,23 +16349,18 @@ int hdd_wlan_startup(struct hdd_context *hdd_ctx)
 	hdd_driver_memdump_init();
 
 	hdd_dp_trace_init(hdd_ctx->config);
-	errno = wlan_hdd_alloc_iface_combination_mem(hdd_ctx);
-	if (errno) {
-		hdd_err("failed to alloc iface combination mem");
-		goto memdump_deinit;
-	}
 
 	errno = hdd_init_regulatory_update_event(hdd_ctx);
 	if (errno) {
 		hdd_err("Failed to initialize regulatory update event; errno:%d",
 			errno);
-		goto free_iface_comb;
+		goto memdump_deinit;
 	}
 
 	errno = hdd_wlan_start_modules(hdd_ctx, false);
 	if (errno) {
 		hdd_err("Failed to start modules; errno:%d", errno);
-		goto free_iface_comb;
+		goto memdump_deinit;
 	}
 
 	if (hdd_get_conparam() == QDF_GLOBAL_EPPING_MODE)
@@ -16539,9 +16419,6 @@ unregister_wiphy:
 
 stop_modules:
 	hdd_wlan_stop_modules(hdd_ctx, false);
-
-free_iface_comb:
-	wlan_hdd_free_iface_combination_mem(hdd_ctx);
 
 memdump_deinit:
 	hdd_driver_memdump_deinit();
@@ -17946,9 +17823,6 @@ static ssize_t wlan_hdd_state_ctrl_param_write(struct file *filp,
 		pr_err("Invalid value received from framework");
 		goto exit;
 	}
-
-	hdd_info("is_driver_loaded %d is_driver_recovering %d",
-		 cds_is_driver_loaded(), cds_is_driver_recovering());
 
 	if (!cds_is_driver_loaded() || cds_is_driver_recovering()) {
 		rc = wait_for_completion_timeout(&wlan_start_comp,
@@ -20458,7 +20332,7 @@ void wlan_hdd_del_monitor(struct hdd_context *hdd_ctx,
 	hdd_stop_adapter(hdd_ctx, adapter);
 	hdd_close_adapter(hdd_ctx, adapter, true);
 
-	hdd_open_p2p_interface(hdd_ctx, true);
+	hdd_open_p2p_interface(hdd_ctx);
 }
 
 void
@@ -20472,12 +20346,6 @@ wlan_hdd_del_p2p_interface(struct hdd_context *hdd_ctx)
 		if (adapter->device_mode == QDF_P2P_CLIENT_MODE ||
 		    adapter->device_mode == QDF_P2P_DEVICE_MODE ||
 		    adapter->device_mode == QDF_P2P_GO_MODE) {
-			hdd_debug("Caching P2P MAC= " QDF_MAC_ADDR_FMT
-				  "", QDF_MAC_ADDR_REF(
-				  adapter->mac_addr.bytes));
-			qdf_copy_macaddr(&hdd_ctx->p2p_random_mac_addr_cache,
-					 &adapter->mac_addr);
-
 			vdev_sync = osif_vdev_sync_unregister(adapter->dev);
 			if (vdev_sync)
 				osif_vdev_sync_wait_for_ops(vdev_sync);
@@ -20575,7 +20443,7 @@ wlan_hdd_add_monitor_check(struct hdd_context *hdd_ctx,
 		hdd_err("hdd_open_adapter failed");
 		if (ucfg_pkt_capture_get_mode(hdd_ctx->psoc) !=
 						PACKET_CAPTURE_MODE_DISABLE)
-			hdd_open_p2p_interface(hdd_ctx, true);
+			hdd_open_p2p_interface(hdd_ctx);
 		return -EINVAL;
 	}
 

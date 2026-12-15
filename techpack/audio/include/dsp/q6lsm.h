@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2013-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #ifndef __Q6LSM_H__
 #define __Q6LSM_H__
@@ -9,7 +8,7 @@
 #include <linux/list.h>
 #include <linux/msm_ion.h>
 #include <dsp/apr_audio-v2.h>
-#include <sound/lsm_params.h>
+#include <audio/sound/lsm_params.h>
 #include <ipc/apr.h>
 
 #define MAX_NUM_CONFIDENCE 20
@@ -35,7 +34,7 @@ struct lsm_sound_model {
 	void		*data;
 	size_t		size; /* size of buffer */
 	uint32_t	actual_size; /* actual number of bytes read by DSP */
-	void		*mem_handle;
+	struct dma_buf	*dma_buf;
 	uint32_t	mem_map_handle;
 	uint32_t	model_id;
 	struct list_head	list;
@@ -44,14 +43,14 @@ struct lsm_sound_model {
 struct snd_lsm_event_status_v2 {
 	uint16_t status;
 	uint16_t payload_size;
-	uint8_t  confidence_value[];
+	uint8_t  confidence_value[0];
 };
 
 struct lsm_lab_buffer {
 	dma_addr_t phys;
 	void *data;
 	size_t size;
-	void *mem_handle;
+	struct dma_buf *dma_buf;
 	uint32_t mem_map_handle;
 };
 
@@ -67,7 +66,7 @@ struct lsm_cal_data_info {
 	dma_addr_t	phys;
 	void	*data;
 	size_t	size;
-	void	*mem_handle;
+	struct dma_buf	*dma_buf;
 	uint32_t	mem_map_handle;
 };
 
@@ -156,14 +155,14 @@ struct lsm_session_cmd_set_params_v2 {
 	struct apr_hdr apr_hdr;
 	uint32_t payload_size;
 	struct mem_mapping_hdr mem_hdr;
-	u32 param_data[];
+	u32 param_data[0];
 } __packed;
 
 struct lsm_session_cmd_set_params_v3 {
 	struct apr_hdr apr_hdr;
 	struct mem_mapping_hdr mem_hdr;
 	uint32_t payload_size;
-	u32 param_data[];
+	u32 param_data[0];
 } __packed;
 
 struct lsm_session_cmd_get_params_v2 {
@@ -215,18 +214,18 @@ struct lsm_param_media_fmt_v2 {
 	uint32_t	sample_rate;
 	uint16_t	bit_width;
 	uint16_t	num_channels;
-	uint8_t		channel_mapping[];
+	uint8_t		channel_mapping[0];
 } __packed;
 
 struct lsm_param_multi_snd_model_conf_levels {
 	uint32_t model_id;
 	uint32_t num_keywords;
-	uint32_t confidence_levels[];
+	uint32_t confidence_levels[0];
 } __packed;
 
 struct lsm_param_confidence_levels {
 	uint8_t num_confidence_levels;
-	uint8_t confidence_levels[];
+	uint8_t confidence_levels[0];
 } __packed;
 
 struct lsm_param_epd_thres {
@@ -262,7 +261,7 @@ struct lsm_param_lab_config {
 struct lsm_param_lab_out_ch_cfg {
 	uint32_t minor_version;
 	uint32_t num_channels;
-	uint8_t	 channel_indices[];
+	uint8_t	 channel_indices[0];
 } __packed;
 
 struct lsm_cmd_read {

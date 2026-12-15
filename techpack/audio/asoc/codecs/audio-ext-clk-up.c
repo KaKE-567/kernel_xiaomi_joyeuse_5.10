@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/kernel.h>
@@ -11,11 +11,11 @@
 #include <linux/of.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include "../../../drivers/clk/qcom/common.h"
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
-#include <bindings/qcom,audio-ext-clk.h>
+#include <dt-bindings/clock/qcom,audio-ext-clk.h>
 #include <linux/ratelimit.h>
-#include <linux/version.h>
 #include <dsp/q6afe-v2.h>
 #include "audio-ext-clk-up.h"
 
@@ -599,17 +599,11 @@ static int audio_ref_clk_probe(struct platform_device *pdev)
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void audio_ref_clk_remove(struct platform_device *pdev)
-#else
 static int audio_ref_clk_remove(struct platform_device *pdev)
-#endif
 {
 	audio_put_pinctrl(pdev);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 
 static const struct of_device_id audio_ref_clk_match[] = {

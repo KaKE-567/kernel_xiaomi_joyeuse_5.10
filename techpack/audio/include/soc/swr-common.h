@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2015, 2017-2020 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _LINUX_SWR_COMMON_H
@@ -10,6 +9,13 @@
 #include <linux/platform_device.h>
 #include <linux/device.h>
 #include <linux/bitops.h>
+
+enum {
+	SWR_UC0 = 0,
+	SWR_UC1,
+	SWR_UC2,
+	SWR_UC_MAX,
+};
 
 struct port_params {
 	u16 si;
@@ -37,6 +43,6 @@ struct swr_mstr_port_map {
 	struct port_params *swr_port_params;
 };
 
-#define SWR_MSTR_PORT_LEN      13 /* Number of master ports */
+#define SWR_MSTR_PORT_LEN      8 /* Number of master ports */
 
 #endif /* _LINUX_SWR_COMMON_H */

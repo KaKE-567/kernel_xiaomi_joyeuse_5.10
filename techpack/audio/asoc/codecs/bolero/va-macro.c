@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -10,7 +10,6 @@
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
-#include <linux/version.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
 #include <sound/tlv.h>
@@ -188,16 +187,6 @@ struct va_macro_priv {
 	int pcm_rate[VA_MACRO_NUM_DECIMATORS];
 	bool dev_up;
 };
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int va_macro_get_channel_map( const struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
-#else
-static int va_macro_get_channel_map( struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
-#endif
 
 static bool va_macro_get_data(struct snd_soc_component *component,
 			      struct device **va_dev,
@@ -515,7 +504,7 @@ static int va_macro_swr_pwr_event(struct snd_soc_dapm_widget *w,
 	case SND_SOC_DAPM_PRE_PMU:
 		if (va_priv->lpass_audio_hw_vote) {
 			ret = digital_cdc_rsc_mgr_hw_vote_enable(
-					va_priv->lpass_audio_hw_vote, va_dev);
+					va_priv->lpass_audio_hw_vote);
 			if (ret)
 				dev_err(va_dev,
 					"%s: lpass audio hw enable failed\n",
@@ -540,7 +529,7 @@ static int va_macro_swr_pwr_event(struct snd_soc_dapm_widget *w,
 			dev_dbg(va_dev, "%s: clock switch failed\n",__func__);
 		if (va_priv->lpass_audio_hw_vote)
 			digital_cdc_rsc_mgr_hw_vote_disable(
-				va_priv->lpass_audio_hw_vote, va_dev);
+				va_priv->lpass_audio_hw_vote);
 		break;
 	default:
 		dev_err(va_priv->dev,
@@ -869,13 +858,13 @@ static bool is_smic_enabled(struct snd_soc_component *component, int decimator)
 
 	adc_mux_reg = BOLERO_CDC_VA_INP_MUX_ADC_MUX0_CFG1 +
 			VA_MACRO_ADC_MUX_CFG_OFFSET * decimator;
-	if (snd_soc_component_read(component, adc_mux_reg) & SWR_MIC) {
+	if (snd_soc_component_read32(component, adc_mux_reg) & SWR_MIC) {
 		if (va_priv->version == BOLERO_VERSION_2_1 ||
 			va_priv->version == BOLERO_VERSION_2_0)
 			return true;
 		adc_reg = BOLERO_CDC_VA_INP_MUX_ADC_MUX0_CFG0 +
 			VA_MACRO_ADC_MUX_CFG_OFFSET * decimator;
-		adc_n = snd_soc_component_read(component, adc_reg) &
+		adc_n = snd_soc_component_read32(component, adc_reg) &
 				VA_MACRO_SWR_MIC_MUX_SEL_MASK;
 		if (adc_n < BOLERO_ADC_MAX)
 			return true;
@@ -911,7 +900,7 @@ static void va_macro_tx_hpf_corner_freq_callback(struct work_struct *work)
 	if (is_smic_enabled(component, hpf_work->decimator)) {
 		adc_reg = BOLERO_CDC_VA_INP_MUX_ADC_MUX0_CFG0 +
 			VA_MACRO_ADC_MUX_CFG_OFFSET * hpf_work->decimator;
-		adc_n = snd_soc_component_read(component, adc_reg) &
+		adc_n = snd_soc_component_read32(component, adc_reg) &
 				VA_MACRO_SWR_MIC_MUX_SEL_MASK;
 		/* analog mic clear TX hold */
 		bolero_clear_amic_tx_hold(component->dev, adc_n);
@@ -1103,8 +1092,8 @@ static int va_macro_tx_mixer_get(struct snd_kcontrol *kcontrol,
 		snd_soc_dapm_kcontrol_widget(kcontrol);
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
-	struct soc_mixer_control *mixer =
-		((struct soc_mixer_control *)kcontrol->private_value);
+	struct soc_multi_mixer_control *mixer =
+		((struct soc_multi_mixer_control *)kcontrol->private_value);
 	u32 dai_id = widget->shift;
 	u32 dec_id = mixer->shift;
 	struct device *va_dev = NULL;
@@ -1128,8 +1117,8 @@ static int va_macro_tx_mixer_put(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
 	struct snd_soc_dapm_update *update = NULL;
-	struct soc_mixer_control *mixer =
-		((struct soc_mixer_control *)kcontrol->private_value);
+	struct soc_multi_mixer_control *mixer =
+		((struct soc_multi_mixer_control *)kcontrol->private_value);
 	u32 dai_id = widget->shift;
 	u32 dec_id = mixer->shift;
 	u32 enable = ucontrol->value.integer.value[0];
@@ -1159,7 +1148,7 @@ static int va_macro_enable_dmic(struct snd_soc_dapm_widget *w,
 				snd_soc_dapm_to_component(w->dapm);
 	unsigned int dmic = 0;
 
-	dmic = (snd_soc_component_read(component, adc_mux0_cfg) >> 4) - 1;
+	dmic = (snd_soc_component_read32(component, adc_mux0_cfg) >> 4) - 1;
 
 	dev_dbg(component->dev, "%s: event %d DMIC%d\n",
 		__func__, event,  dmic);
@@ -1215,7 +1204,7 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
 				VA_MACRO_ADC_MUX_CFG_OFFSET * decimator;
 	tx_fs_reg = BOLERO_CDC_VA_TX0_TX_PATH_CTL +
 				VA_MACRO_TX_PATH_OFFSET * decimator;
-	va_priv->pcm_rate[decimator] = (snd_soc_component_read(component,
+	va_priv->pcm_rate[decimator] = (snd_soc_component_read32(component,
 				tx_fs_reg) & 0x0F);
 
 	if(!is_smic_enabled(component, decimator))
@@ -1242,7 +1231,7 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
 		 	 */
 			usleep_range(1000, 1010);
 		}
-		hpf_cut_off_freq = (snd_soc_component_read(
+		hpf_cut_off_freq = (snd_soc_component_read32(
 					component, dec_cfg_reg) &
 				   TX_HPF_CUT_OFF_FREQ_MASK) >> 5;
 		va_priv->va_hpf_work[decimator].hpf_cut_off_freq =
@@ -1288,9 +1277,9 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
 					msecs_to_jiffies(hpf_delay));
 		/* apply gain after decimator is enabled */
 		snd_soc_component_write(component, tx_gain_ctl_reg,
-			snd_soc_component_read(component, tx_gain_ctl_reg));
+			snd_soc_component_read32(component, tx_gain_ctl_reg));
 		if (va_priv->version == BOLERO_VERSION_2_0) {
-			if (snd_soc_component_read(component, adc_mux_reg)
+			if (snd_soc_component_read32(component, adc_mux_reg)
 							& SWR_MIC) {
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_TX_TOP_CSR_SWR_CTRL,
@@ -1349,7 +1338,7 @@ static int va_macro_enable_dec(struct snd_soc_dapm_widget *w,
 		cancel_delayed_work_sync(
 				&va_priv->va_mute_dwork[decimator].dwork);
 		if (va_priv->version == BOLERO_VERSION_2_0) {
-			if (snd_soc_component_read(component, adc_mux_reg)
+			if (snd_soc_component_read32(component, adc_mux_reg)
 							& SWR_MIC)
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_TX_TOP_CSR_SWR_CTRL,
@@ -1629,15 +1618,9 @@ static int va_macro_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int va_macro_get_channel_map( const struct snd_soc_dai *dai,
+static int va_macro_get_channel_map(struct snd_soc_dai *dai,
 				unsigned int *tx_num, unsigned int *tx_slot,
 				unsigned int *rx_num, unsigned int *rx_slot)
-#else
-static int va_macro_get_channel_map( struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot)
-#endif
 {
 	struct snd_soc_component *component = dai->component;
 	struct device *va_dev = NULL;
@@ -2945,10 +2928,10 @@ static void va_macro_add_child_devices(struct work_struct *work)
 			va_swr_master_node = true;
 
 		if (va_swr_master_node)
-			strscpy(plat_dev_name, "va_swr_ctrl",
+			strlcpy(plat_dev_name, "va_swr_ctrl",
 				(VA_MACRO_SWR_STRING_LEN - 1));
 		else
-			strscpy(plat_dev_name, node->name,
+			strlcpy(plat_dev_name, node->name,
 				(VA_MACRO_SWR_STRING_LEN - 1));
 
 		pdev = platform_device_alloc(plat_dev_name, -1);
@@ -3248,22 +3231,15 @@ reg_macro_fail:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void va_macro_remove(struct platform_device *pdev)
-#else
 static int va_macro_remove(struct platform_device *pdev)
-#endif
 {
-	int rc = 0;
 	struct va_macro_priv *va_priv;
 	int count = 0;
 
 	va_priv = dev_get_drvdata(&pdev->dev);
 
-	if (!va_priv) {
-		rc = -EINVAL;
-		goto exit;
-	}
+	if (!va_priv)
+		return -EINVAL;
 	if (va_priv->is_used_va_swr_gpio) {
 		if (va_priv->swr_ctrl_data)
 			kfree(va_priv->swr_ctrl_data);
@@ -3279,12 +3255,7 @@ static int va_macro_remove(struct platform_device *pdev)
 	mutex_destroy(&va_priv->mclk_lock);
 	if (va_priv->is_used_va_swr_gpio)
 		mutex_destroy(&va_priv->swr_clk_lock);
-exit:
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
-#else
-	return rc;
-#endif
+	return 0;
 }
 
 

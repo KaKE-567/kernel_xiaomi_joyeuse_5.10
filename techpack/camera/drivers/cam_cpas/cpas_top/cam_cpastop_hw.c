@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/delay.h>
@@ -28,21 +27,17 @@
 #include "cpastop_v580_custom.h"
 #include "cpastop_v540_100.h"
 #include "cpastop_v520_100.h"
+#include "cpastop_v520_110.h"
 #include "cpastop_v545_100.h"
-#include "cpastop_v570_100.h"
+#include "cpastop_v545_110.h"
 #include "cpastop_v570_200.h"
 #include "cpastop_v680_100.h"
-#include "cpastop_v680_110.h"
 #include "cpastop_v165_100.h"
-#include "cpastop_v780_100.h"
-#include "cpastop_v640_200.h"
-#include "cpastop_v640_210.h"
 #include "cam_req_mgr_workq.h"
 #include "cam_common_util.h"
 
 struct cam_camnoc_info *camnoc_info;
 struct cam_cpas_camnoc_qchannel *qchannel_info;
-struct cam_cpas_top_regs *cpas_top_info;
 
 
 #define CAMNOC_SLAVE_MAX_ERR_CODE 7
@@ -67,7 +62,6 @@ static const uint32_t cam_cpas_hw_version_map
 		0,
 		0,
 		0,
-		0,
 	},
 	/* for camera_170 */
 	{
@@ -77,7 +71,6 @@ static const uint32_t cam_cpas_hw_version_map
 		CAM_CPAS_TITAN_170_V120,
 		0,
 		CAM_CPAS_TITAN_170_V200,
-		0,
 	},
 	/* for camera_175 */
 	{
@@ -87,12 +80,10 @@ static const uint32_t cam_cpas_hw_version_map
 		CAM_CPAS_TITAN_175_V120,
 		CAM_CPAS_TITAN_175_V130,
 		0,
-		0,
 	},
 	/* for camera_480 */
 	{
 		CAM_CPAS_TITAN_480_V100,
-		0,
 		0,
 		0,
 		0,
@@ -107,14 +98,12 @@ static const uint32_t cam_cpas_hw_version_map
 		0,
 		0,
 		0,
-		0,
 	},
 	/* for camera_520 */
 	{
 		CAM_CPAS_TITAN_520_V100,
 		0,
-		0,
-		0,
+		CAM_CPAS_TITAN_520_V110,
 		0,
 		0,
 		0,
@@ -128,33 +117,29 @@ static const uint32_t cam_cpas_hw_version_map
 		0,
 		0,
 		0,
-		0,
 	},
 	/* for camera_545 */
 	{
 		CAM_CPAS_TITAN_545_V100,
 		0,
-		0,
-		0,
+		CAM_CPAS_TITAN_545_V110,
 		0,
 		0,
 		0,
 	},
 	/* for camera_570 */
 	{
-		CAM_CPAS_TITAN_570_V100,
+		0,
 		0,
 		0,
 		0,
 		0,
 		CAM_CPAS_TITAN_570_V200,
-		0,
 	},
 	/* for camera_680 */
 	{
 		CAM_CPAS_TITAN_680_V100,
 		0,
-		CAM_CPAS_TITAN_680_V110,
 		0,
 		0,
 		0,
@@ -168,27 +153,6 @@ static const uint32_t cam_cpas_hw_version_map
 		0,
 		0,
 		0,
-		0,
-	},
-	/* for camera_780 */
-	{
-		CAM_CPAS_TITAN_780_V100,
-		0,
-		0,
-		0,
-		0,
-		0,
-		0,
-	},
-	/* for camera_640 */
-	{
-		0,
-		0,
-		0,
-		0,
-		0,
-		CAM_CPAS_TITAN_640_V200,
-		CAM_CPAS_TITAN_640_V210,
 	},
 };
 
@@ -245,13 +209,6 @@ static int cam_cpas_translate_camera_cpas_version_id(
 		*cam_version_id = CAM_CPAS_CAMERA_VERSION_ID_165;
 		break;
 
-	case CAM_CPAS_CAMERA_VERSION_780:
-		*cam_version_id = CAM_CPAS_CAMERA_VERSION_ID_780;
-		break;
-	case CAM_CPAS_CAMERA_VERSION_640:
-		*cam_version_id = CAM_CPAS_CAMERA_VERSION_ID_640;
-		break;
-
 	default:
 		CAM_ERR(CAM_CPAS, "Invalid cam version %u",
 			cam_version);
@@ -281,10 +238,6 @@ static int cam_cpas_translate_camera_cpas_version_id(
 
 	case CAM_CPAS_VERSION_200:
 		*cpas_version_id = CAM_CPAS_VERSION_ID_200;
-		break;
-
-	case CAM_CPAS_VERSION_210:
-		*cpas_version_id = CAM_CPAS_VERSION_ID_210;
 		break;
 
 	default:
@@ -330,14 +283,14 @@ static int cam_cpastop_get_hw_info(struct cam_hw_info *cpas_hw,
 	reg_value = cam_io_r_mb(soc_info->reg_map[reg_indx].mem_base + 0x8);
 	hw_caps->camera_capability = reg_value;
 
-	CAM_DBG(CAM_CPAS, "Family %d, version %d.%d.%d, cpas %d.%d.%d, cap 0x%x",
+	CAM_DBG(CAM_FD, "Family %d, version %d.%d.%d, cpas %d.%d.%d, cap 0x%x",
 		hw_caps->camera_family, hw_caps->camera_version.major,
 		hw_caps->camera_version.minor, hw_caps->camera_version.incr,
 		hw_caps->cpas_version.major, hw_caps->cpas_version.minor,
 		hw_caps->cpas_version.incr, hw_caps->camera_capability);
 
 	soc_info->hw_version = CAM_CPAS_TITAN_NONE;
-	rc = cam_cpas_translate_camera_cpas_version_id(cam_version,
+	rc  = cam_cpas_translate_camera_cpas_version_id(cam_version,
 		cpas_version, &cam_version_id, &cpas_version_id);
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Invalid Version, Camera: 0x%x CPAS: 0x%x",
@@ -565,6 +518,15 @@ static int cam_cpastop_handle_ahb_timeout_err(struct cam_hw_info *cpas_hw,
 	return 0;
 }
 
+static int cam_cpastop_disable_test_irq(struct cam_hw_info *cpas_hw)
+{
+	camnoc_info->irq_sbm->sbm_clear.value &= ~0x4;
+	camnoc_info->irq_sbm->sbm_enable.value &= ~0x100;
+	camnoc_info->irq_err[CAM_CAMNOC_HW_IRQ_CAMNOC_TEST].enable = false;
+
+	return 0;
+}
+
 static int cam_cpastop_reset_irq(struct cam_hw_info *cpas_hw)
 {
 	int i;
@@ -737,6 +699,9 @@ static irqreturn_t cam_cpastop_handle_irq(int irq_num, void *data)
 	payload->hw = cpas_hw;
 	INIT_WORK((struct work_struct *)&payload->work, cam_cpastop_work);
 
+	if (TEST_IRQ_ENABLE)
+		cam_cpastop_disable_test_irq(cpas_hw);
+
 	cam_cpastop_reset_irq(cpas_hw);
 
 	payload->workq_scheduled_ts = ktime_get();
@@ -754,9 +719,8 @@ static int cam_cpastop_print_poweron_settings(struct cam_hw_info *cpas_hw)
 
 	for (i = 0; i < camnoc_info->specific_size; i++) {
 		if (camnoc_info->specific[i].enable) {
-			CAM_INFO(CAM_CPAS, "Reading QoS settings for %d %s",
-				camnoc_info->specific[i].port_type,
-				camnoc_info->specific[i].port_name);
+			CAM_INFO(CAM_CPAS, "Reading QoS settings for %d",
+				camnoc_info->specific[i].port_type);
 			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].priority_lut_low);
 			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
@@ -771,8 +735,6 @@ static int cam_cpastop_print_poweron_settings(struct cam_hw_info *cpas_hw)
 				&camnoc_info->specific[i].ubwc_ctl);
 			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].flag_out_set0_low);
-			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
-				&camnoc_info->specific[i].dynattr_mainctl);
 			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].qosgen_mainctl);
 			cam_cpas_util_reg_read(cpas_hw, CAM_CPAS_REG_CAMNOC,
@@ -795,9 +757,8 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 	cam_cpastop_reset_irq(cpas_hw);
 	for (i = 0; i < camnoc_info->specific_size; i++) {
 		if (camnoc_info->specific[i].enable) {
-			CAM_DBG(CAM_CPAS, "Updating QoS settings for %d %s",
-				camnoc_info->specific[i].port_type,
-				camnoc_info->specific[i].port_name);
+			CAM_DBG(CAM_CPAS, "Updating QoS settings for %d",
+				camnoc_info->specific[i].port_type);
 			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].priority_lut_low);
 			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
@@ -812,8 +773,6 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 				&camnoc_info->specific[i].ubwc_ctl);
 			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].flag_out_set0_low);
-			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
-				&camnoc_info->specific[i].dynattr_mainctl);
 			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
 				&camnoc_info->specific[i].qosgen_mainctl);
 			cam_cpas_util_reg_update(cpas_hw, CAM_CPAS_REG_CAMNOC,
@@ -919,41 +878,12 @@ static int cam_cpastop_qchannel_handshake(struct cam_hw_info *cpas_hw,
 	return rc;
 }
 
-static int cam_cpastop_set_tpg_mux_sel(struct cam_hw_info *cpas_hw,
-	uint32_t tpg_mux)
-{
-	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
-	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
-	int reg_cpas_top;
-	uint32_t curr_tpg_mux = 0;
-
-	reg_cpas_top = cpas_core->regbase_index[CAM_CPAS_REG_CPASTOP];
-
-	if (cpas_top_info == NULL)
-		return 0;
-
-	if (!cpas_top_info->tpg_mux_sel_enabled)
-		return 0;
-
-	curr_tpg_mux = cam_io_r_mb(soc_info->reg_map[reg_cpas_top].mem_base +
-		cpas_top_info->tpg_mux_sel);
-
-	curr_tpg_mux = curr_tpg_mux | ((1 << tpg_mux) << cpas_top_info->tpg_mux_sel_shift);
-	cam_io_w_mb(curr_tpg_mux, soc_info->reg_map[reg_cpas_top].mem_base +
-		cpas_top_info->tpg_mux_sel);
-	CAM_DBG(CAM_CPAS, "SET TPG MUX to 0x%x", curr_tpg_mux);
-
-	return 0;
-}
-
 static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	struct cam_cpas_hw_caps *hw_caps)
 {
 	int rc = 0;
 	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
-	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 	qchannel_info = NULL;
-	cpas_top_info = NULL;
 
 	CAM_DBG(CAM_CPAS,
 		"hw_version=0x%x Camera Version %d.%d.%d, cpas version %d.%d.%d",
@@ -1005,13 +935,17 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 		camnoc_info = &cam520_cpas100_camnoc_info;
 		qchannel_info = &cam520_cpas100_qchannel_info;
 		break;
+	case CAM_CPAS_TITAN_520_V110:
+		camnoc_info = &cam520_cpas110_camnoc_info;
+		qchannel_info = &cam520_cpas110_qchannel_info;
+		break;
 	case CAM_CPAS_TITAN_545_V100:
 		camnoc_info = &cam545_cpas100_camnoc_info;
 		qchannel_info = &cam545_cpas100_qchannel_info;
 		break;
-	case CAM_CPAS_TITAN_570_V100:
-		camnoc_info = &cam570_cpas100_camnoc_info;
-		qchannel_info = &cam570_cpas100_qchannel_info;
+	case CAM_CPAS_TITAN_545_V110:
+		camnoc_info = &cam545_cpas110_camnoc_info;
+		qchannel_info = &cam545_cpas110_qchannel_info;
 		break;
 	case CAM_CPAS_TITAN_570_V200:
 		camnoc_info = &cam570_cpas200_camnoc_info;
@@ -1019,30 +953,10 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 		break;
 	case CAM_CPAS_TITAN_680_V100:
 		camnoc_info = &cam680_cpas100_camnoc_info;
-		qchannel_info = &cam680_cpas100_qchannel_info;
-		break;
-	case CAM_CPAS_TITAN_680_V110:
-		camnoc_info = &cam680_cpas110_camnoc_info;
-		qchannel_info = &cam680_cpas110_qchannel_info;
 		break;
 	case CAM_CPAS_TITAN_165_V100:
 		camnoc_info = &cam165_cpas100_camnoc_info;
 		break;
-	case CAM_CPAS_TITAN_780_V100:
-		camnoc_info = &cam780_cpas100_camnoc_info;
-		qchannel_info = &cam780_cpas100_qchannel_info;
-		break;
-	case CAM_CPAS_TITAN_640_V200:
-		camnoc_info = &cam640_cpas200_camnoc_info;
-		qchannel_info = &cam640_cpas200_qchannel_info;
-		cpas_top_info = &cam640_cpas200_cpas_top_info;
-		break;
-	case CAM_CPAS_TITAN_640_V210:
-		camnoc_info = &cam640_cpas210_camnoc_info;
-		qchannel_info = &cam640_cpas210_qchannel_info;
-		cpas_top_info = &cam640_cpas210_cpas_top_info;
-		break;
-
 	default:
 		CAM_ERR(CAM_CPAS, "Camera Version not supported %d.%d.%d",
 			hw_caps->camera_version.major,
@@ -1052,7 +966,6 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 		break;
 	}
 
-	cpas_core->camnoc_info = camnoc_info;
 	return 0;
 }
 
@@ -1087,6 +1000,15 @@ static int cam_cpastop_setup_qos_settings(struct cam_hw_info *cpas_hw,
 				"Invalid selection mask 0x%x for hw 0x%x",
 				selection_mask, soc_info->hw_version);
 		break;
+	case CAM_CPAS_TITAN_680_V100:
+		if ((selection_mask & CAM_CPAS_QOS_CUSTOM_SETTINGS_MASK) ||
+			(selection_mask & CAM_CPAS_QOS_DEFAULT_SETTINGS_MASK))
+			camnoc_info = &cam680_cpas100_camnoc_info;
+		else
+			CAM_ERR(CAM_CPAS,
+				"Invalid selection mask 0x%x for hw 0x%x",
+				selection_mask, soc_info->hw_version);
+		break;
 	default:
 		CAM_WARN(CAM_CPAS, "QoS selection not supported for 0x%x",
 			soc_info->hw_version);
@@ -1095,6 +1017,127 @@ static int cam_cpastop_setup_qos_settings(struct cam_hw_info *cpas_hw,
 	}
 
 	return rc;
+}
+
+int cam_cpas_hw_get_camnoc_fill_level_info(
+	uint32_t cpas_version,
+	uint32_t client_handle)
+{
+	struct cam_camnoc_fifo_lvl_info *camnoc_reg_info;
+	uint32_t val;
+
+	if (!camnoc_info->fill_lvl_register)
+		return -EFAULT;
+
+	camnoc_reg_info = camnoc_info->fill_lvl_register;
+
+	switch (cpas_version) {
+	case CAM_CPAS_TITAN_175_V120:
+	case CAM_CPAS_TITAN_175_V130:
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC,
+			camnoc_reg_info->IFE0_nRDI_maxwr_offset,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "IFE0_nRDI_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE0_nRDI_maxwr_offset,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC,
+			camnoc_reg_info->IFE1_nRDI_maxwr_offset,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "IFE1_nRDI_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE1_nRDI_maxwr_offset,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC,
+			camnoc_reg_info->IFE0123_RDI_maxwr_offset,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "IFE0_nRDI_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE0123_RDI_maxwr_offset,
+			val);
+		break;
+	case CAM_CPAS_TITAN_480_V100:
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->ife_linear,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "ife_linear offset 0x%x val 0x%x",
+			camnoc_reg_info->ife_linear,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->ife_rdi_wr,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "ife_rdi_wr offset 0x%x val 0x%x",
+			camnoc_reg_info->ife_rdi_wr,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->ife_ubwc_stats,
+			true, &val);
+		CAM_INFO(CAM_CPAS, "ife_ubwc_stats offset 0x%x val 0x%x",
+			camnoc_reg_info->ife_ubwc_stats,
+			val);
+
+		break;
+	case CAM_CPAS_TITAN_170_V200:
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE01_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE01_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE01_MAXWR_LOW,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE23_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE23_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE23_MAXWR_LOW,
+			val);
+
+		break;
+	case CAM_CPAS_TITAN_165_V100:
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE0_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE0_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE0_MAXWR_LOW,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE1_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE1_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE1_MAXWR_LOW,
+			val);
+		break;
+	case CAM_CPAS_TITAN_150_V100:
+	case CAM_CPAS_TITAN_170_V100:
+	case CAM_CPAS_TITAN_170_V110:
+	case CAM_CPAS_TITAN_170_V120:
+	case CAM_CPAS_TITAN_175_V100:
+	case CAM_CPAS_TITAN_175_V101:
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE02_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE02_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE02_MAXWR_LOW,
+			val);
+
+		cam_cpas_reg_read(client_handle,
+			CAM_CPAS_REG_CAMNOC, camnoc_reg_info->IFE13_MAXWR_LOW,
+			true, &val);
+		CAM_INFO(CAM_ISP, "IFE13_MAXWR_LOW offset 0x%x val 0x%x",
+			camnoc_reg_info->IFE13_MAXWR_LOW,
+			val);
+		break;
+	default:
+		CAM_ERR(CAM_CPAS, "Camera version not supported %d",
+			cpas_version);
+		break;
+	}
+	return 0;
 }
 
 int cam_cpastop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops)
@@ -1114,7 +1157,6 @@ int cam_cpastop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops)
 	internal_ops->print_poweron_settings =
 		cam_cpastop_print_poweron_settings;
 	internal_ops->qchannel_handshake = cam_cpastop_qchannel_handshake;
-	internal_ops->set_tpg_mux_sel = cam_cpastop_set_tpg_mux_sel;
 
 	return 0;
 }

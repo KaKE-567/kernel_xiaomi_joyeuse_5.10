@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.​
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #undef TRACE_SYSTEM
@@ -138,11 +138,7 @@ TRACE_EVENT(
 	),
 
 	TP_fast_assign(
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-		__assign_str(name);
-#else
 		__assign_str(name, skb->dev->name);
-#endif
 		__entry->skbaddr = skb;
 		__entry->protocol = ntohs(skb->protocol);
 		__entry->len = skb->len;
@@ -160,47 +156,39 @@ TRACE_EVENT(
 );
 
 TRACE_EVENT(
-	ipa3_napi_rx_poll_num,
+	ipa3_rx_poll_num,
 
-	TP_PROTO(unsigned long client, int poll_num),
+	TP_PROTO(int poll_num),
 
-	TP_ARGS(client, poll_num),
+	TP_ARGS(poll_num),
 
 	TP_STRUCT__entry(
-		__field(unsigned long,	client)
 		__field(int,	poll_num)
 	),
 
 	TP_fast_assign(
-		__entry->client = client;
 		__entry->poll_num = poll_num;
 	),
 
-	TP_printk("client=%lu each_poll_aggr_pkt_num=%d",
-		__entry->client,
-		__entry->poll_num)
+	TP_printk("each_poll_aggr_pkt_num=%d", __entry->poll_num)
 );
 
 TRACE_EVENT(
-	ipa3_napi_rx_poll_cnt,
+	ipa3_rx_poll_cnt,
 
-	TP_PROTO(unsigned long client, int poll_num),
+	TP_PROTO(int poll_num),
 
-	TP_ARGS(client, poll_num),
+	TP_ARGS(poll_num),
 
 	TP_STRUCT__entry(
-		__field(unsigned long,	client)
 		__field(int,	poll_num)
 	),
 
 	TP_fast_assign(
-		__entry->client = client;
 		__entry->poll_num = poll_num;
 	),
 
-	TP_printk("client=%lu napi_overall_poll_pkt_cnt=%d",
-		__entry->client,
-		__entry->poll_num)
+	TP_printk("napi_overall_poll_pkt_cnt=%d", __entry->poll_num)
 );
 
 TRACE_EVENT(
@@ -259,14 +247,14 @@ TRACE_EVENT(
 );
 
 TRACE_EVENT(
-	ipa_tx_dp,
+	ipa3_tx_dp,
 
-	TP_PROTO(const struct sk_buff *skb, const char *devname, unsigned long client),
+	TP_PROTO(const struct sk_buff *skb, unsigned long client),
 
-	TP_ARGS(skb, devname, client),
+	TP_ARGS(skb, client),
 
 	TP_STRUCT__entry(
-		__string(name,			devname)
+		__string(name,			skb->dev->name)
 		__field(const void *,	skbaddr)
 		__field(u16,			protocol)
 		__field(unsigned int,	len)
@@ -275,11 +263,7 @@ TRACE_EVENT(
 	),
 
 	TP_fast_assign(
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-		__assign_str(name);
-#else
 		__assign_str(name, skb->dev->name);
-#endif
 		__entry->skbaddr = skb;
 		__entry->protocol = ntohs(skb->protocol);
 		__entry->len = skb->len;
@@ -400,13 +384,10 @@ TRACE_EVENT(
 #endif /* _IPA_TRACE_H */
 
 /* This part must be outside protection */
-#ifndef IPA_TRACE_INCLUDE_PATH
+#undef TRACE_INCLUDE_PATH
 #ifdef CONFIG_IPA_VENDOR_DLKM
-#define IPA_TRACE_INCLUDE_PATH ../../../../vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3
+#define TRACE_INCLUDE_PATH ../../../../vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3
 #else
-#define IPA_TRACE_INCLUDE_PATH ../../techpack/dataipa/drivers/platform/msm/ipa/ipa_v3
+#define TRACE_INCLUDE_PATH ../../techpack/dataipa/drivers/platform/msm/ipa/ipa_v3
 #endif
-#endif
-
-#define TRACE_INCLUDE_PATH IPA_TRACE_INCLUDE_PATH
 #include <trace/define_trace.h>

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
@@ -56,7 +56,6 @@
 
 /* Number of FIFO supported on CDM */
 #define CAM_CDM_NUM_BL_FIFO 0x4
-#define CAM_CDM_NUM_TEST_BUS 16
 
 /* Max number of register set for different CDM */
 #define CAM_CDM_BL_FIFO_REG_NUM 0x4
@@ -70,6 +69,8 @@
 #define CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT 0x40
 #define CAM_CDM_BL_FIFO_LENGTH_CFG_SHIFT 0x10
 #define CAM_CDM_BL_FIFO_FLUSH_SHIFT 0x3
+#define CAM_CDM_BL_FIFO_BOUNDARY_CHECK \
+	(CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT / 2)
 
 #define CAM_CDM_BL_FIFO_REQ_SIZE_MAX 0x00
 #define CAM_CDM_BL_FIFO_REQ_SIZE_MAX_DIV2 0x01
@@ -86,39 +87,6 @@
 #define CAM_CDM_ERROR_HW_STATUS 0x5
 #define CAM_CDM_FLUSH_HW_STATUS 0x6
 #define CAM_CDM_RESET_ERR_STATUS 0x7
-
-/* Curent used AHB masks and shifts */
-#define CAM_CDM_AHB_LOG_CID_SHIFT    28
-#define CAM_CDM_AHB_LOG_CID_MASK     0X30000000
-#define CAM_CDM_AHB_ADDR_MASK        0x00FFFFFF
-
-/* Invalid command status register's masks and shifts */
-#define CAM_CDM_ICL_STATUS_LAST_CID_SHIFT    4
-#define CAM_CDM_ICL_STATUS_LAST_CID_MASK     0X30
-#define CAM_CDM_ICL_STATUS_INV_CID_MASK      0x03
-
-/* Core_cfg register's masks and shifts */
-#define CAM_CDM_CORE_CFG_PRIORITY_MASK             0XF00000
-#define CAM_CDM_CORE_CFG_PRIORITY_SHIFT            20
-#define CAM_CDM_CORE_CFG_IMPLICIT_WAIT_EN_MASK     0x20000
-#define CAM_CDM_CORE_CFG_ARB_SEL_RR_MASK           0x10000
-#define CAM_CDM_CORE_CFG_AHB_STOP_ON_ERR_MASK      0x100
-#define CAM_CDM_CORE_CFG_AHB_BURST_EN_MASK         0x10
-#define CAM_CDM_CORE_CFG_AHB_BURST_LEN_MASK        0x0F
-
-/* Core enable register masks and shifts */
-#define CAM_CDM_CORE_EN_MASK     0x1
-#define CAM_CDM_CORE_PAUSE_MASK  0X2
-
-/* Core Debug register masks and shifts */
-#define CAM_CDM_CORE_DBG_TEST_BUS_EN_MASK          0X01
-#define CAM_CDM_CORE_DBG_TEST_BUS_SEL_MASK         0XF0
-#define CAM_CDM_CORE_DBG_TEST_BUS_SEL_SHIFT        4
-#define CAM_CDM_CORE_DBG_LOG_AHB_MASK              0X100
-#define CAM_CDM_CORE_DBG_LOG_SHIFT                 8
-#define CAM_CDM_CORE_DBG_FIFO_RB_EN_MASK           0x10000
-#define CAM_CDM_CORE_DBG_FIFO_RB_EN_SHIFT          16
-
 
 /* Curent BL command masks and shifts */
 #define CAM_CDM_CURRENT_BL_LEN   0xFFFFF
@@ -143,6 +111,14 @@
 	(CAM_CDM_IRQ_STATUS_ERROR_INV_CMD_MASK | \
 	 CAM_CDM_IRQ_STATUS_ERROR_OVER_FLOW_MASK | \
 	 CAM_CDM_IRQ_STATUS_ERROR_AHB_BUS_MASK)
+
+
+struct cam_cdm_pid_mid_data {
+	int cdm_pid;
+	int cdm_mid;
+	int ope_cdm_pid;
+	int ope_cdm_mid;
+};
 
 /* Structure to store hw version info */
 struct cam_version_reg {
@@ -387,6 +363,7 @@ struct cam_cdm_common_regs {
 	const struct cam_cdm_icl_regs *icl_reg;
 	uint32_t spare;
 	uint32_t priority_group_bit_offset;
+	struct cam_cdm_pid_mid_data *cdm_pid_mid_info;
 };
 
 /**
@@ -573,8 +550,6 @@ struct cam_cdm_private_dt_data {
 	uint8_t priority_group;
 	uint32_t fifo_depth[CAM_CDM_BL_FIFO_MAX];
 	uint32_t dt_num_supported_clients;
-	uint32_t pid;
-	uint32_t mid;
 	const char *dt_cdm_client_name[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
 };
 

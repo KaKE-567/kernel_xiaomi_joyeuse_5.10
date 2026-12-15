@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_TFE_CSID_HW_H_
@@ -53,8 +52,6 @@
 #define TFE_CSID_PATH_INFO_INPUT_EOL                  BIT(10)
 #define TFE_CSID_PATH_INFO_INPUT_SOL                  BIT(11)
 #define TFE_CSID_PATH_INFO_INPUT_SOF                  BIT(12)
-#define TFE_CSID_PATH_ERROR_PIX_COUNT                 BIT(13)
-#define TFE_CSID_PATH_ERROR_LINE_COUNT                BIT(14)
 #define TFE_CSID_PATH_IPP_ERROR_CCIF_VIOLATION        BIT(15)
 #define TFE_CSID_PATH_IPP_OVERFLOW_IRQ                BIT(16)
 #define TFE_CSID_PATH_IPP_FRAME_DROP                  BIT(17)
@@ -78,14 +75,6 @@
 #define TFE_CSID_DEBUG_ENABLE_RST_IRQ_LOG             BIT(9)
 
 #define CAM_CSID_EVT_PAYLOAD_MAX                  10
-
-/* Binning supported masks. Binning support changes for specific paths
- * and also for targets. With the mask, we handle the supported features
- * in reg files and handle in code accordingly.
- */
-
-#define CAM_TFE_CSID_BIN_BAYER                        BIT(0)
-#define CAM_TFE_CSID_BIN_QCFA                         BIT(1)
 
 /* enum cam_csid_path_halt_mode select the path halt mode control */
 enum cam_tfe_csid_path_halt_mode {
@@ -132,12 +121,6 @@ struct cam_tfe_csid_pxl_reg_offset {
 	uint32_t csid_pxl_err_recovery_cfg0_addr;
 	uint32_t csid_pxl_err_recovery_cfg1_addr;
 	uint32_t csid_pxl_err_recovery_cfg2_addr;
-	uint32_t csid_pxl_multi_vcdt_cfg0_addr;
-	uint32_t csid_pxl_format_measure_cfg0_addr;
-	uint32_t csid_pxl_format_measure_cfg1_addr;
-	uint32_t csid_pxl_format_measure0_addr;
-	uint32_t csid_pxl_format_measure1_addr;
-	uint32_t csid_pxl_format_measure2_addr;
 
 	/* configuration */
 	uint32_t pix_store_en_shift_val;
@@ -146,12 +129,6 @@ struct cam_tfe_csid_pxl_reg_offset {
 	uint32_t halt_mode_shift;
 	uint32_t halt_master_sel_master_val;
 	uint32_t halt_master_sel_slave_val;
-	uint32_t binning_supported;
-	uint32_t bin_qcfa_en_shift_val;
-	uint32_t bin_en_shift_val;
-	uint32_t format_measure_en_shift_val;
-	uint32_t measure_en_hbi_vbi_cnt_val;
-	bool     is_multi_vc_dt_supported;
 };
 
 struct cam_tfe_csid_rdi_reg_offset {
@@ -181,18 +158,9 @@ struct cam_tfe_csid_rdi_reg_offset {
 	uint32_t csid_rdi_err_recovery_cfg2_addr;
 	uint32_t csid_rdi_byte_cntr_ping_addr;
 	uint32_t csid_rdi_byte_cntr_pong_addr;
-	uint32_t csid_rdi_multi_vcdt_cfg0_addr;
-	uint32_t csid_rdi_format_measure_cfg0_addr;
-	uint32_t csid_rdi_format_measure_cfg1_addr;
-	uint32_t csid_rdi_format_measure0_addr;
-	uint32_t csid_rdi_format_measure1_addr;
-	uint32_t csid_rdi_format_measure2_addr;
 
 	/* configuration */
 	uint32_t packing_format;
-	uint32_t format_measure_en_shift_val;
-	uint32_t measure_en_hbi_vbi_cnt_val;
-	bool     is_multi_vc_dt_supported;
 };
 
 struct cam_tfe_csid_csi2_rx_reg_offset {
@@ -217,7 +185,6 @@ struct cam_tfe_csid_csi2_rx_reg_offset {
 	uint32_t csid_csi2_rx_total_crc_err_addr;
 
 	/*configurations */
-	uint32_t phy_tpg_base_id;
 	uint32_t phy_sel_base;
 	uint32_t csi2_rst_srb_all;
 	uint32_t csi2_rst_done_shift_val;
@@ -236,7 +203,6 @@ struct cam_tfe_csid_csi2_rx_reg_offset {
 	uint32_t csi2_rx_long_pkt_hdr_rst_stb_shift;
 	uint32_t csi2_rx_short_pkt_hdr_rst_stb_shift;
 	uint32_t csi2_rx_cphy_pkt_hdr_rst_stb_shift;
-	bool     need_to_sel_tpg_mux;
 };
 
 struct cam_tfe_csid_common_reg_offset {
@@ -269,9 +235,6 @@ struct cam_tfe_csid_common_reg_offset {
 	uint32_t dt_id_shift_val;
 	uint32_t vc_shift_val;
 	uint32_t dt_shift_val;
-	uint32_t vc1_shift_val;
-	uint32_t dt1_shift_val;
-	uint32_t multi_vc_dt_en_shift_val;
 	uint32_t fmt_shift_val;
 	uint32_t plain_fmt_shit_val;
 	uint32_t crop_v_en_shift_val;
@@ -281,13 +244,6 @@ struct cam_tfe_csid_common_reg_offset {
 	uint32_t rdi_irq_mask_all;
 	uint32_t top_tfe2_pix_pipe_fuse_reg;
 	uint32_t top_tfe2_fuse_reg;
-	uint32_t format_measure_height_shift_val;
-	uint32_t format_measure_height_mask_val;
-	uint32_t format_measure_width_mask_val;
-	bool     format_measure_support;
-	bool     sync_clk;
-	bool     tfe_pix_fuse_en;
-	int32_t  disable_pix_tfe_idx;
 };
 
 /**
@@ -322,11 +278,10 @@ struct cam_tfe_csid_hw_info {
 
 /**
  * struct cam_tfe_csid_csi2_rx_cfg- csid csi2 rx configuration data
- * @phy_sel:          input resource type for sensor only
- * @lane_type:        lane type: c-phy or d-phy
- * @lane_num :        active lane number
- * @lane_cfg:         lane configurations: 4 bits per lane
- * @epd_supported:    Flag to check if epd supported
+ * @phy_sel:     input resource type for sensor only
+ * @lane_type:   lane type: c-phy or d-phy
+ * @lane_num :   active lane number
+ * @lane_cfg:    lane configurations: 4 bits per lane
  *
  */
 struct cam_tfe_csid_csi2_rx_cfg  {
@@ -334,76 +289,60 @@ struct cam_tfe_csid_csi2_rx_cfg  {
 	uint32_t                        lane_type;
 	uint32_t                        lane_num;
 	uint32_t                        lane_cfg;
-	bool                            epd_supported;
-};
-
-/**
- * struct vc_dt_data- VC DT data
- *
- * @vc:          VC data
- * @dt:          DT data
- *
- */
-struct vc_dt_data {
-	uint32_t                     vc;
-	uint32_t                     dt;
 };
 
 /**
  * struct cam_tfe_csid_cid_data- cid configuration private data
  *
- * @vc_dt:              VC DT data
- * @num_valid_vc_dt:    Number of VC-DTs
- * @cnt:                Cid resource reference count.
+ * @vc:          Virtual channel
+ * @dt:          Data type
+ * @cnt:         Cid resource reference count.
  *
  */
 struct cam_tfe_csid_cid_data {
-	struct vc_dt_data            vc_dt[CAM_ISP_TFE_VC_DT_CFG];
-	uint32_t                     num_valid_vc_dt;
+	uint32_t                     vc;
+	uint32_t                     dt;
 	uint32_t                     cnt;
 };
 
 /**
  * struct cam_tfe_csid_path_cfg- csid path configuration details. It is stored
  *                          as private data for IPP/ RDI paths
- * @vc_dt :             VC DT data
- * @num_valid_vc_dt:    Number of valid VC-DTs
- * @cid                 cid number, it is same as DT_ID number in HW
- * @in_format:          input decode format
- * @out_format:         output format
- * @crop_enable:        crop is enable or disabled, if enabled
- *                      then remaining parameters are valid.
- * @start_pixel:        start pixel
- * @end_pixel:          end_pixel
- * @width:              width
- * @start_line:         start line
- * @end_line:           end_line
- * @height:             heigth
- * @sync_mode:          Applicable for IPP/RDI path reservation
- *                      Reserving the path for master IPP or slave IPP
- *                      master (set value 1), Slave ( set value 2)
- *                      for RDI, set  mode to none
- * @master_idx:         For Slave reservation, Give master TFE instance Index.
- *                      Slave will synchronize with master Start and stop
- *                      operations
- * @clk_rate:           Clock rate
- * @sensor_width:       Sensor width in pixel
- * @sensor_height:      Sensor height in pixel
- * @sensor_fps:         Sensor fps
- * @sensor_hbi:         Sensor horizontal blanking interval
- * @sensor_vbi:         Sensor vertical blanking interval
- * @bayer_bin:          Bayer binning
- * @qcfa_bin:           Quad-CFA binning
- * @usage_type:         dual or single tfe information
- * @init_frame_drop     init frame drop value. In dual ife case rdi need to drop
- *                      one more frame than pix.
- * @res_sof_cnt         path resource sof count value. it used for initial
- *                      frame drop
- *
+ * @vc :            Virtual channel number
+ * @dt :            Data type number
+ * @cid             cid number, it is same as DT_ID number in HW
+ * @in_format:      input decode format
+ * @out_format:     output format
+ * @crop_enable:    crop is enable or disabled, if enabled
+ *                  then remaining parameters are valid.
+ * @start_pixel:    start pixel
+ * @end_pixel:      end_pixel
+ * @width:          width
+ * @start_line:     start line
+ * @end_line:       end_line
+ * @height:         heigth
+ * @sync_mode:      Applicable for IPP/RDI path reservation
+ *                  Reserving the path for master IPP or slave IPP
+ *                  master (set value 1), Slave ( set value 2)
+ *                  for RDI, set  mode to none
+ * @master_idx:     For Slave reservation, Give master TFE instance Index.
+ *                  Slave will synchronize with master Start and stop operations
+ * @clk_rate        Clock rate
+ * @sensor_width    Sensor width in pixel
+ * @sensor_height   Sensor height in pixel
+ * @sensor_fps      Sensor fps
+ * @sensor_hbi      Sensor horizontal blanking interval
+ * @sensor_vbi      Sensor vertical blanking interval
+ * @usage_type:     dual or single tfe information
+ * @init_frame_drop init frame drop value. In dual ife case rdi need to drop one
+ *                  more frame than pix.
+ * @res_sof_cnt     path resource sof count value. it used for initial
+ *                  frame drop
+
  */
 struct cam_tfe_csid_path_cfg {
-	struct vc_dt_data               vc_dt[CAM_ISP_TFE_VC_DT_CFG];
-	uint32_t                        num_valid_vc_dt;
+	uint32_t                        vc;
+	uint32_t                        dt;
 	uint32_t                        cid;
 	uint32_t                        in_format;
 	uint32_t                        out_format;
@@ -422,8 +361,6 @@ struct cam_tfe_csid_path_cfg {
 	uint32_t                        sensor_fps;
 	uint32_t                        sensor_hbi;
 	uint32_t                        sensor_vbi;
-	uint32_t                        bayer_bin;
-	uint32_t                        qcfa_bin;
 	uint32_t                        usage_type;
 	uint32_t                        init_frame_drop;
 	uint32_t                        res_sof_cnt;
@@ -484,7 +421,6 @@ struct cam_csid_evt_payload {
  *                            or not
  * @prev_boot_timestamp       previous frame bootime stamp
  * @prev_qtimer_ts            previous frame qtimer csid timestamp
- * @sync_clk                  sync clocks such that freq(TFE)>freq(CSID)>freq(CSIPHY)
  *
  */
 struct cam_tfe_csid_hw {
@@ -519,7 +455,6 @@ struct cam_tfe_csid_hw {
 	bool                                ppi_enable;
 	uint64_t                            prev_boot_timestamp;
 	uint64_t                            prev_qtimer_ts;
-	bool                                sync_clk;
 };
 
 int cam_tfe_csid_hw_probe_init(struct cam_hw_intf  *csid_hw_intf,

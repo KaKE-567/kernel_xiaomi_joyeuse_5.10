@@ -12,7 +12,14 @@ ifeq ($(KERNEL_BUILD), 1)
 	# These are configurable via Kconfig for kernel-based builds
 	# Need to explicitly configure for Android-based builds
 	AUDIO_BLD_DIR := $(ANDROID_BUILD_TOP)/kernel/msm-5.4
-	AUDIO_ROOT := $(AUDIO_BLD_DIR)/techpack/audio
+	AUDIO_ROOT := $(srctree)/techpack/audio
+endif
+
+ifeq ($(CONFIG_SC_GCC_7180), y)
+	include $(AUDIO_ROOT)/config/atollauto.conf
+	export
+	INCS += -include $(AUDIO_ROOT)/config/atollautoconf.h
+	ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
 
 ifeq ($(KERNEL_BUILD), 0)
@@ -30,11 +37,6 @@ ifeq ($(KERNEL_BUILD), 0)
 		include $(AUDIO_ROOT)/config/bengalauto.conf
 		export
 		INCS    +=  -include $(AUDIO_ROOT)/config/bengalautoconf.h
-	endif
-	ifeq ($(CONFIG_ARCH_YUPIK), y)
-		include $(AUDIO_ROOT)/config/lahainaauto.conf
-		export
-		INCS    +=  -include $(AUDIO_ROOT)/config/lahainaautoconf.h
 	endif
 	ifeq ($(CONFIG_ARCH_LITO), y)
 		include $(AUDIO_ROOT)/config/litoauto.conf
@@ -60,7 +62,7 @@ endif
 # config.
 
 ############ UAPI ############
-UAPI_DIR :=	uapi
+UAPI_DIR :=	uapi/audio
 UAPI_INC :=	-I$(AUDIO_ROOT)/include/$(UAPI_DIR)
 
 ############ COMMON ############
@@ -81,12 +83,6 @@ ifdef CONFIG_SND_SOC_WCD937X_SLAVE
 	WCD937X_SLAVE_OBJS += wcd937x_slave.o
 endif
 
-ifeq ($(CONFIG_SC_GCC_7180), y)
-	include $(AUDIO_ROOT)/config/atollauto.conf
-	LINUX_INC += -include $(AUDIO_ROOT)/config/atollautoconf.h
-	ccflags-y += -Wno-error -Wno-strict-prototypes
-endif
-
 LINUX_INC +=	-Iinclude/linux
 
 INCS +=		$(COMMON_INC) \
@@ -102,7 +98,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
 		-DANI_OS_TYPE_ANDROID=6 \
 		-DPTT_SOCK_SVC_ENABLE \
 		-Wall\
-		
+		-Werror\
 		-D__linux__
 
 KBUILD_CPPFLAGS += $(CDEFINES)

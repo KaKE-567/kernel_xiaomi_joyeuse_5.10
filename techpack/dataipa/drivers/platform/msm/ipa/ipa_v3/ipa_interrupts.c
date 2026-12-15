@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2014-2019, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/interrupt.h>
@@ -423,7 +422,7 @@ irq_handler_t ipa3_get_isr(void)
 }
 
 /**
- * ipa_add_interrupt_handler() - Adds handler to an interrupt type
+ * ipa3_add_interrupt_handler() - Adds handler to an interrupt type
  * @interrupt:		Interrupt type
  * @handler:		The handler to be added
  * @deferred_flag:	whether the handler processing should be deferred in
@@ -433,7 +432,7 @@ irq_handler_t ipa3_get_isr(void)
  * Adds handler to an interrupt type and enable the specific bit
  * in IRQ_EN register, associated interrupt in IRQ_STTS register will be enabled
  */
-int ipa_add_interrupt_handler(enum ipa_irq_type interrupt,
+int ipa3_add_interrupt_handler(enum ipa_irq_type interrupt,
 		ipa_irq_handler_t handler,
 		bool deferred_flag,
 		void *private_data)
@@ -481,7 +480,7 @@ int ipa_add_interrupt_handler(enum ipa_irq_type interrupt,
 			for (client_idx = 0;
 				client_idx < IPA_CLIENT_MAX;
 				client_idx++) {
-				ep_idx = ipa_get_ep_mapping(client_idx);
+				ep_idx = ipa3_get_ep_mapping(client_idx);
 				if ((ep_idx != IPA_EP_NOT_ALLOCATED) &&
 					!(IPA_CLIENT_IS_Q6_CONS(client_idx) ||
 					IPA_CLIENT_IS_Q6_PROD(client_idx))) {
@@ -504,7 +503,7 @@ int ipa_add_interrupt_handler(enum ipa_irq_type interrupt,
 				client_idx++) {
 				if (IPA_CLIENT_IS_Q6_CONS(client_idx) ||
 					IPA_CLIENT_IS_Q6_PROD(client_idx)) {
-					ep_idx = ipa_get_ep_mapping(client_idx);
+					ep_idx = ipa3_get_ep_mapping(client_idx);
 					IPADBG(
 						"modem ep_idx(%d) client_idx = %d\n"
 						, ep_idx, client_idx);
@@ -521,7 +520,6 @@ int ipa_add_interrupt_handler(enum ipa_irq_type interrupt,
 	}
 	return 0;
 }
-EXPORT_SYMBOL(ipa_add_interrupt_handler);
 
 /**
  * ipa3_remove_interrupt_handler() - Removes handler to an interrupt type
@@ -667,11 +665,8 @@ void ipa3_interrupts_destroy(u32 ipa_irq, struct device *ipa_dev)
 		disable_irq_wake(ipa_irq);
 		free_irq(ipa_irq, ipa_dev);
 	}
-
-        if(ipa_interrupt_wq) {
-        	destroy_workqueue(ipa_interrupt_wq);
-        	ipa_interrupt_wq = NULL;
-        }
+	destroy_workqueue(ipa_interrupt_wq);
+	ipa_interrupt_wq = NULL;
 }
 
 /**

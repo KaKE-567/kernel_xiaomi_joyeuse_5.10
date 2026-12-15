@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -39,19 +38,6 @@ static void cam_jpeg_dev_iommu_fault_handler(
 		cam_context_dump_pf_info(&(node->ctx_list[i]), pf_info);
 }
 
-static void cam_jpeg_dev_mini_dump_cb(void *priv, void *args)
-{
-	struct cam_context *ctx = NULL;
-
-	if (!priv || !args) {
-		CAM_ERR(CAM_JPEG, "Invalid param priv %pK %pK args", priv, args);
-		return;
-	}
-
-	ctx = (struct cam_context *)priv;
-	cam_context_mini_dump_from_hw(ctx, args);
-}
-
 static const struct of_device_id cam_jpeg_dt_match[] = {
 	{
 		.compatible = "qcom,cam-jpeg"
@@ -67,12 +53,13 @@ static int cam_jpeg_subdev_open(struct v4l2_subdev *sd,
 	mutex_lock(&g_jpeg_dev.jpeg_mutex);
 	g_jpeg_dev.open_cnt++;
 	mutex_unlock(&g_jpeg_dev.jpeg_mutex);
+
 	cam_req_mgr_rwsem_read_op(CAM_SUBDEV_UNLOCK);
 
 	return 0;
 }
 
-static int cam_jpeg_subdev_close_internal(struct v4l2_subdev *sd,
+int cam_jpeg_subdev_close_internal(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
 	int rc = 0;
@@ -104,7 +91,7 @@ end:
 static int cam_jpeg_subdev_close(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
-	bool crm_active = cam_req_mgr_is_open();
+	bool crm_active = cam_req_mgr_is_open(CAM_JPEG);
 
 	if (crm_active) {
 		CAM_DBG(CAM_JPEG, "CRM is ACTIVE, close should be from CRM");
@@ -139,8 +126,7 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 	node = (struct cam_node *)g_jpeg_dev.sd.token;
 
 	rc = cam_jpeg_hw_mgr_init(pdev->dev.of_node,
-		(uint64_t *)&hw_mgr_intf, &iommu_hdl,
-		cam_jpeg_dev_mini_dump_cb);
+		(uint64_t *)&hw_mgr_intf, &iommu_hdl);
 	if (rc) {
 		CAM_ERR(CAM_JPEG, "Can not initialize JPEG HWmanager %d", rc);
 		goto unregister;
@@ -150,7 +136,7 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 		rc = cam_jpeg_context_init(&g_jpeg_dev.ctx_jpeg[i],
 			&g_jpeg_dev.ctx[i],
 			&node->hw_mgr_intf,
-			i, iommu_hdl);
+			i);
 		if (rc) {
 			CAM_ERR(CAM_JPEG, "JPEG context init failed %d %d",
 				i, rc);
@@ -165,7 +151,6 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 		goto ctx_init_fail;
 	}
 
-	node->sd_handler = cam_jpeg_subdev_close_internal;
 	cam_smmu_set_client_page_fault_handler(iommu_hdl,
 		cam_jpeg_dev_iommu_fault_handler, node);
 
@@ -209,9 +194,10 @@ const static struct component_ops cam_jpeg_dev_component_ops = {
 	.unbind = cam_jpeg_dev_component_unbind,
 };
 
-static void  cam_jpeg_dev_remove(struct platform_device *pdev)
+static int cam_jpeg_dev_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_jpeg_dev_component_ops);
+	return 0;
 }
 
 static int cam_jpeg_dev_probe(struct platform_device *pdev)

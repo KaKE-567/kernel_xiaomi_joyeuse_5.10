@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
-#include <linux/of_platform.h>
 #include <linux/string.h>
 #include <linux/types.h>
 #include <linux/spinlock.h>
@@ -19,7 +17,6 @@
 #include <linux/kobject.h>
 #include <linux/delay.h>
 #include <dsp/q6core.h>
-#include <linux/version.h>
 #include <dsp/audio_cal_utils.h>
 #include <dsp/apr_audio-v2.h>
 #include <soc/snd_event.h>
@@ -34,7 +31,7 @@
  */
 #define Q6_READY_TIMEOUT_MS 100
 
-#define ADSP_STATE_READY_TIMEOUT_MS 800
+#define ADSP_STATE_READY_TIMEOUT_MS 3000
 
 #define ADSP_MODULES_READY_AVS_STATE 5
 
@@ -207,7 +204,7 @@ EXPORT_SYMBOL(q6core_send_uevent);
 static int parse_fwk_version_info(uint32_t *payload, uint16_t payload_size)
 {
 	size_t ver_size;
-	uint16_t num_services;
+	int num_services;
 
 	pr_debug("%s: Payload info num services %d\n",
 		 __func__, payload[4]);
@@ -228,7 +225,6 @@ static int parse_fwk_version_info(uint32_t *payload, uint16_t payload_size)
 		       __func__, num_services, VSS_MAX_AVCS_NUM_SERVICES);
 		return -EINVAL;
 	}
-	pr_debug("%s num_services = %d \n", __func__, num_services);
 
 	/*
 	 * Dynamically allocate memory for all
@@ -243,34 +239,13 @@ static int parse_fwk_version_info(uint32_t *payload, uint16_t payload_size)
 		return -EINVAL;
 	}
 
-	q6core_lcl.q6core_avcs_ver_info.ver_info = kzalloc(ver_size, GFP_ATOMIC);
-
-	//Allocate for avcs_get_fwk_version
-	//q6core_lcl.q6core_avcs_ver_info.ver_info =
-	//	kzalloc(sizeof(struct avcs_get_fwk_version), GFP_ATOMIC);
-	if (q6core_lcl.q6core_avcs_ver_info.ver_info == NULL) {
-		pr_err("%s q6core_lcl.q6core_avcs_ver_info.ver_info is NULL",__func__);
+	q6core_lcl.q6core_avcs_ver_info.ver_info =
+		kzalloc(ver_size, GFP_ATOMIC);
+	if (q6core_lcl.q6core_avcs_ver_info.ver_info == NULL)
 		return -ENOMEM;
-	}
-#if 0
-	// Allocate num_services * avs_svc_api_info
-	q6core_lcl.q6core_avcs_ver_info.ver_info->services =
-		kzalloc((num_services * sizeof(struct avs_svc_api_info)), GFP_ATOMIC);
-
-	if (q6core_lcl.q6core_avcs_ver_info.ver_info->services == NULL) {
-		pr_err("%s q6core_lcl.q6core_avcs_ver_info.ver_info->services is NULL",__func__);
-		if (q6core_lcl.q6core_avcs_ver_info.ver_info != NULL) {
-			pr_err("%s Freeing q6core_lcl.q6core_avcs_ver_info.ver_info \n",__func__);
-			kfree(q6core_lcl.q6core_avcs_ver_info.ver_info);
-			q6core_lcl.q6core_avcs_ver_info.ver_info = NULL;
-		}
-		return -ENOMEM;
-	}
-#endif
 
 	memcpy(q6core_lcl.q6core_avcs_ver_info.ver_info, (uint8_t *) payload,
 	       ver_size);
-	pr_err("%s Done ",__func__);
 	return 0;
 }
 
@@ -499,14 +474,6 @@ static int32_t aprv2_core_fn_q(struct apr_client_data *data, void *priv)
 	case AVCS_CMD_RSP_LOAD_MODULES:
 		pr_debug("%s: Received AVCS_CMD_RSP_LOAD_MODULES\n",
 			 __func__);
-		if (!rsp_payload)
-			return -EINVAL;
-		if (data->payload_size != ((sizeof(struct avcs_load_unload_modules_sec_payload)
-			* rsp_payload->num_modules) + sizeof(uint32_t))) {
-			pr_err("%s: payload size greater than expected size %d\n",
-				 __func__, data->payload_size);
-			return -EINVAL;
-		}
 		memcpy(rsp_payload, data->payload, data->payload_size);
 		q6core_lcl.avcs_module_resp_received = 1;
 		wake_up(&q6core_lcl.avcs_module_load_unload_wait);
@@ -655,14 +622,12 @@ int q6core_get_service_version(uint32_t service_id,
 	cached_ver_info = q6core_lcl.q6core_avcs_ver_info.ver_info;
 	num_services = cached_ver_info->avcs_fwk_version.num_services;
 
-	pr_err("%s num_services = %d ",__func__, num_services);
 	if (service_id == AVCS_SERVICE_ID_ALL) {
 		memcpy(ver_info, cached_ver_info, ver_size);
 		return 0;
 	}
 
 	ver_info->avcs_fwk_version = cached_ver_info->avcs_fwk_version;
-	pr_err("%s fetch service matching service %d  ",__func__, service_id);
 	for (i = 0; i < num_services; i++) {
 		if (cached_ver_info->services[i].service_id == service_id) {
 			ver_info->services[0] = cached_ver_info->services[i];
@@ -753,7 +718,6 @@ int q6core_get_avcs_api_version_per_service(uint32_t service_id)
 	uint32_t num_services;
 	int ret = 0;
 
-	pr_err("%s Entered for service_id = %u\n",__func__, service_id );
 	if (service_id == AVCS_SERVICE_ID_ALL)
 		return -EINVAL;
 
@@ -764,23 +728,11 @@ int q6core_get_avcs_api_version_per_service(uint32_t service_id)
 	}
 
 	cached_ver_info = q6core_lcl.q6core_avcs_ver_info.ver_info;
-	if (cached_ver_info == NULL) {
-		pr_err("%s cached_ver_info is NULL\n",__func__);
-		return -EINVAL;
-	}
 	num_services = cached_ver_info->avcs_fwk_version.num_services;
-	pr_err("%s num_services = 0x%x  ",__func__, num_services);
-	if (num_services > VSS_MAX_AVCS_NUM_SERVICES) {
-                pr_err("%s: num_services: %d greater than max services: %d\n",
-                       __func__, num_services, VSS_MAX_AVCS_NUM_SERVICES);
-    	}
 
 	for (i = 0; i < num_services; i++) {
-		if (cached_ver_info->services[i].service_id == service_id) {
-			pr_err("%s cached_ver_info->services[i].api_version = 0x%x \n",__func__,
-				cached_ver_info->services[i].api_version);
+		if (cached_ver_info->services[i].service_id == service_id)
 			return cached_ver_info->services[i].api_version;
-		}
 	}
 	pr_err("%s: No service matching service ID %d\n", __func__, service_id);
 	return -EINVAL;
@@ -1037,7 +989,6 @@ int32_t q6core_avcs_load_unload_modules(struct avcs_load_unload_modules_payload
 
 		do {
 			q6core_is_adsp_ready();
-
 			if (q6core_lcl.param == ADSP_MODULES_READY_AVS_STATE) {
 				pr_debug("%s: ADSP state up with all modules loaded\n",
 					 __func__);
@@ -1056,13 +1007,6 @@ int32_t q6core_avcs_load_unload_modules(struct avcs_load_unload_modules_payload
 		if (q6core_lcl.param != ADSP_MODULES_READY_AVS_STATE)
 			pr_err("%s: all modules might be not loaded yet on ADSP\n",
 				__func__);
-	}
-	/*  Still if !adsp_ready, dont proceed further */
-	if (preload_type == AVCS_LOAD_MODULES &&
-		(!q6core_is_adsp_ready() ||
-		q6core_lcl.param != ADSP_MODULES_READY_AVS_STATE)) {
-		pr_err("%s: ADSP not ready  / ADSP MODULES AVS not ready  \n",  __func__);
-		return -ENODEV;
 	}
 	mutex_lock(&(q6core_lcl.cmd_lock));
 	num_modules = payload->num_modules;
@@ -1091,8 +1035,6 @@ int32_t q6core_avcs_load_unload_modules(struct avcs_load_unload_modules_payload
 		mutex_unlock(&(q6core_lcl.cmd_lock));
 		return -ENOMEM;
 	}
-
-	rsp_payload->num_modules = num_modules;
 
 	memcpy((uint8_t *)mod + sizeof(struct apr_hdr) +
 		sizeof(struct avcs_load_unload_modules_meminfo),
@@ -1148,7 +1090,6 @@ int32_t q6core_avcs_load_unload_modules(struct avcs_load_unload_modules_payload
 done:
 	kfree(mod);
 	kfree(rsp_payload);
-	rsp_payload = NULL;
 	mutex_unlock(&(q6core_lcl.cmd_lock));
 	return ret;
 }
@@ -1272,7 +1213,7 @@ int q6core_create_lpass_npa_client(uint32_t node_id, char *client_name,
 	cmd_ptr->hdr.token = 0;
 	cmd_ptr->hdr.opcode = AVCS_CMD_CREATE_LPASS_NPA_CLIENT;
 	cmd_ptr->node_id = AVCS_SLEEP_ISLAND_CORE_DRIVER_NODE_ID;
-	strscpy(cmd_ptr->client_name, client_name,
+	strlcpy(cmd_ptr->client_name, client_name,
 			sizeof(cmd_ptr->client_name));
 
 	pr_debug("%s: create lpass npa client opcode[0x%x] node id[0x%x]\n",
@@ -1553,10 +1494,9 @@ int q6core_map_mdf_memory_regions(uint64_t *buf_add, uint32_t mempool_id,
 			* bufcnt;
 
 	mmap_region_cmd = kzalloc(cmd_size, GFP_KERNEL);
-	if (mmap_region_cmd == NULL) {
-		mutex_unlock(&q6core_lcl.cmd_lock);
+	if (mmap_region_cmd == NULL)
 		return -ENOMEM;
-	}
+
 	mmap_regions = (struct avs_cmd_shared_mem_map_regions *)mmap_region_cmd;
 	mmap_regions->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
 						APR_HDR_LEN(APR_HDR_SIZE),
@@ -2082,6 +2022,8 @@ static int q6core_is_avs_up(int32_t *avs_state)
 	timeout = jiffies +
 		msecs_to_jiffies(ADSP_STATE_READY_TIMEOUT_MS);
 
+	/* sleep for 100ms before querying AVS up */
+	msleep(100);
 	do {
 		adsp_ready = q6core_is_adsp_ready();
 		pr_debug("%s: ADSP Audio is %s\n", __func__,
@@ -2104,7 +2046,7 @@ static int q6core_is_avs_up(int32_t *avs_state)
 	if (!adsp_ready) {
 		pr_err_ratelimited("%s: Timeout. ADSP Audio is not ready\n",
 				   __func__);
-		ret = -EPROBE_DEFER;
+		ret = -ETIMEDOUT;
 	}
 
 	return ret;
@@ -2174,17 +2116,11 @@ err:
 	return rc;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void q6core_remove(struct platform_device *pdev)
-#else
 static int q6core_remove(struct platform_device *pdev)
-#endif
 {
 	snd_event_client_deregister(&pdev->dev);
 	of_platform_depopulate(&pdev->dev);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
-        return 0;
-#endif
+	return 0;
 }
 
 static const struct of_device_id q6core_of_match[]  = {

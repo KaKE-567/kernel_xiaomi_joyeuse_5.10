@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_CUSTOM_H__
 #define __UAPI_CAM_CUSTOM_H__
 
-#include <media/cam_defs.h>
+#include <camera/media/cam_defs.h>
 
 /* Custom driver name */
 #define CAM_CUSTOM_DEV_NAME                    "cam-custom"
@@ -150,10 +149,7 @@ struct cam_custom_in_port_info {
 	__u32                           custom_info1;
 	__u32                           custom_info2;
 	__u32                           num_out_res;
-	union {
-		struct cam_custom_out_port_info data[1];
-		__DECLARE_FLEX_ARRAY(struct cam_custom_out_port_info, data_flex);
-	};
+	struct cam_custom_out_port_info data[1];
 };
 
 /**

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <net/ip.h>
@@ -18,6 +18,12 @@
 #include "ipahal_hw_stats.h"
 #include "ipa_rm_i.h"
 #include "gsi.h"
+#include <linux/ip.h>
+#include <linux/ipv6.h>
+#include <linux/tcp.h>
+#include <linux/udp.h>
+#include <linux/if_ether.h>
+#include <stddef.h>
 
 /*
  * The following for adding code (ie. for EMULATION) not found on x86.
@@ -45,16 +51,6 @@
 #define IPA_V5_0_CLK_RATE_SVS (240 * 1000 * 1000UL)
 #define IPA_V5_0_CLK_RATE_NOMINAL (500 * 1000 * 1000UL)
 #define IPA_V5_0_CLK_RATE_TURBO (600 * 1000 * 1000UL)
-
-#define IPA_V5_2_IOT_CLK_RATE_SVS2 (75 * 1000 * 1000UL)
-#define IPA_V5_2_IOT_CLK_RATE_SVS (240 * 1000 * 1000UL)
-#define IPA_V5_2_IOT_CLK_RATE_NOMINAL (500 * 1000 * 1000UL)
-#define IPA_V5_2_IOT_CLK_RATE_TURBO (600 * 1000 * 1000UL)
-
-#define IPA_V5_5_CLK_RATE_SVS2 (75 * 1000 * 1000UL)
-#define IPA_V5_5_CLK_RATE_SVS (240 * 1000 * 1000UL)
-#define IPA_V5_5_CLK_RATE_NOMINAL (500 * 1000 * 1000UL)
-#define IPA_V5_5_CLK_RATE_TURBO (600 * 1000 * 1000UL)
 
 #define IPA_MAX_HOLB_TMR_VAL (4294967296 - 1)
 
@@ -167,6 +163,7 @@
 #define IPA_v4_0_GROUP_UL_DL		(1)
 #define IPA_v4_0_MHI_GROUP_DDR		(1)
 #define IPA_v4_0_MHI_GROUP_DMA		(2)
+#define IPA_v4_0_GROUP_CV2X		(2)
 #define IPA_v4_0_GROUP_UC_RX_Q		(3)
 #define IPA_v4_0_SRC_GROUP_MAX		(4)
 #define IPA_v4_0_DST_GROUP_MAX		(4)
@@ -221,19 +218,7 @@
 #define IPA_v5_2_SRC_GROUP_MAX		(3)
 #define IPA_v5_2_DST_GROUP_MAX		(4)
 
-#define IPA_v5_5_GROUP_UL			(0)
-#define IPA_v5_5_GROUP_DL			(1)
-#define IPA_v5_5_GROUP_DMA			(2)
-#define IPA_v5_5_GROUP_QDSS			(3)
-#define IPA_v5_5_GROUP_URLLC		(4)
-#define IPA_v5_5_GROUP_CV2X			(4)
-#define IPA_v5_5_GROUP_UC			(5)
-#define IPA_v5_5_GROUP_DRB_IP		(6)
-#define IPA_v5_5_SRC_GROUP_MAX		(6)
-#define IPA_v5_5_DST_GROUP_MAX		(7)
-#define IPA_v5_5_GROUP_MAX			(7)
-
-#define IPA_GROUP_MAX IPA_v5_5_GROUP_MAX
+#define IPA_GROUP_MAX IPA_v5_0_GROUP_MAX
 
 enum ipa_rsrc_grp_type_src {
 	IPA_v3_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS,
@@ -324,6 +309,8 @@ enum ipa_ver {
 	IPA_3_5_1,
 	IPA_4_0,
 	IPA_4_0_MHI,
+	IPA_4_0_AUTO,
+	IPA_4_0_AUTO_MHI,
 	IPA_4_1,
 	IPA_4_1_APQ,
 	IPA_4_2,
@@ -340,9 +327,6 @@ enum ipa_ver {
 	IPA_5_1,
 	IPA_5_1_APQ,
 	IPA_5_2,
-	IPA_5_2_IOT,
-	IPA_5_5,
-	IPA_5_5_XR,
 	IPA_VER_MAX,
 };
 
@@ -433,6 +417,33 @@ static const struct rsrc_min_max ipa3_rsrc_src_grp_config
 		[IPA_v4_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
 		{14, 14}, {14, 14}, {14, 14}, {0, 0}, {0, 0}, {0, 0} },
 	},
+	[IPA_4_0_AUTO] = {
+		/*not-used  UL_DL    CV2X  not-used, other are invalid */
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
+		{1, 63}, {1, 63}, {2, 2}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_LISTS] = {
+		{10, 10}, {10, 10}, {8, 8}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
+		{12, 12}, {14, 14}, {8, 8}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
+		{0, 63}, {0, 63}, {0, 63}, {0, 63},  {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
+		{14, 14}, {20, 20}, {14, 14}, {0, 0}, {0, 0}, {0, 0} },
+	},
+	[IPA_4_0_AUTO_MHI] = {
+		/* PCIE  DDR   DMA/CV2X not used, other are invalid */
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
+		{3, 3}, {5, 5}, {2, 2}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_LISTS] = {
+		{10, 10}, {10, 10}, {8, 8}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
+		{12, 12}, {12, 12}, {8, 8}, {0, 0}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
+		{0, 63}, {0, 63}, {0, 63}, {0, 63},  {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
+		{14, 14}, {14, 14}, {14, 14}, {0, 0}, {0, 0}, {0, 0} },
+	},
+
 	[IPA_4_1] = {
 		/* LWA_DL  UL_DL    unused  UC_RX_Q, other are invalid */
 		[IPA_v4_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
@@ -627,51 +638,11 @@ static const struct rsrc_min_max ipa3_rsrc_src_grp_config
 		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
 		{10, 10}, {12, 12}, {12, 12}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
 		[IPA_v5_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
-		{0, 63}, {0, 63}, {0, 63}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
+		{0, 63} , {0, 63}, {0, 63}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
 		[IPA_v5_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
 		{15, 15}, {15, 15}, {12, 12}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
 	},
 
-	[IPA_5_2_IOT] = {
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
-		{1, 6}, {1, 6}, {0, 5}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_LISTS] = {
-		{8, 8}, {8, 8}, {8, 8}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
-		{10, 10}, {12, 12}, {12, 12}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
-		{0, 63}, {0, 63}, {0, 63}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
-		{15, 15}, {15, 15}, {12, 12}, {0, 0}, {0, 0}, {0, 0}, {0, 0}  },
-	},
-
-	[IPA_5_5] = {
-		/* UL  DL  unused  unused  URLLC UC_RX_Q N/A */
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
-		{3, 9}, {4, 10}, {0, 0}, {0, 0}, {1, 63}, {0, 63}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_LISTS] = {
-		{9, 9}, {12, 12}, {0, 0}, {0, 0}, {10, 10}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
-		{9, 9}, {24, 24}, {0, 0}, {0, 0}, {20, 20}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
-		{0, 63}, {0, 63}, {0, 63}, {0, 63}, {1, 63}, {0, 63}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
-		{22, 22}, {16, 16}, {0, 0}, {0, 0}, {16, 16}, {0, 0}, {0, 0},  },
-	},
-
-	[IPA_5_5_XR] = {
-		/* UL  DL  DMA  QDSS  URLLC UC_RX_Q N/A */
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_PKT_CONTEXTS] = {
-		{3, 9}, {4, 10}, {0, 0}, {0, 0}, {3, 0x3f}, {0, 0x3f}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_LISTS] = {
-		{9, 9}, {12, 12}, {0, 0}, {0, 0}, {10, 10}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_DESCRIPTOR_BUFF] = {
-		{9, 9}, {24, 24}, {0, 0}, {0, 0}, {20, 20}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_HPS_DMARS] = {
-		{0, 0x3f}, {0, 0x3f}, {0, 0x3f}, {0, 0x3f}, {1, 0x3f}, {0, 0x3f}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_SRC_ACK_ENTRIES] = {
-		{22, 22}, {16, 16}, {0, 0}, {0, 0}, {16, 16}, {0, 0}, {0, 0},  },
-	},
 };
 
 static const struct rsrc_min_max ipa3_rsrc_dst_grp_config
@@ -719,6 +690,20 @@ static const struct rsrc_min_max ipa3_rsrc_dst_grp_config
 		{4, 4}, {4, 4}, {3, 3}, {2, 2}, {0, 0}, {0, 0} },
 		[IPA_v4_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
 		{2, 255}, {1, 255}, {1, 2}, {0, 2}, {0, 0}, {0, 0} },
+	},
+	[IPA_4_0_AUTO] = {
+		/*PCIE UL/DL/DPL DMA/CV2X, other are invalid */
+		[IPA_v4_0_RSRC_GRP_TYPE_DST_DATA_SECTORS] = {
+		{4, 4}, {4, 4}, {3, 3}, {2, 2}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
+		{2, 63}, {1, 63}, {1, 2}, {0, 2}, {0, 0}, {0, 0} },
+	},
+	[IPA_4_0_AUTO_MHI] = {
+		/*PCIE    DDR  DMA/CV2X, other are invalid */
+		[IPA_v4_0_RSRC_GRP_TYPE_DST_DATA_SECTORS] = {
+		{4, 4}, {4, 4}, {3, 3}, {2, 2}, {0, 0}, {0, 0} },
+		[IPA_v4_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
+		{2, 63}, {1, 63}, {1, 2}, {0, 2}, {0, 0}, {0, 0} },
 	},
 	[IPA_4_1] = {
 		/* LWA_DL UL/DL/DPL uC, other are invalid */
@@ -836,37 +821,6 @@ static const struct rsrc_min_max ipa3_rsrc_dst_grp_config
 		{1, 63}, {1, 63}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
 	},
 
-	[IPA_5_2_IOT] = {
-		/* UL  DL  unused  unused unused  UC_RX_Q DRBIP N/A */
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DATA_SECTORS] = {
-		{3, 3}, {3, 3}, {0, 0}, {23, 23}, {0, 0}, {0, 0}, {0, 0},  },
-
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
-		{1, 2}, {1, 2}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_ULSO_SEGMENTS] = {
-		{1, 63}, {1, 63}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-	},
-
-
-	[IPA_5_5] = {
-		/* UL  DL  unused  unused unused  UC_RX_Q DRBIP N/A */
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DATA_SECTORS] = {
-		{6, 6}, {5, 5}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {39, 39},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
-		{0, 3}, {0, 3}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_ULSO_SEGMENTS] = {
-		{0, 0x3f}, {0, 0x3f}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-	},
-
-	[IPA_5_5_XR] = {
-		/* UL  DL  DMA  QDSS unused  UC_RX_Q DRBIP N/A */
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DATA_SECTORS] = {
-		{6, 6}, {6, 6}, {0, 0}, {0, 0}, {10, 10}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_DPS_DMARS] = {
-		{0, 3}, {0, 3}, {0, 0}, {0, 0}, {1, 3}, {0, 0}, {0, 0},  },
-		[IPA_v5_0_RSRC_GRP_TYPE_DST_ULSO_SEGMENTS] = {
-		{0, 0x3f}, {0, 0x3f}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},  },
-	},
 };
 
 static const struct rsrc_min_max ipa3_rsrc_rx_grp_config
@@ -900,6 +854,16 @@ static const struct rsrc_min_max ipa3_rsrc_rx_grp_config
 		/* PCIE   DDR	  DMA     unused   N/A     N/A */
 		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
 		{3, 3}, {7, 7}, {2, 2}, {0, 0}, {0, 0}, {0, 0} },
+	},
+	[IPA_4_0_AUTO] = {
+		/*not-used  UL_DL CV2X  not-used, other are invalid */
+		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
+		{3, 3}, {7, 7}, {2, 2}, {0, 0}, {0, 0}, {0, 0} },
+	},
+	[IPA_4_0_AUTO_MHI] = {
+		/* PCIE  DDR   DMA/CV2X not used, other are invalid */
+		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
+		{ 3, 3 }, { 7, 7 }, { 2, 2 }, { 0, 0 }, { 0, 0 }, { 0, 0 } },
 	},
 	[IPA_4_1] = {
 		/* LWA_DL UL_DL	unused UC_RX_Q, other are invalid */
@@ -978,22 +942,8 @@ static const struct rsrc_min_max ipa3_rsrc_rx_grp_config
 		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
 		{3, 3}, {3, 3}, {3, 3}, {0, 0}, {0, 0}, {0, 0}  },
 	},
-	[IPA_5_2_IOT] = {
-		/* UL  DL  unused  unused  URLLC UC_RX_Q */
-		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
-		{3, 3}, {3, 3}, {3, 3}, {0, 0}, {0, 0}, {0, 0}  },
-	},
-	[IPA_5_5] = {
-		/* UL  DL  unused  unused  URLLC UC_RX_Q */
-		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
-		{3, 3}, {3, 3}, {0, 0}, {0, 0}, {3, 3}, {0, 0}  },
-	},
 
-	[IPA_5_5_XR] = {
-		/* UL  DL  DMA  QDSS  URLLC UC_RX_Q */
-		[IPA_RSRC_GRP_TYPE_RX_HPS_CMDQ] = {
-		{3, 3}, {3, 3}, {3, 3}, {3, 3}, {3, 3}, {0, 0}  },
-	},
+
 };
 
 static const u32 ipa3_rsrc_rx_grp_hps_weight_config
@@ -1021,6 +971,14 @@ static const u32 ipa3_rsrc_rx_grp_hps_weight_config
 	[IPA_4_0_MHI] = {
 		/* PCIE   DDR	     DMA       unused   N/A        N/A */
 		[IPA_RSRC_GRP_TYPE_RX_HPS_WEIGHT_CONFIG] = { 3, 5, 1, 1, 0, 0 },
+	},
+	[IPA_4_0_AUTO] = {
+		/*not-used  UL_DL CV2X  not-used, other are invalid */
+		[IPA_RSRC_GRP_TYPE_RX_HPS_WEIGHT_CONFIG] = { 0, 1, 1, 0, 0, 0 },
+	},
+	[IPA_4_0_AUTO_MHI] = {
+		/* PCIE  DDR   DMA/CV2X not used, other are invalid */
+		[IPA_RSRC_GRP_TYPE_RX_HPS_WEIGHT_CONFIG] = { 3, 5, 1, 0, 0, 0 },
 	},
 	[IPA_4_1] = {
 		/* LWA_DL UL_DL	unused UC_RX_Q, other are invalid */
@@ -1059,16 +1017,7 @@ static const struct ipa_rsrc_cfg ipa_rsrc_config[IPA_VER_MAX] = {
 		.src_grp_2nd_prio_index = 0,
 		.src_grp_2nd_prio_valid = 0,
 	},
-	[IPA_5_2_IOT] = {
-		.src_grp_index          = 2,
-		.src_grp_valid          = 1,
-		.dst_pipe_index         = 0,
-		.dst_pipe_valid         = 0,
-		.dst_grp_index          = 0,
-		.dst_grp_valid          = 0,
-		.src_grp_2nd_prio_index = 0,
-		.src_grp_2nd_prio_valid = 0,
-	},
+
 };
 
 enum ipa_qmb_instance_type {
@@ -1118,12 +1067,9 @@ static const struct ipa_qmb_outstanding ipa3_qmb_outstanding
 	[IPA_4_7][IPA_QMB_INSTANCE_DDR]	        = {13, 12, 120},
 	[IPA_4_9][IPA_QMB_INSTANCE_DDR]	        = {16, 8, 120},
 	[IPA_4_11][IPA_QMB_INSTANCE_DDR] = {13, 12, 120},
-	[IPA_5_2][IPA_QMB_INSTANCE_DDR]		= {13, 13, 0},
-	[IPA_5_2_IOT][IPA_QMB_INSTANCE_DDR]	= {12, 8, 0},
-	[IPA_5_5][IPA_QMB_INSTANCE_DDR]		= {16, 12, 0},
-	[IPA_5_5][IPA_QMB_INSTANCE_PCIE]	= {16, 8, 0},
-	[IPA_5_5_XR][IPA_QMB_INSTANCE_DDR]	= {16, 12, 0},
-	[IPA_5_5_XR][IPA_QMB_INSTANCE_PCIE]	= {16, 8, 0},
+	[IPA_5_0][IPA_QMB_INSTANCE_DDR]		= {12, 12, 0},
+	[IPA_5_0][IPA_QMB_INSTANCE_PCIE]	= {0, 0, 0},
+	[IPA_5_2][IPA_QMB_INSTANCE_DDR] = {13, 13, 0},
 };
 
 enum ipa_tx_instance {
@@ -1836,86 +1782,93 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			true,
 			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
 			QMB_MASTER_SELECT_DDR,
-			{ 6, 2, 8, 16, IPA_EE_UC }, IPA_TX_INSTANCE_NA },
+			{ 6, 2, 8, 16, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	/*Using WLAN4 PROD for WDI2 over gsi*/
+	[IPA_4_0][IPA_CLIENT_WLAN2_PROD1]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 6, 15, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_USB_PROD]            = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
 			QMB_MASTER_SELECT_DDR,
-			{ 0, 8, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_APPS_LAN_PROD]   = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 8, 10, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_APPS_WAN_PROD] = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
 			QMB_MASTER_SELECT_DDR,
-			{ 2, 3, 16, 32, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 2, 3, 16, 32, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_APPS_CMD_PROD]	  = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
 			QMB_MASTER_SELECT_DDR,
-			{ 5, 4, 20, 24, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 5, 4, 20, 24, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_ODU_PROD]            = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
 			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_ETHERNET_PROD]	  = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
 			QMB_MASTER_SELECT_DDR,
-			{ 9, 0, 8, 16, IPA_EE_UC }, IPA_TX_INSTANCE_NA },
+			{ 9, 0, 8, 16, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_Q6_WAN_PROD]         = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 3, 0, 16, 32, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 3, 0, 16, 32, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_Q6_CMD_PROD]	  = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 4, 1, 20, 24, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 4, 1, 20, 24, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	/* Only for test purpose */
 	[IPA_4_0][IPA_CLIENT_TEST_PROD]           = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{0, 8, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST1_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{0, 8, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST2_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST3_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 7, 9, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 7, 9, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_TEST4_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{8, 10, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 
 
 	[IPA_4_0][IPA_CLIENT_WLAN1_CONS]          = {
@@ -1923,73 +1876,79 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 18, 3, 6, 9, IPA_EE_UC }, IPA_TX_INSTANCE_NA },
+			{ 18, 3, 6, 9, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	/*Using WLAN4 PROD for WDI2 over gsi*/
+	[IPA_4_0][IPA_CLIENT_WLAN4_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL, false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 18, 11, 6, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_WLAN2_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 20, 13, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 20, 13, 9, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_WLAN3_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 21, 14, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_USB_CONS]            = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 19, 12, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 19, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_USB_DPL_CONS]        = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 15, 7, 5, 5, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 15, 7, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_APPS_LAN_CONS]       = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 10, 5, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 10, 5, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_APPS_WAN_CONS]       = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_ODU_EMB_CONS]        = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 17, 1, 17, 17, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 17, 1, 17, 17, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_ETHERNET_CONS]	  = {
 			true, IPA_v4_0_GROUP_UL_DL,
-			false,
+			true,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 22, 1, 17, 17, IPA_EE_UC }, IPA_TX_INSTANCE_NA },
+			{ 22, 1, 17, 17, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_Q6_LAN_CONS]         = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 14, 4, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 14, 4, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_Q6_WAN_CONS]         = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 13, 3, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 13, 3, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0][IPA_CLIENT_Q6_LTE_WIFI_AGGR_CONS] = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 16, 5, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 16, 5, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	/* Only for test purpose */
 	/* MBIM aggregation test pipes should have the same QMB as USB_CONS */
 	[IPA_4_0][IPA_CLIENT_TEST_CONS]           = {
@@ -1997,38 +1956,38 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST1_CONS]           = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST2_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 12, 2, 5, 5, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST3_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 19, 12, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 19, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0][IPA_CLIENT_TEST4_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 21, 14, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	/* Dummy consumer (pipe 31) is used in L2TP rt rule */
 	[IPA_4_0][IPA_CLIENT_DUMMY_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 31, 31, 8, 8, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 31, 31, 8, 8, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 
 	/* IPA_4_0_MHI */
 	[IPA_4_0_MHI][IPA_CLIENT_APPS_WAN_PROD]   = {
@@ -2036,172 +1995,611 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 2, 3, 16, 32, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 2, 3, 16, 32, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_APPS_CMD_PROD]	  = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
 			QMB_MASTER_SELECT_DDR,
-			{ 5, 4, 20, 24, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 5, 4, 20, 24, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_MHI_PROD]            = {
 			true, IPA_v4_0_MHI_GROUP_PCIE,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_PCIE,
-			{ 1, 0, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_Q6_WAN_PROD]         = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 3, 0, 16, 32, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 3, 0, 16, 32, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_Q6_CMD_PROD]	  = {
 			true, IPA_v4_0_MHI_GROUP_PCIE,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 4, 1, 20, 24, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 4, 1, 20, 24, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_MEMCPY_DMA_SYNC_PROD] = {
 			true, IPA_v4_0_MHI_GROUP_DMA,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
 			QMB_MASTER_SELECT_DDR,
-			{ 7, 9, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 7, 9, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_MEMCPY_DMA_ASYNC_PROD] = {
 			true, IPA_v4_0_MHI_GROUP_DMA,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
 			QMB_MASTER_SELECT_DDR,
-			{ 8, 10, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	/* Only for test purpose */
 	[IPA_4_0_MHI][IPA_CLIENT_TEST_PROD]           = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{0, 8, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
-	[IPA_4_0][IPA_CLIENT_TEST1_PROD]          = {
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_MHI][IPA_CLIENT_TEST1_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{0, 8, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST2_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST3_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 7, 9, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{7, 9, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST4_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
-			{ 8, 10, 8, 16, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+
+
 	[IPA_4_0_MHI][IPA_CLIENT_APPS_LAN_CONS]       = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 10, 5, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 10, 5, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_APPS_WAN_CONS]       = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_MHI_CONS]            = {
 			true, IPA_v4_0_MHI_GROUP_PCIE,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 17, 1, 17, 17, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 17, 1, 17, 17, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_Q6_LAN_CONS]         = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 14, 4, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 14, 4, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_Q6_WAN_CONS]         = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 13, 3, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 13, 3, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_MEMCPY_DMA_SYNC_CONS] = {
 			true, IPA_v4_0_MHI_GROUP_DMA,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 20, 13, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 20, 13, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_MEMCPY_DMA_ASYNC_CONS] = {
 			true, IPA_v4_0_MHI_GROUP_DMA,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 21, 14, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_Q6_LTE_WIFI_AGGR_CONS] = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 16, 5, 9, 9, IPA_EE_Q6 }, IPA_TX_INSTANCE_NA },
+			{ 16, 5, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
 	[IPA_4_0_MHI][IPA_CLIENT_USB_DPL_CONS]        = {
 			true, IPA_v4_0_MHI_GROUP_DDR,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 15, 7, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY }, IPA_TX_INSTANCE_NA },
+			{ 15, 7, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_MHI_DPL_CONS]        = {
 			true, IPA_v4_0_MHI_GROUP_PCIE,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY }, IPA_TX_INSTANCE_NA },
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	/* Only for test purpose */
 	[IPA_4_0_MHI][IPA_CLIENT_TEST_CONS]           = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST1_CONS]           = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 11, 6, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST2_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 12, 2, 5, 5, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST3_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 19, 12, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 19, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	[IPA_4_0_MHI][IPA_CLIENT_TEST4_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_PCIE,
-			{ 21, 14, 9, 9, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
 	/* Dummy consumer (pipe 31) is used in L2TP rt rule */
 	[IPA_4_0_MHI][IPA_CLIENT_DUMMY_CONS]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
-			{ 31, 31, 8, 8, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
+			{ 31, 31, 8, 8, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+
+	/* IPA_4_0_AUTO */
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN1_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 6, 2, 8, 16, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	/*Using WLAN4 PROD for WDI2 over gsi*/
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN2_PROD1]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 6, 5, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_USB_PROD]            = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 0, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_USB2_PROD]            = {
+			true, IPA_v4_0_GROUP_CV2X,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
+			QMB_MASTER_SELECT_DDR,
+			{ 7, 3, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_APPS_LAN_PROD]   = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 8, 11, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_APPS_WAN_PROD] = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 2, 4, 16, 32, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_APPS_CMD_PROD]	  = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
+			QMB_MASTER_SELECT_DDR,
+			{ 5, 7, 20, 24, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_CV2X_PROD]            = {
+			true, IPA_v4_0_GROUP_CV2X,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 1, 2, 8, 16, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_ETHERNET_PROD]	  = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 9, 0, 8, 16, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_WAN_PROD]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 3, 0, 16, 32, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_CMD_PROD]	  = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 4, 1, 20, 24, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	/* Only for test purpose */
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST_PROD]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST1_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST2_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST3_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 7, 9, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST4_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+
+
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN1_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 18, 3, 6, 9, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	/*Using WLAN4 PROD for WDI2 over gsi*/
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN4_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL, false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 18, 14, 6, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN2_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 20, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_WLAN3_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 21, 13, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_USB_CONS]            = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 19, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_USB_DPL_CONS]        = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 15, 10, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_MHI_DPL_CONS]        = {
+			false, IPA_v4_0_MHI_GROUP_PCIE,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_APPS_LAN_CONS]       = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 10, 8, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_APPS_WAN_CONS]       = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 11, 9, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_USB2_CONS]        = {
+			true, IPA_v4_0_GROUP_CV2X,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 17, 1, 9, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_ETHERNET_CONS]	  = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 22, 1, 9, 9, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_LAN_CONS]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 14, 4, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_WAN_CONS]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 13, 3, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO][IPA_CLIENT_Q6_CV2X_CONS] = {
+			true, IPA_v4_0_GROUP_CV2X,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 16, 5, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY } },
+	/* Only for test purpose */
+	/* MBIM aggregation test pipes should have the same QMB as USB_CONS */
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST_CONS]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST1_CONS]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST2_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST3_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 19, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO][IPA_CLIENT_TEST4_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	/* Dummy consumer (pipe 31) is used in L2TP rt rule */
+	[IPA_4_0_AUTO][IPA_CLIENT_DUMMY_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 31, 31, 8, 8, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+
+	/* IPA_4_0_AUTO_MHI */
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_APPS_WAN_PROD]   = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 2, 4, 16, 32, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_APPS_CMD_PROD]	  = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
+			QMB_MASTER_SELECT_DDR,
+			{ 5, 7, 20, 24, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MHI_PROD]            = {
+			true, IPA_v4_0_MHI_GROUP_PCIE,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_PCIE,
+			{ 0, 0, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MHI2_PROD]            = {
+			true, IPA_v4_0_GROUP_CV2X,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_PCIE,
+			{ 6, 5, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_ETHERNET_PROD]	  = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 9, 0, 8, 16, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_CV2X_PROD]            = {
+			true, IPA_v4_0_GROUP_CV2X,
+			true,
+			IPA_DPS_HPS_REP_SEQ_TYPE_2PKT_PROC_PASS_NO_DEC_UCP_DMAP,
+			QMB_MASTER_SELECT_DDR,
+			{ 1, 2, 8, 16, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_WAN_PROD]         = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 3, 0, 16, 32, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_CMD_PROD]	  = {
+			true, IPA_v4_0_MHI_GROUP_PCIE,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 4, 1, 20, 24, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MEMCPY_DMA_SYNC_PROD] = {
+			true, IPA_v4_0_MHI_GROUP_DMA,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
+			QMB_MASTER_SELECT_DDR,
+			{ 7, 3, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MEMCPY_DMA_ASYNC_PROD] = {
+			true, IPA_v4_0_MHI_GROUP_DMA,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
+			QMB_MASTER_SELECT_DDR,
+			{ 8, 11, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	/* Only for test purpose */
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST_PROD]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST1_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{0, 8, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST2_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 1, 0, 8, 16, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST3_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{7, 9, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST4_PROD]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 8, 10, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+
+
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_APPS_LAN_CONS]       = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 10, 8, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_APPS_WAN_CONS]       = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 11, 9, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MHI_CONS]            = {
+			true, IPA_v4_0_MHI_GROUP_PCIE,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 17, 1, 17, 17, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MHI2_CONS]            = {
+			true, IPA_v4_0_GROUP_CV2X,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 19, 6, 9, 9, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_ETHERNET_CONS]	  = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 22, 1, 9, 9, IPA_EE_UC, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_LAN_CONS]         = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 14, 4, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_WAN_CONS]         = {
+			true, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 13, 3, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_CV2X_CONS] = {
+			true, IPA_v4_0_GROUP_CV2X,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 16, 5, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MEMCPY_DMA_SYNC_CONS] = {
+			true, IPA_v4_0_MHI_GROUP_DMA,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 20, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MEMCPY_DMA_ASYNC_CONS] = {
+			true, IPA_v4_0_MHI_GROUP_DMA,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 21, 13, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_Q6_LTE_WIFI_AGGR_CONS] = {
+			false, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 16, 5, 9, 9, IPA_EE_Q6, GSI_USE_PREFETCH_BUFS } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_USB_DPL_CONS]        = {
+			false, IPA_v4_0_MHI_GROUP_DDR,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 15, 10, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_MHI_DPL_CONS]        = {
+			true, IPA_v4_0_MHI_GROUP_PCIE,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	/* Only for test purpose */
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST_CONS]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST1_CONS]           = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 11, 6, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST2_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 12, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST3_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 19, 12, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_TEST4_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_PCIE,
+			{ 21, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY } },
+	/* Dummy consumer (pipe 31) is used in L2TP rt rule */
+	[IPA_4_0_AUTO_MHI][IPA_CLIENT_DUMMY_CONS]          = {
+			true, IPA_v4_0_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{ 31, 31, 8, 8, IPA_EE_AP, GSI_USE_PREFETCH_BUFS } },
+
 	/* IPA_4_1 */
 	[IPA_4_1][IPA_CLIENT_WLAN1_PROD]          = {
 			true, IPA_v4_0_GROUP_UL_DL,
@@ -3018,14 +3416,34 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			{ 31, 31, 8, 8, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
 
 	/* IPA_4_5_AUTO */
+	/* wdi.1.0 - wlan_4_cons will be used as second mcc pipe
+	 * and wlan_3_cons will be used as HW pipe*/
+	[IPA_4_5_AUTO][IPA_CLIENT_WLAN4_CONS]          = {
+			true, IPA_v4_5_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{27, 8, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3} },
+	[IPA_4_5_AUTO][IPA_CLIENT_WLAN3_CONS]          = {
+			true, IPA_v4_5_GROUP_UL_DL,
+			false,
+			IPA_DPS_HPS_SEQ_TYPE_INVALID,
+			QMB_MASTER_SELECT_DDR,
+			{13, 3, 9, 9, IPA_EE_UC, GSI_SMART_PRE_FETCH, 4} },
+        [IPA_4_5_AUTO][IPA_CLIENT_WLAN3_PROD]           = {
+                        true, IPA_v4_5_GROUP_UL_DL,
+                        true,
+                        IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+                        QMB_MASTER_SELECT_DDR,
+                        {0, 2, 8, 16, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3} },
 	[IPA_4_5_AUTO][IPA_CLIENT_WLAN2_PROD]          = {
-			false, IPA_v4_5_GROUP_UL_DL,
+			true, IPA_v4_5_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
 			{ 9, 12, 8, 16, IPA_EE_AP, GSI_FREE_PRE_FETCH, 2 } },
 	[IPA_4_5_AUTO][IPA_CLIENT_WLAN1_PROD]          = {
-			false, IPA_v4_5_GROUP_UL_DL,
+			true, IPA_v4_5_GROUP_UL_DL,
 			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
@@ -3135,13 +3553,13 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			{ 11, 14, 8, 16, IPA_EE_AP } },
 
 	[IPA_4_5_AUTO][IPA_CLIENT_WLAN2_CONS]          = {
-			false, IPA_v4_5_GROUP_UL_DL,
+			true, IPA_v4_5_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
 			{ 24, 18, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 } },
 	[IPA_4_5_AUTO][IPA_CLIENT_WLAN1_CONS]          = {
-			false, IPA_v4_5_GROUP_UL_DL,
+			true, IPA_v4_5_GROUP_UL_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
 			QMB_MASTER_SELECT_DDR,
@@ -4268,6 +4686,13 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			QMB_MASTER_SELECT_DDR,
 			{ 7 , 17, 8 , 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
 			IPA_TX_INSTANCE_NA },
+	[IPA_5_0][IPA_CLIENT_WLAN2_PROD1] = {
+			true,   IPA_v5_0_GROUP_UL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 7 , 17, 8 , 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
+			IPA_TX_INSTANCE_NA },
 	[IPA_5_0][IPA_CLIENT_ETHERNET_PROD] = {
 			true,   IPA_v5_0_GROUP_UL,
 			true,
@@ -4319,7 +4744,7 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			IPA_TX_INSTANCE_NA },
 	[IPA_5_0][IPA_CLIENT_WLAN3_PROD] = {
 			true,   IPA_v5_0_GROUP_UL,
-			false,
+			true,
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
 			QMB_MASTER_SELECT_DDR,
 			{ 1 , 0, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 2},
@@ -4393,6 +4818,13 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
 			QMB_MASTER_SELECT_DDR,
 			{ 7, 17, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0},
+			IPA_TX_INSTANCE_NA },
+	[IPA_5_0][IPA_CLIENT_WLAN3_PROD1] = {
+			true,   IPA_v5_0_GROUP_UL,
+			true,
+			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
+			QMB_MASTER_SELECT_DDR,
+			{ 11 , 27, 13 , 20, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
 			IPA_TX_INSTANCE_NA },
 
 	[IPA_5_0][IPA_CLIENT_APPS_LAN_CONS] = {
@@ -4700,13 +5132,15 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			QMB_MASTER_SELECT_DDR,
 			{ 16, 13, 9 , 9 , IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0},
 			IPA_TX_INSTANCE_UL },
-	[IPA_5_0_MHI][IPA_CLIENT_APPS_WAN_COAL_CONS] = {
+#ifdef IPA_CLIENT_MHI_COAL_CONS
+	[IPA_5_0_MHI][IPA_CLIENT_MHI_COAL_CONS] = {
 			true,   IPA_v5_0_GROUP_DL,
 			false,
 			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
+			QMB_MASTER_SELECT_PCIE,
 			{ 22, 4 , 8 , 11, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
 			IPA_TX_INSTANCE_DL },
+#endif
 	[IPA_5_0_MHI][IPA_CLIENT_APPS_WAN_CONS] = {
 			true,   IPA_v5_0_GROUP_DL,
 			false,
@@ -5251,7 +5685,8 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			QMB_MASTER_SELECT_DDR,
 			{ 36, 36, 8, 8, IPA_EE_AP }, IPA_TX_INSTANCE_NA },
 
-	/* IPA_5_2 */
+
+
 	[IPA_5_2][IPA_CLIENT_USB_PROD] = {
 			true, IPA_v5_2_GROUP_UL,
 			true,
@@ -5492,634 +5927,6 @@ static const struct ipa_ep_configuration ipa3_ep_mapping
 			QMB_MASTER_SELECT_DDR, //UPDATE AS DDR
 			{ 20, 11, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
 
-	/* IPA_5_2_IOT */
-	/* For Cayennee Modem where Kuno EP configurations are used */
-	[IPA_5_2_IOT][IPA_CLIENT_USB_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 0, 5, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_ETHERNET_PROD] = {
-			true, IPA_v3_0_GROUP_UL, true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{1, 15, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_WAN_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 2, 0, 25, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_WAN_LOW_LAT_PROD] = {
-			true, IPA_v5_2_GROUP_URLLC,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
-			QMB_MASTER_SELECT_DDR,
-			{ 3, 9, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_ODU_PROD] = {
-			true, IPA_v5_2_GROUP_URLLC,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 4, 16, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN2_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 5, 3, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 2}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN1_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 5, 0, 8, 16, IPA_EE_UC, GSI_SMART_PRE_FETCH, 2}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_LAN_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_NO_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 6, 4, 25, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 4}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_WAN_PROD] = {
-			true, IPA_v5_2_GROUP_DL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 7, 0, 16, 28, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_CMD_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_NO_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 8, 1, 20, 24, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_CMD_PROD] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
-			QMB_MASTER_SELECT_DDR,
-			{ 9, 13, 20, 24, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_DL_NLO_DATA_PROD] = {
-			true, IPA_v5_2_GROUP_DL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 10, 2, 28, 32, IPA_EE_Q6, GSI_FREE_PRE_FETCH, 3}, IPA_TX_INSTANCE_NA },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_LAN_CONS] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 11, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_LAN_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 12, 3, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_QBAP_STATUS_CONS] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 13, 4, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_UL_NLO_DATA_CONS] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 14, 5, 5, 5, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_UL_NLO_ACK_CONS] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 15, 6, 5, 5, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_Q6_WAN_CONS] = {
-			true, IPA_v5_2_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 16, 7, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_WAN_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 17, 1, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN3_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 18, 17, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 4}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_USB_DPL_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 19, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_ODL_DPL_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 18, 17, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_ETHERNET_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 20, 6, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN2_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 21, 7, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN1_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 21, 1, 8, 14, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN2_CONS1] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 22, 8, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_WLAN4_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 22, 8, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_USB_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 23, 11, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_APPS_WAN_LOW_LAT_CONS] = {
-			true, IPA_v5_2_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 24, 10, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3}, IPA_TX_INSTANCE_UL },
-
-	[IPA_5_2_IOT][IPA_CLIENT_TPUT_CONS] = {
-			true, IPA_v5_0_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 25, 12, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},IPA_TX_INSTANCE_UL },
-
-	/* IPA_5_5 */
-	[IPA_5_5][IPA_CLIENT_USB_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 2, 11, 25, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_LOW_LAT_PROD] = {
-			true, IPA_v5_5_GROUP_URLLC,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 4, 9, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_WLAN2_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 6, 16, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 2	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_WIGIG_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 7, 17, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 2	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_LAN_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 9, 19, 26, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 4	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_PROD] = {
-			true, IPA_v5_5_GROUP_URLLC,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 10, 5, 10, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_CMD_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
-			QMB_MASTER_SELECT_DDR,
-			{ 14, 12, 20, 24, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0	},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_Q6_WAN_PROD]         = {
-			true, IPA_v5_5_GROUP_DL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 12, 0, 16, 28, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_Q6_CMD_PROD]	  = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 13, 1, 20, 24, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_Q6_DL_NLO_DATA_PROD] = {
-			true, IPA_v5_5_GROUP_DL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 15, 2, 28, 32, IPA_EE_Q6, GSI_FREE_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_Q6_DL_NLO_LL_DATA_PROD] = {
-			true, IPA_v5_5_GROUP_URLLC,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 5, 8, 28, 32, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_APPS_LAN_COAL_CONS] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 16, 13, 8, 23, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5][IPA_CLIENT_APPS_LAN_CONS] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 17, 14, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0	},
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_COAL_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 23, 4, 8, 23, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 24, 1, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_USB_DPL_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 25, 20, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_ODL_DPL_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 26, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_WIGIG1_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 27, 21, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_WLAN2_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 28, 3, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_WLAN2_CONS1] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 29, 22, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_USB_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 30, 23, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_LOW_LAT_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 32, 8, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 33, 10, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_WIGIG2_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 34, 6, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_WIGIG3_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 35, 25, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3	},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_Q6_LAN_CONS]         = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 18, 3, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_Q6_QBAP_STATUS_CONS] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 19, 4, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5][IPA_CLIENT_Q6_UL_NLO_DATA_CONS] = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 20, 5, 5, 5, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2 },
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5][IPA_CLIENT_Q6_UL_NLO_ACK_CONS]  = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 21, 6, 5, 5, IPA_EE_Q6, GSI_SMART_PRE_FETCH, 2 },
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5][IPA_CLIENT_Q6_WAN_CONS]         = {
-			true, IPA_v5_5_GROUP_UL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 22, 7, 9, 9, IPA_EE_Q6, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_UL },
-
-	/*For test purposes only*/
-	[IPA_5_5][IPA_CLIENT_TEST_PROD] = {
-			true, IPA_v5_5_GROUP_URLLC,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 4, 9, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_TEST1_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 3, 7, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_TEST2_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_TEST3_PROD] = {
-			true, IPA_v5_5_GROUP_URLLC,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 10, 5, 10, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_TEST4_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 2, 11, 25, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5][IPA_CLIENT_TEST_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 32, 8, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_TEST1_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 26, 2, 5, 5, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0 },
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_TEST2_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 33, 10, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_TEST3_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 30, 23, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5][IPA_CLIENT_TEST4_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 24, 1, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3 },
-			IPA_TX_INSTANCE_DL },
-
-	/* IPA_5_5_XR */
-
-	[IPA_5_5_XR][IPA_CLIENT_APPS_LAN_PROD] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_PKT_PROCESS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 9, 19, 26, 32, IPA_EE_AP, GSI_SMART_PRE_FETCH, 4},
-			IPA_TX_INSTANCE_NA },
-	[IPA_5_5_XR][IPA_CLIENT_APPS_CMD_PROD] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_DMA_ONLY,
-			QMB_MASTER_SELECT_DDR,
-			{ 14, 11, 20, 24, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0},
-			IPA_TX_INSTANCE_NA },
-	[IPA_5_5_XR][IPA_CLIENT_WLAN2_PROD] = {
-			true, IPA_v5_5_GROUP_DL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 6, 16, 8, 16, IPA_EE_AP, GSI_SMART_PRE_FETCH, 2},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5_XR][IPA_CLIENT_USB_PROD] = {
-			true, IPA_v5_5_GROUP_UL,
-			true,
-			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP,
-			QMB_MASTER_SELECT_DDR,
-			{ 1, 0, 8, 16, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0},
-			IPA_TX_INSTANCE_NA },
-
-	[IPA_5_5_XR][IPA_CLIENT_APPS_LAN_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 17, 13, 9, 9, IPA_EE_AP, GSI_ESCAPE_BUF_ONLY, 0},
-			IPA_TX_INSTANCE_UL },
-
-	[IPA_5_5_XR][IPA_CLIENT_WLAN2_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 28, 3, 8, 14, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL },
-
-	[IPA_5_5_XR][IPA_CLIENT_UC_RTP1_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 31, 2, 9, 9, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL},
-
-	[IPA_5_5_XR][IPA_CLIENT_UC_RTP2_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 32, 3, 9, 9, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL},
-
-	[IPA_5_5_XR][IPA_CLIENT_UC_RTP3_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 33, 4, 9, 9, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL},
-
-	[IPA_5_5_XR][IPA_CLIENT_UC_RTP4_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 34, 5, 9, 9, IPA_EE_UC, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL},
-
-	[IPA_5_5_XR][IPA_CLIENT_USB_CONS] = {
-			true, IPA_v5_5_GROUP_DL,
-			false,
-			IPA_DPS_HPS_SEQ_TYPE_INVALID,
-			QMB_MASTER_SELECT_DDR,
-			{ 27, 26, 9, 9, IPA_EE_AP, GSI_SMART_PRE_FETCH, 3},
-			IPA_TX_INSTANCE_DL },
 };
 
 static struct ipa3_mem_partition ipa_3_0_mem_part = {
@@ -6213,6 +6020,101 @@ static struct ipa3_mem_partition ipa_3_0_mem_part = {
 	.stats_rt_v6_size = 0x0,
 	.stats_drop_ofst = 0x2000,
 	.stats_drop_size = 0x0,
+	.q6_stats_drop_ofst = 0,
+	.q6_stats_drop_size = 0,
+};
+
+static struct ipa3_mem_partition ipa_4_0_mem_part = {
+	.uc_ofst = 0x0,
+	.uc_size = 0x80,
+	.ofst_start = 0x280,
+	.v4_flt_hash_ofst = 0x288,
+	.v4_flt_hash_size =  0x78,
+	.v4_flt_hash_size_ddr = 0x4000,
+	.v4_flt_nhash_ofst = 0x308,
+	.v4_flt_nhash_size = 0x78,
+	.v4_flt_nhash_size_ddr = 0x4000,
+	.v6_flt_hash_ofst = 0x388,
+	.v6_flt_hash_size = 0x78,
+	.v6_flt_hash_size_ddr = 0x4000,
+	.v6_flt_nhash_ofst = 0x408,
+	.v6_flt_nhash_size = 0x78,
+	.v6_flt_nhash_size_ddr = 0x4000,
+	.v4_rt_num_index = 0xf,
+	.v4_modem_rt_index_lo = 0x0,
+	.v4_modem_rt_index_hi = 0x7,
+	.v4_apps_rt_index_lo = 0x8,
+	.v4_apps_rt_index_hi = 0xe,
+	.v4_rt_hash_ofst = 0x488,
+	.v4_rt_hash_size = 0x78,
+	.v4_rt_hash_size_ddr = 0x4000,
+	.v4_rt_nhash_ofst = 0x508,
+	.v4_rt_nhash_size = 0x78,
+	.v4_rt_nhash_size_ddr = 0x4000,
+	.v6_rt_num_index = 0xf,
+	.v6_modem_rt_index_lo = 0x0,
+	.v6_modem_rt_index_hi = 0x7,
+	.v6_apps_rt_index_lo = 0x8,
+	.v6_apps_rt_index_hi = 0xe,
+	.v6_rt_hash_ofst = 0x588,
+	.v6_rt_hash_size = 0x78,
+	.v6_rt_hash_size_ddr = 0x4000,
+	.v6_rt_nhash_ofst = 0x608,
+	.v6_rt_nhash_size = 0x78,
+	.v6_rt_nhash_size_ddr = 0x4000,
+	.modem_hdr_ofst = 0x688,
+	.modem_hdr_size = 0x140,
+	.apps_hdr_ofst = 0x7c8,
+	.apps_hdr_size = 0x0,
+	.apps_hdr_size_ddr = 0x800,
+	.modem_hdr_proc_ctx_ofst = 0x7d0,
+	.modem_hdr_proc_ctx_size = 0x200,
+	.apps_hdr_proc_ctx_ofst = 0x9d0,
+	.apps_hdr_proc_ctx_size = 0x200,
+	.apps_hdr_proc_ctx_size_ddr = 0x0,
+	.nat_tbl_ofst = 0,
+	.nat_tbl_size = 0,
+	.modem_comp_decomp_ofst = 0x0,
+	.modem_comp_decomp_size = 0x0,
+	.modem_ofst = 0x13f0,
+	.modem_size = 0x100c,
+	.apps_v4_flt_hash_ofst = 0x23fc,
+	.apps_v4_flt_hash_size = 0x0,
+	.apps_v4_flt_nhash_ofst = 0x23fc,
+	.apps_v4_flt_nhash_size = 0x0,
+	.apps_v6_flt_hash_ofst = 0x23fc,
+	.apps_v6_flt_hash_size = 0x0,
+	.apps_v6_flt_nhash_ofst = 0x23fc,
+	.apps_v6_flt_nhash_size = 0x0,
+	.uc_info_ofst = 0x80,
+	.uc_info_size = 0x200,
+	.end_ofst = 0x2800,
+	.apps_v4_rt_hash_ofst = 0x23fc,
+	.apps_v4_rt_hash_size = 0x0,
+	.apps_v4_rt_nhash_ofst = 0x23fc,
+	.apps_v4_rt_nhash_size = 0x0,
+	.apps_v6_rt_hash_ofst = 0x23fc,
+	.apps_v6_rt_hash_size = 0x0,
+	.apps_v6_rt_nhash_ofst = 0x23fc,
+	.apps_v6_rt_nhash_size = 0x0,
+	.uc_descriptor_ram_ofst = 0x2400,
+	.uc_descriptor_ram_size = 0x400,
+	.pdn_config_ofst = 0xbd8,
+	.pdn_config_size = 0x50,
+	.stats_quota_q6_ofst = 0xc30,
+	.stats_quota_q6_size = 0x60,
+	.stats_tethering_ofst = 0xc90,
+	.stats_tethering_size = 0x140,
+	.stats_flt_v4_ofst = 0xdd0,
+	.stats_flt_v4_size = 0x180,
+	.stats_flt_v6_ofst = 0xf50,
+	.stats_flt_v6_size = 0x180,
+	.stats_rt_v4_ofst = 0x10d0,
+	.stats_rt_v4_size = 0x180,
+	.stats_rt_v6_ofst = 0x1250,
+	.stats_rt_v6_size = 0x180,
+	.stats_drop_ofst = 0x13d0,
+	.stats_drop_size = 0x20,
 };
 
 static struct ipa3_mem_partition ipa_4_1_mem_part = {
@@ -6306,6 +6208,8 @@ static struct ipa3_mem_partition ipa_4_1_mem_part = {
 	.stats_rt_v6_size		= 0x180,
 	.stats_drop_ofst		= 0x13d0,
 	.stats_drop_size		= 0x20,
+	.q6_stats_drop_ofst 	= 0,
+	.q6_stats_drop_size 	= 0,
 };
 
 static struct ipa3_mem_partition ipa_4_2_mem_part = {
@@ -6399,6 +6303,8 @@ static struct ipa3_mem_partition ipa_4_2_mem_part = {
 	.stats_rt_v6_size		= 0x0,
 	.stats_drop_ofst		= 0xbf0,
 	.stats_drop_size		= 0x0,
+	.q6_stats_drop_ofst 	= 0,
+	.q6_stats_drop_size 	= 0,
 };
 
 static struct ipa3_mem_partition ipa_4_5_mem_part = {
@@ -6419,32 +6325,32 @@ static struct ipa3_mem_partition ipa_4_5_mem_part = {
 	.v6_flt_nhash_ofst		= 0x408,
 	.v6_flt_nhash_size		= 0x78,
 	.v6_flt_nhash_size_ddr		= 0x4000,
-	.v4_rt_num_index		= 0xf,
+	.v4_rt_num_index		= 0x15,
 	.v4_modem_rt_index_lo		= 0x0,
-	.v4_modem_rt_index_hi		= 0x7,
-	.v4_apps_rt_index_lo		= 0x8,
-	.v4_apps_rt_index_hi		= 0xe,
+	.v4_modem_rt_index_hi		= 0xb,
+	.v4_apps_rt_index_lo		= 0xc,
+	.v4_apps_rt_index_hi		= 0x14,
 	.v4_rt_hash_ofst		= 0x488,
-	.v4_rt_hash_size		= 0x78,
+	.v4_rt_hash_size		= 0xa8,
 	.v4_rt_hash_size_ddr		= 0x4000,
-	.v4_rt_nhash_ofst		= 0x508,
-	.v4_rt_nhash_size		= 0x78,
+	.v4_rt_nhash_ofst		= 0x538,
+	.v4_rt_nhash_size		= 0xa8,
 	.v4_rt_nhash_size_ddr		= 0x4000,
-	.v6_rt_num_index		= 0xf,
+	.v6_rt_num_index		= 0x15,
 	.v6_modem_rt_index_lo		= 0x0,
-	.v6_modem_rt_index_hi		= 0x7,
-	.v6_apps_rt_index_lo		= 0x8,
-	.v6_apps_rt_index_hi		= 0xe,
-	.v6_rt_hash_ofst		= 0x588,
-	.v6_rt_hash_size		= 0x78,
+	.v6_modem_rt_index_hi		= 0xb,
+	.v6_apps_rt_index_lo		= 0xc,
+	.v6_apps_rt_index_hi		= 0x14,
+	.v6_rt_hash_ofst		= 0x5e8,
+	.v6_rt_hash_size		= 0xa8,
 	.v6_rt_hash_size_ddr		= 0x4000,
-	.v6_rt_nhash_ofst		= 0x608,
-	.v6_rt_nhash_size		= 0x78,
+	.v6_rt_nhash_ofst		= 0x698,
+	.v6_rt_nhash_size		= 0xa8,
 	.v6_rt_nhash_size_ddr		= 0x4000,
-	.modem_hdr_ofst			= 0x688,
+	.modem_hdr_ofst			= 0x748,
 	.modem_hdr_size			= 0x240,
-	.apps_hdr_ofst			= 0x8c8,
-	.apps_hdr_size			= 0x200,
+	.apps_hdr_ofst			= 0x988,
+	.apps_hdr_size			= 0x140,
 	.apps_hdr_size_ddr		= 0x800,
 	.modem_hdr_proc_ctx_ofst	= 0xad0,
 	.modem_hdr_proc_ctx_size	= 0xb20,
@@ -6494,8 +6400,10 @@ static struct ipa3_mem_partition ipa_4_5_mem_part = {
 	.uc_descriptor_ram_ofst	= 0x3800,
 	.uc_descriptor_ram_size	= 0x1000,
 	.pdn_config_ofst	= 0x4800,
-	.pdn_config_size	= 0x50,
-	.end_ofst		= 0x4850,
+	.pdn_config_size	= 0x100,
+	.q6_stats_drop_ofst 	= 0,
+	.q6_stats_drop_size 	= 0,
+	.end_ofst		= 0x4900,
 };
 
 static struct ipa3_mem_partition ipa_4_7_mem_part = {
@@ -6592,6 +6500,8 @@ static struct ipa3_mem_partition ipa_4_7_mem_part = {
 	.apps_v6_rt_nhash_size	= 0x0,
 	.uc_descriptor_ram_ofst	= 0x3000,
 	.uc_descriptor_ram_size	= 0x0000,
+	.q6_stats_drop_ofst 	= 0,
+	.q6_stats_drop_size 	= 0,
 	.end_ofst		= 0x3000,
 };
 
@@ -6689,6 +6599,8 @@ static struct ipa3_mem_partition ipa_4_9_mem_part = {
 	.uc_descriptor_ram_size	= 0x1000,
 	.pdn_config_ofst	= 0x4800,
 	.pdn_config_size	= 0x50,
+	.q6_stats_drop_ofst 	= 0,
+	.q6_stats_drop_size 	= 0,
 	.end_ofst		= 0x4850,
 };
 
@@ -6786,6 +6698,8 @@ static struct ipa3_mem_partition ipa_4_11_mem_part = {
         .apps_v6_rt_nhash_size  = 0x0,
         .uc_descriptor_ram_ofst = 0x3000,
         .uc_descriptor_ram_size = 0x0000,
+        .q6_stats_drop_ofst 	= 0,
+        .q6_stats_drop_size 	= 0,
         .end_ofst               = 0x3000,
 };
 
@@ -6799,57 +6713,57 @@ static struct ipa3_mem_partition ipa_5_0_mem_part = {
 	.ofst_start = 0x1280,
 	.v4_flt_hash_ofst = 0x1288,
 	.v4_flt_hash_size = 0x78,
-	.v4_flt_hash_size_ddr = 0x4000,
+	.v4_flt_hash_size_ddr = 0x10000,
 	.v4_flt_nhash_ofst = 0x1308,
 	.v4_flt_nhash_size = 0x78,
 	.v4_flt_nhash_size_ddr = 0x4000,
 	.v6_flt_hash_ofst = 0x1388,
 	.v6_flt_hash_size = 0x78,
-	.v6_flt_hash_size_ddr = 0x4000,
+	.v6_flt_hash_size_ddr = 0x10000,
 	.v6_flt_nhash_ofst = 0x1408,
 	.v6_flt_nhash_size = 0x78,
 	.v6_flt_nhash_size_ddr = 0x4000,
 	.v4_rt_num_index = 0x13,
 	.v4_modem_rt_index_lo = 0x0,
-	.v4_modem_rt_index_hi = 0xa,
-	.v4_apps_rt_index_lo = 0xb,
-	.v4_apps_rt_index_hi = 0x12,
+	.v4_modem_rt_index_hi = 0xf,
+	.v4_apps_rt_index_lo = 0x10,
+	.v4_apps_rt_index_hi = 0x17,
 	.v4_rt_hash_ofst = 0x1488,
-	.v4_rt_hash_size = 0x98,
-	.v4_rt_hash_size_ddr = 0x4000,
-	.v4_rt_nhash_ofst = 0x1528,
-	.v4_rt_nhash_size = 0x98,
+	.v4_rt_hash_size = 0xc0,
+	.v4_rt_hash_size_ddr = 0x10000,
+	.v4_rt_nhash_ofst = 0x1550,
+	.v4_rt_nhash_size = 0xc0,
 	.v4_rt_nhash_size_ddr = 0x4000,
 	.v6_rt_num_index = 0x13,
 	.v6_modem_rt_index_lo = 0x0,
-	.v6_modem_rt_index_hi = 0xa,
-	.v6_apps_rt_index_lo = 0xb,
-	.v6_apps_rt_index_hi = 0x12,
-	.v6_rt_hash_ofst = 0x15c8,
-	.v6_rt_hash_size = 0x98,
-	.v6_rt_hash_size_ddr = 0x4000,
-	.v6_rt_nhash_ofst = 0x1668,
-	.v6_rt_nhash_size = 0x098,
+	.v6_modem_rt_index_hi = 0xf,
+	.v6_apps_rt_index_lo = 0x10,
+	.v6_apps_rt_index_hi = 0x17,
+	.v6_rt_hash_ofst = 0x1618,
+	.v6_rt_hash_size = 0xc0,
+	.v6_rt_hash_size_ddr = 0x10000,
+	.v6_rt_nhash_ofst = 0x16e0,
+	.v6_rt_nhash_size = 0xc0,
 	.v6_rt_nhash_size_ddr = 0x4000,
-	.modem_hdr_ofst = 0x1708,
+	.modem_hdr_ofst = 0x17a8,
 	.modem_hdr_size = 0x240,
-	.apps_hdr_ofst = 0x1948,
+	.apps_hdr_ofst = 0x19e8,
 	.apps_hdr_size = 0x1e0,
-	.apps_hdr_size_ddr = 0x800,
-	.modem_hdr_proc_ctx_ofst = 0x1b40,
+	.apps_hdr_size_ddr = 0x2000,
+	.modem_hdr_proc_ctx_ofst = 0x1be0,
 	.modem_hdr_proc_ctx_size = 0xb20,
-	.apps_hdr_proc_ctx_ofst = 0x2660,
+	.apps_hdr_proc_ctx_ofst = 0x2700,
 	.apps_hdr_proc_ctx_size = 0x200,
-	.apps_hdr_proc_ctx_size_ddr = 0x0,
-	.stats_quota_q6_ofst = 0x2868,
+	.apps_hdr_proc_ctx_size_ddr = 0x2000,
+	.stats_quota_q6_ofst = 0x2908,
 	.stats_quota_q6_size = 0x60,
-	.stats_quota_ap_ofst = 0x28C8,
+	.stats_quota_ap_ofst = 0x2968,
 	.stats_quota_ap_size = 0x48,
-	.stats_tethering_ofst = 0x2910,
+	.stats_tethering_ofst = 0x29b0,
 	.stats_tethering_size = 0x0,
-	.apps_v4_flt_nhash_ofst = 0x2918,
+	.apps_v4_flt_nhash_ofst = 0x29b8,
 	.apps_v4_flt_nhash_size = 0x188,
-	.apps_v6_flt_nhash_ofst = 0x2aa0,
+	.apps_v6_flt_nhash_ofst = 0x2B40,
 	.apps_v6_flt_nhash_size = 0x228,
 	.stats_flt_v4_ofst = 0,
 	.stats_flt_v4_size = 0,
@@ -6859,16 +6773,16 @@ static struct ipa3_mem_partition ipa_5_0_mem_part = {
 	.stats_rt_v4_size = 0,
 	.stats_rt_v6_ofst = 0,
 	.stats_rt_v6_size = 0,
-	.stats_fnr_ofst = 0x2cd0,
+	.stats_fnr_ofst = 0x2d70,
 	.stats_fnr_size = 0xba0,
-	.stats_drop_ofst = 0x3870,
+	.stats_drop_ofst = 0x3910,
 	.stats_drop_size = 0x20,
 	.modem_comp_decomp_ofst = 0x0,
 	.modem_comp_decomp_size = 0x0,
-	.modem_ofst = 0x3898,
+	.modem_ofst = 0x3938,
 	.modem_size = 0xd48,
-	.nat_tbl_ofst = 0x45e0,
-	.nat_tbl_size = 0x900,
+	.nat_tbl_ofst = 0x4680,
+	.nat_tbl_size = 0x860,
 	.apps_v4_flt_hash_ofst = 0x2718,
 	.apps_v4_flt_hash_size = 0x0,
 	.apps_v6_flt_hash_ofst = 0x2718,
@@ -6883,7 +6797,9 @@ static struct ipa3_mem_partition ipa_5_0_mem_part = {
 	.apps_v6_rt_nhash_size = 0x0,
 	.pdn_config_ofst = 0x4ee8,
 	.pdn_config_size = 0x100,
-	.end_ofst = 0x4fe8,
+	.q6_stats_drop_ofst = 0x4fe8,
+	.q6_stats_drop_size = 0x18,
+	.end_ofst = 0x5000,
 };
 
 static struct ipa3_mem_partition ipa_5_1_mem_part = {
@@ -6980,7 +6896,9 @@ static struct ipa3_mem_partition ipa_5_1_mem_part = {
 	.apps_v6_rt_nhash_size = 0x0,
 	.pdn_config_ofst = 0x4ee8,
 	.pdn_config_size = 0x100,
-	.end_ofst = 0x4fe8,
+	.q6_stats_drop_ofst = 0x4fe8,
+	.q6_stats_drop_size = 0x18,
+	.end_ofst = 0x5000,
 };
 
 static struct ipa3_mem_partition ipa_5_2_mem_part = {
@@ -7078,296 +6996,6 @@ static struct ipa3_mem_partition ipa_5_2_mem_part = {
 	.end_ofst = 0x3fe8,
 };
 
-static struct ipa3_mem_partition ipa_5_2_iot_mem_part = {
-	.uc_descriptor_ram_ofst = 0x0,
-	.uc_descriptor_ram_size = 0x600,
-	.uc_ofst = 0x600,
-	.uc_size = 0x80,
-	.uc_info_ofst = 0x680,
-	.uc_info_size = 0x200,
-	.ofst_start = 0x880,
-	.v4_flt_hash_ofst = 0x888,
-	.v4_flt_hash_size = 0x78,
-	.v4_flt_hash_size_ddr = 0x4000,
-	.v4_flt_nhash_ofst = 0x908,
-	.v4_flt_nhash_size = 0x78,
-	.v4_flt_nhash_size_ddr = 0x4000,
-	.v6_flt_hash_ofst = 0x988,
-	.v6_flt_hash_size = 0x78,
-	.v6_flt_hash_size_ddr = 0x4000,
-	.v6_flt_nhash_ofst = 0xA08,
-	.v6_flt_nhash_size = 0x78,
-	.v6_flt_nhash_size_ddr = 0x4000,
-	.v4_rt_num_index = 0x13,
-	.v4_modem_rt_index_lo = 0x0,
-	.v4_modem_rt_index_hi = 0xa,
-	.v4_apps_rt_index_lo = 0xb,
-	.v4_apps_rt_index_hi = 0x12,
-	.v4_rt_hash_ofst = 0xA88,
-	.v4_rt_hash_size = 0x98,
-	.v4_rt_hash_size_ddr = 0x4000,
-	.v4_rt_nhash_ofst = 0xB28,
-	.v4_rt_nhash_size = 0x98,
-	.v4_rt_nhash_size_ddr = 0x4000,
-	.v6_rt_num_index = 0x13,
-	.v6_modem_rt_index_lo = 0x0,
-	.v6_modem_rt_index_hi = 0xa,
-	.v6_apps_rt_index_lo = 0xb,
-	.v6_apps_rt_index_hi = 0x12,
-	.v6_rt_hash_ofst = 0xBc8,
-	.v6_rt_hash_size = 0x98,
-	.v6_rt_hash_size_ddr = 0x4000,
-	.v6_rt_nhash_ofst = 0xc68,
-	.v6_rt_nhash_size = 0x098,
-	.v6_rt_nhash_size_ddr = 0x4000,
-	.modem_hdr_ofst = 0xD08,
-	.modem_hdr_size = 0x240,
-	.apps_hdr_ofst = 0xF48,
-	.apps_hdr_size = 0x1e0,
-	.apps_hdr_size_ddr = 0x7ff,
-	.modem_hdr_proc_ctx_ofst = 0x1140,
-	.modem_hdr_proc_ctx_size = 0xb20,
-	.apps_hdr_proc_ctx_ofst = 0x1C60,
-	.apps_hdr_proc_ctx_size = 0x200,
-	.apps_hdr_proc_ctx_size_ddr = 0x0,
-	.stats_quota_q6_ofst = 0x1E68,
-	.stats_quota_q6_size = 0x60,
-	.stats_quota_ap_ofst = 0x1EC8,
-	.stats_quota_ap_size = 0x48,
-	.stats_tethering_ofst = 0x1F10,
-	.stats_tethering_size = 0x3c0,
-	.stats_flt_v4_ofst = 0,
-	.stats_flt_v4_size = 0,
-	.stats_flt_v6_ofst = 0,
-	.stats_flt_v6_size = 0,
-	.stats_rt_v4_ofst = 0,
-	.stats_rt_v4_size = 0,
-	.stats_rt_v6_ofst = 0,
-	.stats_rt_v6_size = 0,
-	.stats_fnr_ofst = 0x22d0,
-	.stats_fnr_size = 0x870,
-	.stats_drop_ofst = 0x2B40,
-	.stats_drop_size = 0x30,
-	.modem_comp_decomp_ofst = 0x0,
-	.modem_comp_decomp_size = 0x0,
-	.modem_ofst = 0x2B78,
-	.modem_size = 0xd48,
-	.nat_tbl_ofst = 0x38c0,
-	.nat_tbl_size = 0x900,
-	.apps_v4_flt_nhash_ofst = 0x2B50,
-	.apps_v4_flt_nhash_size = 0x0,
-	.apps_v6_flt_nhash_ofst = 0x2B50,
-	.apps_v6_flt_nhash_size = 0x0,
-	.apps_v4_flt_hash_ofst = 0x2B50,
-	.apps_v4_flt_hash_size = 0x0,
-	.apps_v6_flt_hash_ofst = 0x2B50,
-	.apps_v6_flt_hash_size = 0x0,
-	.apps_v4_rt_hash_ofst = 0x2B50,
-	.apps_v4_rt_hash_size = 0x0,
-	.apps_v4_rt_nhash_ofst = 0x2B50,
-	.apps_v4_rt_nhash_size = 0x0,
-	.apps_v6_rt_hash_ofst = 0x2B50,
-	.apps_v6_rt_hash_size = 0x0,
-	.apps_v6_rt_nhash_ofst = 0x2B50,
-	.apps_v6_rt_nhash_size = 0x0,
-	.pdn_config_ofst = 0x41C8,
-	.pdn_config_size = 0x100,
-	.end_ofst = 0x42C8,
-};
-
-static struct ipa3_mem_partition ipa_5_5_XR_mem_part = {
- 	.uc_descriptor_ram_ofst = 0x0,
- 	.uc_descriptor_ram_size = 0x1000,
- 	.uc_ofst = 0x1000,
- 	.uc_size = 0x80,
- 	.uc_info_ofst = 0x1080,
- 	.uc_info_size = 0x200,
- 	.ofst_start = 0x1280,
- 	.v4_flt_hash_ofst = 0x1288,
- 	.v4_flt_hash_size = 0x78,
- 	.v4_flt_hash_size_ddr = 0x4000,
- 	.v4_flt_nhash_ofst = 0x1308,
- 	.v4_flt_nhash_size = 0x78,
- 	.v4_flt_nhash_size_ddr = 0x4000,
- 	.v6_flt_hash_ofst = 0x1388,
- 	.v6_flt_hash_size = 0x78,
- 	.v6_flt_hash_size_ddr = 0x4000,
- 	.v6_flt_nhash_ofst = 0x1408,
- 	.v6_flt_nhash_size = 0x78,
- 	.v6_flt_nhash_size_ddr = 0x4000,
- 	.v4_rt_num_index = 0x13,
- 	.v4_modem_rt_index_lo = 0x0,
- 	.v4_modem_rt_index_hi = 0xa,
- 	.v4_apps_rt_index_lo = 0xb,
- 	.v4_apps_rt_index_hi = 0x12,
- 	.v4_rt_hash_ofst = 0x1488,
- 	.v4_rt_hash_size = 0x98,
- 	.v4_rt_hash_size_ddr = 0x4000,
- 	.v4_rt_nhash_ofst = 0x1528,
- 	.v4_rt_nhash_size = 0x98,
- 	.v4_rt_nhash_size_ddr = 0x4000,
- 	.v6_rt_num_index = 0x13,
- 	.v6_modem_rt_index_lo = 0x0,
- 	.v6_modem_rt_index_hi = 0xa,
- 	.v6_apps_rt_index_lo = 0xb,
- 	.v6_apps_rt_index_hi = 0x12,
- 	.v6_rt_hash_ofst = 0x15c8,
- 	.v6_rt_hash_size = 0x98,
- 	.v6_rt_hash_size_ddr = 0x4000,
- 	.v6_rt_nhash_ofst = 0x1668,
- 	.v6_rt_nhash_size = 0x098,
- 	.v6_rt_nhash_size_ddr = 0x4000,
- 	.modem_hdr_ofst = 0x1708,
- 	.modem_hdr_size = 0x240,
- 	.apps_hdr_ofst = 0x1948,
- 	.apps_hdr_size = 0x1e0,
- 	.apps_hdr_size_ddr = 0x800,
- 	.modem_hdr_proc_ctx_ofst = 0x1b40,
- 	.modem_hdr_proc_ctx_size = 0xb20,
- 	.apps_hdr_proc_ctx_ofst = 0x2660,
- 	.apps_hdr_proc_ctx_size = 0x200,
- 	.apps_hdr_proc_ctx_size_ddr = 0x0,
- 	.stats_quota_q6_ofst = 0x2868,
- 	.stats_quota_q6_size = 0x60,
- 	.stats_quota_ap_ofst = 0x28C8,
- 	.stats_quota_ap_size = 0x48,
- 	.stats_tethering_ofst = 0x2910,
- 	.stats_tethering_size = 0x3c0,
- 	.stats_flt_v4_ofst = 0,
- 	.stats_flt_v4_size = 0,
- 	.stats_flt_v6_ofst = 0,
- 	.stats_flt_v6_size = 0,
- 	.stats_rt_v4_ofst = 0,
- 	.stats_rt_v4_size = 0,
- 	.stats_rt_v6_ofst = 0,
- 	.stats_rt_v6_size = 0,
- 	.stats_fnr_ofst = 0x2cd0,
- 	.stats_fnr_size = 0xba0,
- 	.stats_drop_ofst = 0x3870,
- 	.stats_drop_size = 0x20,
- 	.modem_comp_decomp_ofst = 0x0,
- 	.modem_comp_decomp_size = 0x0,
- 	.modem_ofst = 0x3898,
- 	.modem_size = 0xd48,
- 	.nat_tbl_ofst = 0x45e0,
- 	.nat_tbl_size = 0x900,
- 	.apps_v4_flt_hash_ofst = 0x2718,
- 	.apps_v4_flt_hash_size = 0x0,
- 	.apps_v4_flt_nhash_ofst = 0x2718,
- 	.apps_v4_flt_nhash_size = 0x0,
- 	.apps_v6_flt_hash_ofst = 0x2718,
- 	.apps_v6_flt_hash_size = 0x0,
- 	.apps_v6_flt_nhash_ofst = 0x2718,
- 	.apps_v6_flt_nhash_size = 0x0,
- 	.apps_v4_rt_hash_ofst = 0x2718,
- 	.apps_v4_rt_hash_size = 0x0,
- 	.apps_v4_rt_nhash_ofst = 0x2718,
- 	.apps_v4_rt_nhash_size = 0x0,
- 	.apps_v6_rt_hash_ofst = 0x2718,
- 	.apps_v6_rt_hash_size = 0x0,
- 	.apps_v6_rt_nhash_ofst = 0x2718,
- 	.apps_v6_rt_nhash_size = 0x0,
- 	.pdn_config_ofst = 0x4ee8,
- 	.pdn_config_size = 0x100,
- 	.end_ofst = 0x4fe8,
- };
-
-static struct ipa3_mem_partition ipa_5_5_mem_part = {
-	.uc_descriptor_ram_ofst = 0x0,
-	.uc_descriptor_ram_size = 0x300,
-	.uc_ofst = 0x300,
-	.uc_size = 0x80,
-	.uc_info_ofst = 0x380,
-	.uc_info_size = 0x80,
-	.ofst_start = 0x400,
-	.v4_flt_hash_ofst = 0x408,
-	.v4_flt_hash_size = 0x78,
-	.v4_flt_hash_size_ddr = 0x4000,
-	.v4_flt_nhash_ofst = 0x488,
-	.v4_flt_nhash_size = 0x78,
-	.v4_flt_nhash_size_ddr = 0x4000,
-	.v6_flt_hash_ofst = 0x508,
-	.v6_flt_hash_size = 0x78,
-	.v6_flt_hash_size_ddr = 0x4000,
-	.v6_flt_nhash_ofst = 0x588,
-	.v6_flt_nhash_size = 0x78,
-	.v6_flt_nhash_size_ddr = 0x4000,
-	.v4_rt_num_index = 0x13,
-	.v4_modem_rt_index_lo = 0x0,
-	.v4_modem_rt_index_hi = 0xa,
-	.v4_apps_rt_index_lo = 0xb,
-	.v4_apps_rt_index_hi = 0x12,
-	.v4_rt_hash_ofst = 0x608,
-	.v4_rt_hash_size = 0x98,
-	.v4_rt_hash_size_ddr = 0x4000,
-	.v4_rt_nhash_ofst = 0x6A8,
-	.v4_rt_nhash_size = 0x98,
-	.v4_rt_nhash_size_ddr = 0x4000,
-	.v6_rt_num_index = 0x13,
-	.v6_modem_rt_index_lo = 0x0,
-	.v6_modem_rt_index_hi = 0xa,
-	.v6_apps_rt_index_lo = 0xb,
-	.v6_apps_rt_index_hi = 0x12,
-	.v6_rt_hash_ofst = 0x748,
-	.v6_rt_hash_size = 0x98,
-	.v6_rt_hash_size_ddr = 0x4000,
-	.v6_rt_nhash_ofst = 0x7E8,
-	.v6_rt_nhash_size = 0x098,
-	.v6_rt_nhash_size_ddr = 0x4000,
-	.modem_hdr_ofst = 0x888,
-	.modem_hdr_size = 0x240,
-	.apps_hdr_ofst = 0xAC8,
-	.apps_hdr_size = 0x1e0,
-	.apps_hdr_size_ddr = 0x800,
-	.modem_hdr_proc_ctx_ofst = 0xCC0,
-	.modem_hdr_proc_ctx_size = 0xb20,
-	.apps_hdr_proc_ctx_ofst = 0x17E0,
-	.apps_hdr_proc_ctx_size = 0x200,
-	.apps_hdr_proc_ctx_size_ddr = 0x0,
-	.stats_quota_q6_ofst = 0x19E8,
-	.stats_quota_q6_size = 0x60,
-	.stats_quota_ap_ofst = 0x1A48,
-	.stats_quota_ap_size = 0x48,
-	.stats_tethering_ofst = 0x1A90,
-	.stats_tethering_size = 0x3c0,
-	.stats_flt_v4_ofst = 0,
-	.stats_flt_v4_size = 0,
-	.stats_flt_v6_ofst = 0,
-	.stats_flt_v6_size = 0,
-	.stats_rt_v4_ofst = 0,
-	.stats_rt_v4_size = 0,
-	.stats_rt_v6_ofst = 0,
-	.stats_rt_v6_size = 0,
-	.stats_fnr_ofst = 0x1E50,
-	.stats_fnr_size = 0x1000,
-	.stats_drop_ofst = 0x2E50,
-	.stats_drop_size = 0x20,
-	.modem_comp_decomp_ofst = 0x0,
-	.modem_comp_decomp_size = 0x0,
-	.modem_ofst = 0x2E78,
-	.modem_size = 0xd48,
-	.nat_tbl_ofst = 0x3BC0,
-	.nat_tbl_size = 0x900,
-	.apps_v4_flt_hash_ofst = 0x2718,
-	.apps_v4_flt_hash_size = 0x0,
-	.apps_v4_flt_nhash_ofst = 0x2718,
-	.apps_v4_flt_nhash_size = 0x0,
-	.apps_v6_flt_hash_ofst = 0x2718,
-	.apps_v6_flt_hash_size = 0x0,
-	.apps_v6_flt_nhash_ofst = 0x2718,
-	.apps_v6_flt_nhash_size = 0x0,
-	.apps_v4_rt_hash_ofst = 0x2718,
-	.apps_v4_rt_hash_size = 0x0,
-	.apps_v4_rt_nhash_ofst = 0x2718,
-	.apps_v4_rt_nhash_size = 0x0,
-	.apps_v6_rt_hash_ofst = 0x2718,
-	.apps_v6_rt_hash_size = 0x0,
-	.apps_v6_rt_nhash_ofst = 0x2718,
-	.apps_v6_rt_nhash_size = 0x0,
-	.pdn_config_ofst = 0x44C8,
-	.pdn_config_size = 0x50,
-	.end_ofst = 0x4518,
-};
 
 const char *ipa_clients_strings[IPA_CLIENT_MAX] = {
 	__stringify(IPA_CLIENT_HSIC1_PROD),
@@ -7471,7 +7099,9 @@ const char *ipa_clients_strings[IPA_CLIENT_MAX] = {
 	__stringify(IPA_CLIENT_MHI_PRIME_RMNET_PROD),
 	__stringify(IPA_CLIENT_MHI_PRIME_RMNET_CONS),
 	__stringify(IPA_CLIENT_MHI_PRIME_DPL_PROD),
-	__stringify(RESERVERD_CONS_101),
+#ifdef IPA_CLIENT_MHI_COAL_CONS
+	__stringify(IPA_CLIENT_MHI_COAL_CONS),
+#endif
 	__stringify(IPA_CLIENT_AQC_ETHERNET_PROD),
 	__stringify(IPA_CLIENT_AQC_ETHERNET_CONS),
 	__stringify(IPA_CLIENT_APPS_WAN_LOW_LAT_PROD),
@@ -7496,93 +7126,8 @@ const char *ipa_clients_strings[IPA_CLIENT_MAX] = {
 	__stringify(RESERVERD_CONS_123),
 	__stringify(RESERVERD_PROD_124),
 	__stringify(IPA_CLIENT_TPUT_CONS),
-	__stringify(RESERVERD_PROD_126),
-	__stringify(IPA_CLIENT_APPS_LAN_COAL_CONS),
 };
 EXPORT_SYMBOL(ipa_clients_strings);
-
-static void _set_coalescing_disposition(
-	bool force_to_default )
-{
-	if ( ipa3_ctx->ipa_initialization_complete
-		 &&
-		 ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5 ) {
-
-		struct ipahal_reg_coal_master_cfg master_cfg;
-
-		memset(&master_cfg, 0, sizeof(master_cfg));
-
-		ipahal_read_reg_fields(IPA_COAL_MASTER_CFG, &master_cfg);
-
-		master_cfg.coal_force_to_default = force_to_default;
-
-		ipahal_write_reg_fields(IPA_COAL_MASTER_CFG, &master_cfg);
-	}
-}
-
-void start_coalescing(void)
-{
-	if ( ipa3_ctx->coal_stopped ) {
-		_set_coalescing_disposition(false);
-		ipa3_ctx->coal_stopped = false;
-	}
-}
-
-void stop_coalescing(void)
-{
-	if ( ! ipa3_ctx->coal_stopped ) {
-		_set_coalescing_disposition(true);
-		ipa3_ctx->coal_stopped = true;
-	}
-}
-
-bool lan_coal_enabled(void)
-{
-	if ( ipa3_ctx->ipa_initialization_complete && ipa3_ctx->lan_coal_enable) {
-		int ep_idx;
-		if ( IPA_CLIENT_IS_MAPPED_VALID(IPA_CLIENT_APPS_LAN_COAL_CONS, ep_idx) ) {
-			return true;
-		}
-	}
-	return false;
-}
-
-int ipa3_set_evict_policy(
-	struct ipa_ioc_coal_evict_policy *evict_pol)
-{
-	if (!evict_pol) {
-		IPAERR_RL("Bad arg evict_pol(%p)\n", evict_pol);
-		return -1;
-	}
-
-	if ( ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5 )
-	{
-		struct ipahal_reg_coal_evict_lru evict_lru_reg;
-
-		memset(&evict_lru_reg, 0, sizeof(evict_lru_reg));
-
-		evict_lru_reg.coal_vp_lru_thrshld =
-			evict_pol->coal_vp_thrshld;
-		evict_lru_reg.coal_eviction_en =
-			evict_pol->coal_eviction_en;
-		evict_lru_reg.coal_vp_lru_gran_sel =
-			evict_pol->coal_vp_gran_sel;
-		evict_lru_reg.coal_vp_lru_udp_thrshld =
-			evict_pol->coal_vp_udp_thrshld;
-		evict_lru_reg.coal_vp_lru_tcp_thrshld =
-			evict_pol->coal_vp_tcp_thrshld;
-		evict_lru_reg.coal_vp_lru_udp_thrshld_en =
-			evict_pol->coal_vp_udp_thrshld_en;
-		evict_lru_reg.coal_vp_lru_tcp_thrshld_en =
-			evict_pol->coal_vp_tcp_thrshld_en;
-		evict_lru_reg.coal_vp_lru_tcp_num =
-			evict_pol->coal_vp_tcp_num;
-
-		ipahal_write_reg_fields(IPA_COAL_EVICT_LRU, &evict_lru_reg);
-	}
-
-	return 0;
-}
 
 /**
  * ipa_get_version_string() - Get string representation of IPA version
@@ -7651,13 +7196,8 @@ const char *ipa_get_version_string(enum ipa_hw_type ver)
 		break;
 	case IPA_HW_v5_1:
 		str = "5.1";
-		fallthrough;
 	case IPA_HW_v5_2:
 		str = "5.2";
-		fallthrough;
-	case IPA_HW_v5_5:
-		str = "5.5";
-		fallthrough;
 	default:
 		str = "Invalid version";
 		break;
@@ -7692,11 +7232,11 @@ int ipa3_get_clients_from_rm_resource(
 
 	switch (resource) {
 	case IPA_RM_RESOURCE_USB_CONS:
-		if (ipa_get_ep_mapping(IPA_CLIENT_USB_CONS) != -1)
+		if (ipa3_get_ep_mapping(IPA_CLIENT_USB_CONS) != -1)
 			clients->names[i++] = IPA_CLIENT_USB_CONS;
 		break;
 	case IPA_RM_RESOURCE_USB_DPL_CONS:
-		if (ipa_get_ep_mapping(IPA_CLIENT_USB_DPL_CONS) != -1)
+		if (ipa3_get_ep_mapping(IPA_CLIENT_USB_DPL_CONS) != -1)
 			clients->names[i++] = IPA_CLIENT_USB_DPL_CONS;
 		break;
 	case IPA_RM_RESOURCE_HSIC_CONS:
@@ -7719,7 +7259,7 @@ int ipa3_get_clients_from_rm_resource(
 		clients->names[i++] = IPA_CLIENT_ETHERNET_CONS;
 		break;
 	case IPA_RM_RESOURCE_USB_PROD:
-		if (ipa_get_ep_mapping(IPA_CLIENT_USB_PROD) != -1)
+		if (ipa3_get_ep_mapping(IPA_CLIENT_USB_PROD) != -1)
 			clients->names[i++] = IPA_CLIENT_USB_PROD;
 		break;
 	case IPA_RM_RESOURCE_HSIC_PROD:
@@ -7753,7 +7293,7 @@ bool ipa3_should_pipe_be_suspended(enum ipa_client_type client)
 	struct ipa3_ep_context *ep;
 	int ipa_ep_idx;
 
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx == -1) {
 		IPAERR("Invalid client.\n");
 		WARN_ON(1);
@@ -7812,7 +7352,7 @@ static bool ipa3_should_pipe_channel_be_stopped(enum ipa_client_type client)
 	if (ipa3_ctx->ipa_hw_type < IPA_HW_v4_0)
 		return false;
 
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx == -1) {
 		IPAERR("Invalid client.\n");
 		WARN_ON(1);
@@ -7859,7 +7399,7 @@ int ipa3_suspend_resource_sync(enum ipa_rm_resource_name resource)
 
 	for (index = 0; index < clients.length; index++) {
 		client = clients.names[index];
-		ipa_ep_idx = ipa_get_ep_mapping(client);
+		ipa_ep_idx = ipa3_get_ep_mapping(client);
 		if (ipa_ep_idx == -1) {
 			IPAERR("Invalid client.\n");
 			res = -EINVAL;
@@ -7872,7 +7412,7 @@ int ipa3_suspend_resource_sync(enum ipa_rm_resource_name resource)
 				/* suspend endpoint */
 				memset(&suspend, 0, sizeof(suspend));
 				suspend.ipa_ep_suspend = true;
-				ipa_cfg_ep_ctrl(ipa_ep_idx, &suspend);
+				ipa3_cfg_ep_ctrl(ipa_ep_idx, &suspend);
 				pipe_suspended = true;
 			}
 		}
@@ -7881,7 +7421,7 @@ int ipa3_suspend_resource_sync(enum ipa_rm_resource_name resource)
 			ipa3_should_pipe_channel_be_stopped(client)) {
 			if (ipa3_ctx->ep[ipa_ep_idx].valid) {
 				/* Stop GSI channel */
-				res = ipa_stop_gsi_channel(ipa_ep_idx);
+				res = ipa3_stop_gsi_channel(ipa_ep_idx);
 				if (res) {
 					IPAERR("failed stop gsi ch %lu\n",
 					ipa3_ctx->ep[ipa_ep_idx].gsi_chan_hdl);
@@ -7931,7 +7471,7 @@ int ipa3_suspend_resource_no_block(enum ipa_rm_resource_name resource)
 
 	for (index = 0; index < clients.length; index++) {
 		client = clients.names[index];
-		ipa_ep_idx = ipa_get_ep_mapping(client);
+		ipa_ep_idx = ipa3_get_ep_mapping(client);
 		if (ipa_ep_idx == -1) {
 			IPAERR("Invalid client.\n");
 			res = -EINVAL;
@@ -7944,7 +7484,7 @@ int ipa3_suspend_resource_no_block(enum ipa_rm_resource_name resource)
 				/* suspend endpoint */
 				memset(&suspend, 0, sizeof(suspend));
 				suspend.ipa_ep_suspend = true;
-				ipa_cfg_ep_ctrl(ipa_ep_idx, &suspend);
+				ipa3_cfg_ep_ctrl(ipa_ep_idx, &suspend);
 			}
 		}
 
@@ -7993,7 +7533,7 @@ int ipa3_resume_resource(enum ipa_rm_resource_name resource)
 
 	for (index = 0; index < clients.length; index++) {
 		client = clients.names[index];
-		ipa_ep_idx = ipa_get_ep_mapping(client);
+		ipa_ep_idx = ipa3_get_ep_mapping(client);
 		if (ipa_ep_idx == -1) {
 			IPAERR("Invalid client.\n");
 			res = -EINVAL;
@@ -8010,7 +7550,7 @@ int ipa3_resume_resource(enum ipa_rm_resource_name resource)
 			if (ipa3_ctx->ep[ipa_ep_idx].valid) {
 				memset(&suspend, 0, sizeof(suspend));
 				suspend.ipa_ep_suspend = false;
-				ipa_cfg_ep_ctrl(ipa_ep_idx, &suspend);
+				ipa3_cfg_ep_ctrl(ipa_ep_idx, &suspend);
 			}
 		}
 
@@ -8066,6 +7606,14 @@ u8 ipa3_get_hw_type_index(void)
 		 */
 		if (ipa3_ctx->ipa_config_is_mhi)
 			hw_type_index = IPA_4_0_MHI;
+
+		if (ipa3_ctx->ipa_config_is_auto)
+			hw_type_index = IPA_4_0_AUTO;
+
+		if (ipa3_ctx->ipa_config_is_auto &&
+			ipa3_ctx->ipa_config_is_mhi)
+			hw_type_index = IPA_4_0_AUTO_MHI;
+
 		break;
 	case IPA_HW_v4_1:
 		hw_type_index = IPA_4_1;
@@ -8106,14 +7654,8 @@ u8 ipa3_get_hw_type_index(void)
 		break;
 	case IPA_HW_v5_2:
 		hw_type_index = IPA_5_2;
-		if (ipa3_ctx->ipa_config_is_iot)
-			hw_type_index = IPA_5_2_IOT;
 		break;
-	case IPA_HW_v5_5:
-		hw_type_index = IPA_5_5;
-		if (ipa3_ctx->platform_type == IPA_PLAT_TYPE_XR)
-			hw_type_index = IPA_5_5_XR;
-		break;
+
 	default:
 		IPAERR("Incorrect IPA version %d\n", ipa3_ctx->ipa_hw_type);
 		hw_type_index = IPA_3_0;
@@ -8143,7 +7685,13 @@ void _ipa_sram_settings_read_v3_0(void)
 	ipa3_ctx->smem_restricted_bytes *= 8;
 	ipa3_ctx->smem_sz *= 8;
 	ipa3_ctx->smem_reqd_sz = IPA_MEM_PART(end_ofst);
-	ipa3_ctx->hdr_proc_ctx_tbl_lcl = true;
+
+	if (ipa3_ctx->is_dual_pine_config) {
+		ipa3_ctx->hdr_proc_ctx_tbl_lcl = false;
+	}
+	else {
+		ipa3_ctx->hdr_proc_ctx_tbl_lcl = true;
+	}
 
 	/*
 	 * when proc ctx table is located in internal memory,
@@ -8180,19 +7728,19 @@ void _ipa_sram_settings_read_v3_0(void)
 int ipa3_cfg_route(struct ipahal_reg_route *route)
 {
 
-	IPADBG_BOOTUP("disable_route_block=%d, default_pipe=%d, default_hdr_tbl=%d\n",
+	IPADBG("disable_route_block=%d, default_pipe=%d, default_hdr_tbl=%d\n",
 		route->route_dis,
 		route->route_def_pipe,
 		route->route_def_hdr_table);
-	IPADBG_BOOTUP("default_hdr_ofst=%d, default_frag_pipe=%d\n",
+	IPADBG("default_hdr_ofst=%d, default_frag_pipe=%d\n",
 		route->route_def_hdr_ofst,
 		route->route_frag_def_pipe);
 
-	IPADBG_BOOTUP("default_retain_hdr=%d\n",
+	IPADBG("default_retain_hdr=%d\n",
 		route->route_def_retain_hdr);
 
 	if (route->route_dis) {
-		IPAERR_BOOTUP("Route disable is not supported!\n");
+		IPAERR("Route disable is not supported!\n");
 		return -EPERM;
 	}
 
@@ -8230,11 +7778,11 @@ static int ipa_disable_hashing_rt_flt_v4_2(void)
 	 * use alternative
 	 */
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_0) {
-		IPAERR_BOOTUP("reg deprecated\n");
+		IPAERR("reg deprecated\n");
 		WARN_ON(1);
 		return -EPERM;
 	}
-	IPADBG_BOOTUP("Disable hashing for filter and route table in IPA 4.2 HW\n");
+	IPADBG("Disable hashing for filter and route table in IPA 4.2 HW\n");
 	ipahal_write_reg(IPA_FILT_ROUT_HASH_EN,
 					IPA_FILT_ROUT_HASH_REG_VAL_v4_2);
 	return 0;
@@ -8374,10 +7922,10 @@ static void ipa_cfg_qtime(void)
 	ts_cfg.tag_timestamp_lsb = IPA_TAG_TIMER_TIMESTAMP_SHFT;
 	ts_cfg.nat_timestamp_lsb = IPA_NAT_TIMER_TIMESTAMP_SHFT;
 	val = ipahal_read_reg(IPA_QTIME_TIMESTAMP_CFG);
-	IPADBG_BOOTUP("qtime timestamp before cfg: 0x%x\n", val);
+	IPADBG("qtime timestamp before cfg: 0x%x\n", val);
 	ipahal_write_reg_fields(IPA_QTIME_TIMESTAMP_CFG, &ts_cfg);
 	val = ipahal_read_reg(IPA_QTIME_TIMESTAMP_CFG);
-	IPADBG_BOOTUP("qtime timestamp after cfg: 0x%x\n", val);
+	IPADBG("qtime timestamp after cfg: 0x%x\n", val);
 
 	/* Configure timers pulse generators granularity */
 	memset(&gran_cfg, 0, sizeof(gran_cfg));
@@ -8396,15 +7944,15 @@ static void ipa_cfg_qtime(void)
 		gran_cfg.gran_3 = IPA_TIMERS_TIME_GRAN_10_MSEC;
 	}
 	val = ipahal_read_reg(IPA_TIMERS_PULSE_GRAN_CFG);
-	IPADBG_BOOTUP("timer pulse granularity before cfg: 0x%x\n", val);
+	IPADBG("timer pulse granularity before cfg: 0x%x\n", val);
 	ipahal_write_reg_fields(IPA_TIMERS_PULSE_GRAN_CFG, &gran_cfg);
 	val = ipahal_read_reg(IPA_TIMERS_PULSE_GRAN_CFG);
-	IPADBG_BOOTUP("timer pulse granularity after cfg: 0x%x\n", val);
+	IPADBG("timer pulse granularity after cfg: 0x%x\n", val);
 
 	/* Configure timers XO Clock divider */
 	memset(&div_cfg, 0, sizeof(div_cfg));
 	ipahal_read_reg_fields(IPA_TIMERS_XO_CLK_DIV_CFG, &div_cfg);
-	IPADBG_BOOTUP("timer XO clk divider before cfg: enabled=%d divider=%u\n",
+	IPADBG("timer XO clk divider before cfg: enabled=%d divider=%u\n",
 		div_cfg.enable, div_cfg.value);
 
 	/* Make sure divider is disabled */
@@ -8425,7 +7973,7 @@ static void ipa_cfg_qtime(void)
 	div_cfg.enable = true; /* Enable the divider */
 	ipahal_write_reg_fields(IPA_TIMERS_XO_CLK_DIV_CFG, &div_cfg);
 	ipahal_read_reg_fields(IPA_TIMERS_XO_CLK_DIV_CFG, &div_cfg);
-	IPADBG_BOOTUP("timer XO clk divider after cfg: enabled=%d divider=%u\n",
+	IPADBG("timer XO clk divider after cfg: enabled=%d divider=%u\n",
 		div_cfg.enable, div_cfg.value);
 }
 
@@ -8439,11 +7987,10 @@ int ipa3_init_hw(void)
 {
 	u32 ipa_version = 0;
 	struct ipahal_reg_counter_cfg cnt_cfg;
-	struct ipahal_reg_coal_master_cfg master_cfg;
 
 	/* Read IPA version and make sure we have access to the registers */
 	ipa_version = ipahal_read_reg(IPA_VERSION);
-	IPADBG_BOOTUP("IPA_VERSION=%u\n", ipa_version);
+	IPADBG("IPA_VERSION=%u\n", ipa_version);
 	if (ipa_version == 0)
 		return -EFAULT;
 
@@ -8464,7 +8011,7 @@ int ipa3_init_hw(void)
 		ipahal_write_reg(IPA_BCR, IPA_BCR_REG_VAL_v4_2);
 		break;
 	default:
-		IPADBG_BOOTUP("Do not update BCR - hw_type=%d\n",
+		IPADBG("Do not update BCR - hw_type=%d\n",
 			ipa3_ctx->ipa_hw_type);
 		break;
 	}
@@ -8507,19 +8054,6 @@ int ipa3_init_hw(void)
 		ipa3_ctx->ulso_ip_id_max);
 	}
 
-	/* Configure COAL_MASTER_CFG */
-	if(ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		memset(&master_cfg, 0, sizeof(master_cfg));
-		ipahal_read_reg_fields(IPA_COAL_MASTER_CFG, &master_cfg);
-		master_cfg.coal_ipv4_id_ignore = ipa3_ctx->coal_ipv4_id_ignore;
-		ipahal_write_reg_fields(IPA_COAL_MASTER_CFG, &master_cfg);
-
-		IPADBG_BOOTUP(
-			": coal-ipv4-id-ignore = %s\n",
-			master_cfg.coal_ipv4_id_ignore ?
-			"True" : "False");
-	}
-
 	ipa_comp_cfg();
 
 	/*
@@ -8533,12 +8067,12 @@ int ipa3_init_hw(void)
 }
 
 /**
- * ipa_get_ep_mapping() - provide endpoint mapping
+ * ipa3_get_ep_mapping() - provide endpoint mapping
  * @client: client type
  *
  * Return value: endpoint mapping
  */
-int ipa_get_ep_mapping(enum ipa_client_type client)
+int ipa3_get_ep_mapping(enum ipa_client_type client)
 {
 	int ipa_ep_idx;
 	u8 hw_idx;
@@ -8561,15 +8095,14 @@ int ipa_get_ep_mapping(enum ipa_client_type client)
 
 	return ipa_ep_idx;
 }
-EXPORT_SYMBOL(ipa_get_ep_mapping);
 
 /**
- * ipa_get_ep_mapping_from_gsi() - provide endpoint mapping
+ * ipa3_get_ep_mapping_from_gsi() - provide endpoint mapping
  * @ch_id: GSI Virt CH id
  *
  * Return value: endpoint mapping
  */
-int ipa_get_ep_mapping_from_gsi(int ch_id)
+int ipa3_get_ep_mapping_from_gsi(int ch_id)
 {
 	int ipa_ep_idx = IPA_EP_NOT_ALLOCATED;
 	u8 hw_idx;
@@ -8595,12 +8128,12 @@ int ipa_get_ep_mapping_from_gsi(int ch_id)
 }
 
 /**
- * ipa_get_gsi_ep_info() - provide gsi ep information
+ * ipa3_get_gsi_ep_info() - provide gsi ep information
  * @client: IPA client value
  *
  * Return value: pointer to ipa_gsi_ep_info
  */
-const struct ipa_gsi_ep_config *ipa_get_gsi_ep_info
+const struct ipa_gsi_ep_config *ipa3_get_gsi_ep_info
 	(enum ipa_client_type client)
 {
 	int ep_idx;
@@ -8608,7 +8141,7 @@ const struct ipa_gsi_ep_config *ipa_get_gsi_ep_info
 
 	hw_idx = ipa3_ctx->hw_type_index;
 
-	ep_idx = ipa_get_ep_mapping(client);
+	ep_idx = ipa3_get_ep_mapping(client);
 	if (ep_idx == IPA_EP_NOT_ALLOCATED)
 		return NULL;
 
@@ -8618,7 +8151,6 @@ const struct ipa_gsi_ep_config *ipa_get_gsi_ep_info
 	return &(ipa3_ep_mapping[hw_idx]
 		[client].ipa_gsi_ep_info);
 }
-EXPORT_SYMBOL(ipa_get_gsi_ep_info);
 
 /**
  * ipa_get_ep_group() - provide endpoint group by client
@@ -8855,7 +8387,7 @@ void ipa_init_ep_flt_bitmap(void)
 	hw_idx = ipa3_ctx->hw_type_index;
 	bitmap = 0;
 	if (ipa3_ctx->ep_flt_bitmap) {
-		IPADBG("EP Filter bitmap is already initialized\n");
+		WARN_ON(1);
 		return;
 	}
 
@@ -8911,12 +8443,12 @@ int ipa3_cfg_ep_seq(u32 clnt_hdl, const struct ipa_ep_cfg_seq *seq_cfg)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0) {
-		IPAERR_CFG("bad param, clnt_hdl = %d", clnt_hdl);
+		IPAERR("bad param, clnt_hdl = %d", clnt_hdl);
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("SEQ does not apply to IPA consumer EP %d\n", clnt_hdl);
+		IPAERR("SEQ does not apply to IPA consumer EP %d\n", clnt_hdl);
 		return -EINVAL;
 	}
 
@@ -8925,7 +8457,7 @@ int ipa3_cfg_ep_seq(u32 clnt_hdl, const struct ipa_ep_cfg_seq *seq_cfg)
 	 * These are configured dynamically in ipa3_cfg_ep_mode
 	 */
 	if (IPA_CLIENT_IS_TEST(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPADBG_CFG("Skip sequencers configuration for test clients\n");
+		IPADBG("Skip sequencers configuration for test clients\n");
 		return 0;
 	}
 
@@ -8938,20 +8470,20 @@ int ipa3_cfg_ep_seq(u32 clnt_hdl, const struct ipa_ep_cfg_seq *seq_cfg)
 	if (type != IPA_DPS_HPS_SEQ_TYPE_INVALID) {
 		if (ipa3_ctx->ep[clnt_hdl].cfg.mode.mode == IPA_DMA &&
 			!IPA_DPS_HPS_SEQ_TYPE_IS_DMA(type)) {
-			IPAERR_CFG("Configuring non-DMA SEQ type to DMA pipe\n");
+			IPAERR("Configuring non-DMA SEQ type to DMA pipe\n");
 			WARN_ON(1);
 			return -EINVAL;
 		}
 		IPA_ACTIVE_CLIENTS_INC_EP(ipa3_get_client_mapping(clnt_hdl));
 		/* Configure sequencers type*/
 
-		IPADBG_CFG("set sequencers to sequence 0x%x, ep = %d\n", type,
+		IPADBG("set sequencers to sequence 0x%x, ep = %d\n", type,
 				clnt_hdl);
 		ipahal_write_reg_n(IPA_ENDP_INIT_SEQ_n, clnt_hdl, type);
 
 		IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 	} else {
-		IPADBG_CFG("should not set sequencer type of ep = %d\n", clnt_hdl);
+		IPADBG("should not set sequencer type of ep = %d\n", clnt_hdl);
 	}
 
 	return 0;
@@ -8975,7 +8507,7 @@ int ipa3_cfg_ep(u32 clnt_hdl, const struct ipa_ep_cfg *ipa_ep_cfg)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ipa_ep_cfg == NULL) {
-		IPAERR_CFG("bad parm.\n");
+		IPAERR("bad parm.\n");
 		return -EINVAL;
 	}
 
@@ -8995,7 +8527,7 @@ int ipa3_cfg_ep(u32 clnt_hdl, const struct ipa_ep_cfg *ipa_ep_cfg)
 	if (result)
 		return result;
 
-	if (ipa3_is_ulso_supported() && ipa_ep_cfg->ulso.is_ulso_pipe) {
+	if (ipa3_is_ulso_supported()) {
 		result = ipa3_cfg_ep_ulso(clnt_hdl,
 			&ipa_ep_cfg->ulso);
 		if (result)
@@ -9034,12 +8566,6 @@ int ipa3_cfg_ep(u32 clnt_hdl, const struct ipa_ep_cfg *ipa_ep_cfg)
 				&ipa_ep_cfg->metadata_mask);
 		if (result)
 			return result;
-
-		if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-			result = ipa3_cfg_ep_prod_cfg(clnt_hdl, &ipa_ep_cfg->prod_cfg);
-			if (result)
-				return result;
-		}
 	}
 
 	return 0;
@@ -9085,22 +8611,21 @@ int ipa3_cfg_ep_nat(u32 clnt_hdl, const struct ipa_ep_cfg_nat *ep_nat)
 {
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_nat == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 					clnt_hdl,
 					ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("NAT does not apply to IPA out EP %d\n", clnt_hdl);
+		IPAERR("NAT does not apply to IPA out EP %d\n", clnt_hdl);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d, nat_en=%d(%s), nat_exc_suppress=%d\n",
+	IPADBG("pipe=%d, nat_en=%d(%s)\n",
 			clnt_hdl,
 			ep_nat->nat_en,
-			ipa3_get_nat_en_str(ep_nat->nat_en),
-			ep_nat->nat_exc_suppress);
+			ipa3_get_nat_en_str(ep_nat->nat_en));
 
 	/* copy over EP cfg */
 	ipa3_ctx->ep[clnt_hdl].cfg.nat = *ep_nat;
@@ -9108,11 +8633,6 @@ int ipa3_cfg_ep_nat(u32 clnt_hdl, const struct ipa_ep_cfg_nat *ep_nat)
 	IPA_ACTIVE_CLIENTS_INC_EP(ipa3_get_client_mapping(clnt_hdl));
 
 	ipahal_write_reg_n_fields(IPA_ENDP_INIT_NAT_n, clnt_hdl, ep_nat);
-
-	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		ipahal_write_reg_n_fields(IPA_ENDP_INIT_NAT_EXC_SUPPRESS_n,
-			clnt_hdl, ep_nat);
-	}
 
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 
@@ -9133,18 +8653,18 @@ int ipa3_cfg_ep_conn_track(u32 clnt_hdl,
 {
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 		ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_conn_track == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 			clnt_hdl,
 			ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("IPv6CT does not apply to IPA out EP %d\n", clnt_hdl);
+		IPAERR("IPv6CT does not apply to IPA out EP %d\n", clnt_hdl);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d, conn_track_en=%d(%s)\n",
+	IPADBG("pipe=%d, conn_track_en=%d(%s)\n",
 		clnt_hdl,
 		ep_conn_track->conn_track_en,
 		ipa3_get_ipv6ct_en_str(ep_conn_track->conn_track_en));
@@ -9177,13 +8697,13 @@ int ipa3_cfg_ep_status(u32 clnt_hdl,
 {
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_status == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 					clnt_hdl,
 					ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d, status_en=%d status_ep=%d status_location=%d\n",
+	IPADBG("pipe=%d, status_en=%d status_ep=%d status_location=%d\n",
 			clnt_hdl,
 			ep_status->status_en,
 			ep_status->status_ep,
@@ -9202,50 +8722,6 @@ int ipa3_cfg_ep_status(u32 clnt_hdl,
 }
 
 /**
- * ipa3_cfg_ep_cfg_pipe_replicate() - IPA end-point cfg
- * pipe replication
- * @clnt_hdl:   [in] opaque client handle assigned by IPA to client
- *
- * Return value: none
- */
-void ipa3_cfg_ep_cfg_pipe_replicate(u32 clnt_hdl)
-{
-	/* Enable ADPL v6 Feature for certain IPA clients */
-	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5) {
-		switch (ipa3_get_client_mapping(clnt_hdl)) {
-		case IPA_CLIENT_USB_PROD:
-		case IPA_CLIENT_APPS_WAN_PROD:
-		case IPA_CLIENT_WLAN2_PROD:
-		case IPA_CLIENT_WIGIG_PROD:
-		case IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_PROD:
-		case IPA_CLIENT_APPS_LAN_COAL_CONS:
-		case IPA_CLIENT_APPS_LAN_CONS:
-		case IPA_CLIENT_APPS_WAN_COAL_CONS:
-		case IPA_CLIENT_APPS_WAN_CONS:
-		case IPA_CLIENT_WIGIG1_CONS:
-		case IPA_CLIENT_WLAN2_CONS:
-		case IPA_CLIENT_WLAN2_CONS1:
-		case IPA_CLIENT_USB_CONS:
-		case IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS:
-		case IPA_CLIENT_WIGIG2_CONS:
-		case IPA_CLIENT_WIGIG3_CONS:
-		case IPA_CLIENT_WLAN3_PROD:
-		case IPA_CLIENT_ETHERNET2_PROD:
-		case IPA_CLIENT_USB2_PROD:
-		case IPA_CLIENT_ETHERNET_PROD:
-		case IPA_CLIENT_ETHERNET_CONS:
-		case IPA_CLIENT_ETHERNET2_CONS:
-		case IPA_CLIENT_USB2_CONS:
-		case IPA_CLIENT_WLAN4_CONS:
-			ipa3_ctx->ep[clnt_hdl].cfg.cfg.pipe_replicate_en = 1;
-			break;
-		default:
-			ipa3_ctx->ep[clnt_hdl].cfg.cfg.pipe_replicate_en = 0;
-		}
-	}
-}
-
-/**
  * ipa3_cfg_ep_cfg() - IPA end-point cfg configuration
  * @clnt_hdl:	[in] opaque client handle assigned by IPA to client
  * @ipa_ep_cfg:	[in] IPA end-point configuration params
@@ -9261,7 +8737,7 @@ int ipa3_cfg_ep_cfg(u32 clnt_hdl, const struct ipa_ep_cfg_cfg *cfg)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || cfg == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 					clnt_hdl,
 					ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
@@ -9270,20 +8746,16 @@ int ipa3_cfg_ep_cfg(u32 clnt_hdl, const struct ipa_ep_cfg_cfg *cfg)
 	/* copy over EP cfg */
 	ipa3_ctx->ep[clnt_hdl].cfg.cfg = *cfg;
 
-	ipa3_cfg_ep_cfg_pipe_replicate(clnt_hdl);
-
 	/* Override QMB master selection */
 	qmb_master_sel = ipa3_get_qmb_master_sel(ipa3_ctx->ep[clnt_hdl].client);
 	ipa3_ctx->ep[clnt_hdl].cfg.cfg.gen_qmb_master_sel = qmb_master_sel;
-	IPADBG_CFG(
-	       "pipe=%d, frag_ofld_en=%d cs_ofld_en=%d mdata_hdr_ofst=%d "
-	       "gen_qmb_master_sel=%d pipe_replicate_en=%d\n",
+	IPADBG(
+	       "pipe=%d, frag_ofld_en=%d cs_ofld_en=%d mdata_hdr_ofst=%d gen_qmb_master_sel=%d\n",
 			clnt_hdl,
 			ipa3_ctx->ep[clnt_hdl].cfg.cfg.frag_offload_en,
 			ipa3_ctx->ep[clnt_hdl].cfg.cfg.cs_offload_en,
 			ipa3_ctx->ep[clnt_hdl].cfg.cfg.cs_metadata_hdr_offset,
-			ipa3_ctx->ep[clnt_hdl].cfg.cfg.gen_qmb_master_sel,
-			ipa3_ctx->ep[clnt_hdl].cfg.cfg.pipe_replicate_en);
+			ipa3_ctx->ep[clnt_hdl].cfg.cfg.gen_qmb_master_sel);
 
 	IPA_ACTIVE_CLIENTS_INC_EP(ipa3_get_client_mapping(clnt_hdl));
 
@@ -9294,10 +8766,9 @@ int ipa3_cfg_ep_cfg(u32 clnt_hdl, const struct ipa_ep_cfg_cfg *cfg)
 		IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
 		tx_instance = ipa3_get_tx_instance(ipa3_ctx->ep[clnt_hdl].client);
 		if (tx_instance == -EINVAL) {
-			IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+			IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 				clnt_hdl,
 				ipa3_ctx->ep[clnt_hdl].valid);
-			IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 			return -EINVAL;
 		}
 		ipa3_ctx->ep[clnt_hdl].cfg.cfg.tx_instance = tx_instance;
@@ -9309,53 +8780,6 @@ int ipa3_cfg_ep_cfg(u32 clnt_hdl, const struct ipa_ep_cfg_cfg *cfg)
 
 	return 0;
 }
-
-/**
- * ipa3_cfg_ep_prod_cfg() - IPA Producer end-point configuration
- * @clnt_hdl:	[in] opaque client handle assigned by IPA to client
- * @prod_cfg:	[in] Producer specific configuration
- *
- * Returns:	0 on success, negative on failure
- *
- * Note:	Should not be called from atomic context
- */
-int ipa3_cfg_ep_prod_cfg(u32 clnt_hdl, const struct ipa_ep_cfg_prod_cfg *prod_cfg)
-{
-	u8 tx_instance;
-
-	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
-	    ipa3_ctx->ep[clnt_hdl].valid == 0 ||
-	    IPA_CLIENT_IS_PROD(ipa3_ctx->ep[clnt_hdl].client) ||
-	    prod_cfg == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
-					clnt_hdl,
-					ipa3_ctx->ep[clnt_hdl].valid);
-		return -EINVAL;
-	}
-
-	/* copy over EP cfg */
-	ipa3_ctx->ep[clnt_hdl].cfg.prod_cfg = *prod_cfg;
-
-	tx_instance = ipa3_get_tx_instance(ipa3_ctx->ep[clnt_hdl].client);
-	if (tx_instance == -EINVAL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
-			clnt_hdl,
-			ipa3_ctx->ep[clnt_hdl].valid);
-		return -EINVAL;
-	}
-	ipa3_ctx->ep[clnt_hdl].cfg.cfg.tx_instance = tx_instance;
-	ipa3_ctx->ep[clnt_hdl].cfg.prod_cfg.tx_instance = tx_instance;
-
-	IPA_ACTIVE_CLIENTS_INC_EP(ipa3_get_client_mapping(clnt_hdl));
-
-	ipahal_write_reg_n_fields(IPA_ENDP_INIT_PROD_CFG_n, clnt_hdl,
-		&ipa3_ctx->ep[clnt_hdl].cfg.prod_cfg);
-
-	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
-
-	return 0;
-}
-
 
 /**
  * ipa3_cfg_ep_metadata_mask() - IPA end-point meta-data mask configuration
@@ -9372,13 +8796,13 @@ int ipa3_cfg_ep_metadata_mask(u32 clnt_hdl,
 {
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || metadata_mask == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 					clnt_hdl,
 					ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d, metadata_mask=0x%x\n",
+	IPADBG("pipe=%d, metadata_mask=0x%x\n",
 			clnt_hdl,
 			metadata_mask->metadata_mask);
 
@@ -9410,24 +8834,24 @@ int ipa3_cfg_ep_hdr(u32 clnt_hdl, const struct ipa_ep_cfg_hdr *ep_hdr)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_hdr == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 				clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
-	IPADBG_CFG("pipe=%d metadata_reg_valid=%d\n",
+	IPADBG("pipe=%d metadata_reg_valid=%d\n",
 		clnt_hdl,
 		ep_hdr->hdr_metadata_reg_valid);
 
-	IPADBG_CFG("remove_additional=%d, a5_mux=%d, ofst_pkt_size=0x%x\n",
+	IPADBG("remove_additional=%d, a5_mux=%d, ofst_pkt_size=0x%x\n",
 		ep_hdr->hdr_remove_additional,
 		ep_hdr->hdr_a5_mux,
 		ep_hdr->hdr_ofst_pkt_size);
 
-	IPADBG_CFG("ofst_pkt_size_valid=%d, additional_const_len=0x%x\n",
+	IPADBG("ofst_pkt_size_valid=%d, additional_const_len=0x%x\n",
 		ep_hdr->hdr_ofst_pkt_size_valid,
 		ep_hdr->hdr_additional_const_len);
 
-	IPADBG_CFG("ofst_metadata=0x%x, ofst_metadata_valid=%d, len=0x%x\n",
+	IPADBG("ofst_metadata=0x%x, ofst_metadata_valid=%d, len=0x%x\n",
 		ep_hdr->hdr_ofst_metadata,
 		ep_hdr->hdr_ofst_metadata_valid,
 		ep_hdr->hdr_len);
@@ -9462,23 +8886,23 @@ int ipa3_cfg_ep_hdr_ext(u32 clnt_hdl,
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_hdr_ext == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 				clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d hdr_pad_to_alignment=%d\n",
+	IPADBG("pipe=%d hdr_pad_to_alignment=%d\n",
 		clnt_hdl,
 		ep_hdr_ext->hdr_pad_to_alignment);
 
-	IPADBG_CFG("hdr_total_len_or_pad_offset=%d\n",
+	IPADBG("hdr_total_len_or_pad_offset=%d\n",
 		ep_hdr_ext->hdr_total_len_or_pad_offset);
 
-	IPADBG_CFG("hdr_payload_len_inc_padding=%d hdr_total_len_or_pad=%d\n",
+	IPADBG("hdr_payload_len_inc_padding=%d hdr_total_len_or_pad=%d\n",
 		ep_hdr_ext->hdr_payload_len_inc_padding,
 		ep_hdr_ext->hdr_total_len_or_pad);
 
-	IPADBG_CFG("hdr_total_len_or_pad_valid=%d hdr_little_endian=%d\n",
+	IPADBG("hdr_total_len_or_pad_valid=%d hdr_little_endian=%d\n",
 		ep_hdr_ext->hdr_total_len_or_pad_valid,
 		ep_hdr_ext->hdr_little_endian);
 
@@ -9492,6 +8916,7 @@ int ipa3_cfg_ep_hdr_ext(u32 clnt_hdl,
 
 	ipahal_write_reg_n_fields(IPA_ENDP_INIT_HDR_EXT_n, clnt_hdl,
 		&ep->cfg.hdr_ext);
+
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 
 	return 0;
@@ -9512,12 +8937,12 @@ int ipa3_cfg_ep_ulso(u32 clnt_hdl, const struct ipa_ep_cfg_ulso *ep_ulso)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_ulso == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 				clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d ipid_min_max_idx=%d is_ulso_pipe=%d\n",
+	IPADBG("pipe=%d ipid_min_max_idx=%d is_ulso_pipe=%d\n",
 		clnt_hdl, ep_ulso->ipid_min_max_idx, ep_ulso->is_ulso_pipe);
 
 	ep = &ipa3_ctx->ep[clnt_hdl];
@@ -9536,13 +8961,13 @@ int ipa3_cfg_ep_ulso(u32 clnt_hdl, const struct ipa_ep_cfg_ulso *ep_ulso)
 }
 
 /**
- * ipa_cfg_ep_ctrl() -  IPA end-point Control configuration
+ * ipa3_cfg_ep_ctrl() -  IPA end-point Control configuration
  * @clnt_hdl:	[in] opaque client handle assigned by IPA to client
  * @ipa_ep_cfg_ctrl:	[in] IPA end-point configuration params
  *
  * Returns:	0 on success, negative on failure
  */
-int ipa_cfg_ep_ctrl(u32 clnt_hdl, const struct ipa_ep_cfg_ctrl *ep_ctrl)
+int ipa3_cfg_ep_ctrl(u32 clnt_hdl, const struct ipa_ep_cfg_ctrl *ep_ctrl)
 {
 	int code = 0, result;
 	struct ipa3_ep_context *ep;
@@ -9589,10 +9014,10 @@ int ipa_cfg_ep_ctrl(u32 clnt_hdl, const struct ipa_ep_cfg_ctrl *ep_ctrl)
 		result = gsi_flow_control_ee(ep->gsi_chan_hdl, clnt_hdl, 0,
 				ep_ctrl->ipa_ep_delay, primary_secondry, &code);
 		if (result == GSI_STATUS_SUCCESS) {
-			IPADBG("flow control sussess gsi ch %lu with code %d\n",
+			IPADBG("flow control sussess gsi ch %d with code %d\n",
 					ep->gsi_chan_hdl, code);
 		} else {
-			IPADBG("failed to flow control gsi ch %lu code %d\n",
+			IPADBG("failed to flow control gsi ch %d code %d\n",
 					ep->gsi_chan_hdl, code);
 		}
 		return 0;
@@ -9606,7 +9031,6 @@ int ipa_cfg_ep_ctrl(u32 clnt_hdl, const struct ipa_ep_cfg_ctrl *ep_ctrl)
 
 	return 0;
 }
-EXPORT_SYMBOL(ipa_cfg_ep_ctrl);
 
 const char *ipa3_get_mode_type_str(enum ipa_mode_type mode)
 {
@@ -9641,29 +9065,29 @@ int ipa3_cfg_ep_mode(u32 clnt_hdl, const struct ipa_ep_cfg_mode *ep_mode)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_mode == NULL) {
-		IPAERR_CFG("bad params clnt_hdl=%d , ep_valid=%d ep_mode=%pK\n",
+		IPAERR("bad params clnt_hdl=%d , ep_valid=%d ep_mode=%pK\n",
 				clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid,
 				ep_mode);
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("MODE does not apply to IPA out EP %d\n", clnt_hdl);
+		IPAERR("MODE does not apply to IPA out EP %d\n", clnt_hdl);
 		return -EINVAL;
 	}
 
-	ep = ipa_get_ep_mapping(ep_mode->dst);
+	ep = ipa3_get_ep_mapping(ep_mode->dst);
 	if (ep == -1 && ep_mode->mode == IPA_DMA) {
-		IPAERR_CFG("dst %d does not exist in DMA mode\n", ep_mode->dst);
+		IPAERR("dst %d does not exist in DMA mode\n", ep_mode->dst);
 		return -EINVAL;
 	}
 
 	WARN_ON(ep_mode->mode == IPA_DMA && IPA_CLIENT_IS_PROD(ep_mode->dst));
 
 	if (!IPA_CLIENT_IS_CONS(ep_mode->dst))
-		ep = ipa_get_ep_mapping(IPA_CLIENT_APPS_LAN_CONS);
+		ep = ipa3_get_ep_mapping(IPA_CLIENT_APPS_LAN_CONS);
 
-	IPADBG_CFG("pipe=%d mode=%d(%s), dst_client_number=%d\n",
+	IPADBG("pipe=%d mode=%d(%s), dst_client_number=%d\n",
 			clnt_hdl,
 			ep_mode->mode,
 			ipa3_get_mode_type_str(ep_mode->mode),
@@ -9692,7 +9116,7 @@ int ipa3_cfg_ep_mode(u32 clnt_hdl, const struct ipa_ep_cfg_mode *ep_mode)
 				type =
 			IPA_DPS_HPS_SEQ_TYPE_2ND_PKT_PROCESS_PASS_NO_DEC_UCP;
 
-		IPADBG_CFG(" set sequencers to sequance 0x%x, ep = %d\n", type,
+		IPADBG(" set sequencers to sequance 0x%x, ep = %d\n", type,
 				clnt_hdl);
 		ipahal_write_reg_n(IPA_ENDP_INIT_SEQ_n, clnt_hdl, type);
 	}
@@ -9718,10 +9142,8 @@ const char *ipa3_get_aggr_enable_str(enum ipa_aggr_en_type aggr_en)
 const char *ipa3_get_aggr_type_str(enum ipa_aggr_type aggr_type)
 {
 	switch (aggr_type) {
-	case (IPA_NCM_16):
-		return "NCM_16";
 	case (IPA_MBIM_16):
-		return "MBIM_16";
+			return "MBIM_16";
 	case (IPA_HDLC):
 		return "HDLC";
 	case (IPA_TLP):
@@ -9849,19 +9271,19 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_aggr == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 			clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
 	if (ep_aggr->aggr_en == IPA_ENABLE_DEAGGR &&
 	    !IPA_EP_SUPPORTS_DEAGGR(clnt_hdl)) {
-		IPAERR_CFG("pipe=%d cannot be configured to DEAGGR\n", clnt_hdl);
+		IPAERR("pipe=%d cannot be configured to DEAGGR\n", clnt_hdl);
 		WARN_ON(1);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d en=%d(%s), type=%d(%s), byte_limit=%d, time_limit=%d\n",
+	IPADBG("pipe=%d en=%d(%s), type=%d(%s), byte_limit=%d, time_limit=%d\n",
 			clnt_hdl,
 			ep_aggr->aggr_en,
 			ipa3_get_aggr_enable_str(ep_aggr->aggr_en),
@@ -9869,7 +9291,7 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 			ipa3_get_aggr_type_str(ep_aggr->aggr),
 			ep_aggr->aggr_byte_limit,
 			ep_aggr->aggr_time_limit);
-	IPADBG_CFG("hard_byte_limit_en=%d aggr_sw_eof_active=%d\n",
+	IPADBG("hard_byte_limit_en=%d aggr_sw_eof_active=%d\n",
 		ep_aggr->aggr_hard_byte_limit_en,
 		ep_aggr->aggr_sw_eof_active);
 
@@ -9883,7 +9305,7 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 			&ipa3_ctx->ep[clnt_hdl].cfg.aggr.pulse_generator,
 			&ipa3_ctx->ep[clnt_hdl].cfg.aggr.scaled_time);
 		if (res) {
-			IPAERR_CFG("failed to process AGGR timer tmr=%u\n",
+			IPAERR("failed to process AGGR timer tmr=%u\n",
 				ep_aggr->aggr_time_limit);
 			res = -EINVAL;
 			goto complete;
@@ -9899,7 +9321,7 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 		    ipa3_get_client_mapping(clnt_hdl) ==
 		    IPA_CLIENT_APPS_WAN_COAL_CONS &&
 		    ipa3_ctx->ep[clnt_hdl].cfg.aggr.pulse_generator != 0) {
-			IPAERR_CFG("coal pipe using GRAN_SEL = %d\n",
+			IPAERR("coal pipe using GRAN_SEL = %d\n",
 			       ipa3_ctx->ep[clnt_hdl].cfg.aggr.pulse_generator);
 			ipa_assert();
 		}
@@ -9911,7 +9333,7 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 		 * So finest granularity is 0.5msec
 		 */
 		if (ep_aggr->aggr_time_limit % 500) {
-			IPAERR_CFG("given time limit %u is not in 0.5msec\n",
+			IPAERR("given time limit %u is not in 0.5msec\n",
 				ep_aggr->aggr_time_limit);
 			WARN_ON(1);
 			res = -EINVAL;
@@ -9924,7 +9346,6 @@ int ipa3_cfg_ep_aggr(u32 clnt_hdl, const struct ipa_ep_cfg_aggr *ep_aggr)
 
 	ipahal_write_reg_n_fields(IPA_ENDP_INIT_AGGR_n, clnt_hdl,
 			&ipa3_ctx->ep[clnt_hdl].cfg.aggr);
-
 complete:
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 	return res;
@@ -9945,13 +9366,13 @@ int ipa3_cfg_ep_route(u32 clnt_hdl, const struct ipa_ep_cfg_route *ep_route)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_route == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 			clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_CONS(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("ROUTE does not apply to IPA out EP %d\n",
+		IPAERR("ROUTE does not apply to IPA out EP %d\n",
 				clnt_hdl);
 		return -EINVAL;
 	}
@@ -9961,15 +9382,15 @@ int ipa3_cfg_ep_route(u32 clnt_hdl, const struct ipa_ep_cfg_route *ep_route)
 	 * success
 	 */
 	if (ipa3_ctx->ep[clnt_hdl].cfg.mode.mode == IPA_DMA) {
-		IPADBG_CFG("DMA enabled for ep %d, dst pipe is part of DMA\n",
+		IPADBG("DMA enabled for ep %d, dst pipe is part of DMA\n",
 				clnt_hdl);
 		return 0;
 	}
 
 	if (ep_route->rt_tbl_hdl)
-		IPAERR_CFG("client specified non-zero RT TBL hdl - ignore it\n");
+		IPAERR("client specified non-zero RT TBL hdl - ignore it\n");
 
-	IPADBG_CFG("pipe=%d, rt_tbl_hdl=%d\n",
+	IPADBG("pipe=%d, rt_tbl_hdl=%d\n",
 			clnt_hdl,
 			ep_route->rt_tbl_hdl);
 
@@ -10038,12 +9459,12 @@ int ipa3_cfg_ep_holb(u32 clnt_hdl, const struct ipa_ep_cfg_holb *ep_holb)
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_holb == NULL ||
 	    ep_holb->tmr_val > ipa3_ctx->ctrl->max_holb_tmr_val ||
 	    ep_holb->en > 1) {
-		IPAERR_CFG("bad parm.\n");
+		IPAERR("bad parm.\n");
 		return -EINVAL;
 	}
 
 	if (IPA_CLIENT_IS_PROD(ipa3_ctx->ep[clnt_hdl].client)) {
-		IPAERR_CFG("HOLB does not apply to IPA in EP %d\n", clnt_hdl);
+		IPAERR("HOLB does not apply to IPA in EP %d\n", clnt_hdl);
 		return -EINVAL;
 	}
 
@@ -10076,7 +9497,7 @@ int ipa3_cfg_ep_holb(u32 clnt_hdl, const struct ipa_ep_cfg_holb *ep_holb)
 			&ipa3_ctx->ep[clnt_hdl].holb.pulse_generator,
 			&ipa3_ctx->ep[clnt_hdl].holb.scaled_time);
 		if (res) {
-			IPAERR_CFG("failed to process HOLB timer tmr=%u\n",
+			IPAERR("failed to process HOLB timer tmr=%u\n",
 				ep_holb->tmr_val);
 			ipa_assert();
 			return res;
@@ -10097,7 +9518,7 @@ int ipa3_cfg_ep_holb(u32 clnt_hdl, const struct ipa_ep_cfg_holb *ep_holb)
 
 success:
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
-	IPADBG_CFG("cfg holb %u ep=%d tmr=%d\n", ep_holb->en, clnt_hdl,
+	IPADBG("cfg holb %u ep=%d tmr=%d\n", ep_holb->en, clnt_hdl,
 		ep_holb->tmr_val);
 	return 0;
 }
@@ -10190,7 +9611,7 @@ success:
 int ipa3_cfg_ep_holb_by_client(enum ipa_client_type client,
 				const struct ipa_ep_cfg_holb *ep_holb)
 {
-	return ipa3_cfg_ep_holb(ipa_get_ep_mapping(client), ep_holb);
+	return ipa3_cfg_ep_holb(ipa3_get_ep_mapping(client), ep_holb);
 }
 
 /**
@@ -10209,26 +9630,26 @@ int ipa3_cfg_ep_deaggr(u32 clnt_hdl,
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 	    ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_deaggr == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 				clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d deaggr_hdr_len=%d\n",
+	IPADBG("pipe=%d deaggr_hdr_len=%d\n",
 		clnt_hdl,
 		ep_deaggr->deaggr_hdr_len);
 
-	IPADBG_CFG("syspipe_err_detection=%d\n",
+	IPADBG("syspipe_err_detection=%d\n",
 		ep_deaggr->syspipe_err_detection);
 
-	IPADBG_CFG("packet_offset_valid=%d\n",
+	IPADBG("packet_offset_valid=%d\n",
 		ep_deaggr->packet_offset_valid);
 
-	IPADBG_CFG("packet_offset_location=%d max_packet_len=%d\n",
+	IPADBG("packet_offset_location=%d max_packet_len=%d\n",
 		ep_deaggr->packet_offset_location,
 		ep_deaggr->max_packet_len);
 
-	IPADBG_CFG("ignore_min_pkt_err=%d\n",
+	IPADBG("ignore_min_pkt_err=%d\n",
 		ep_deaggr->ignore_min_pkt_err);
 
 	ep = &ipa3_ctx->ep[clnt_hdl];
@@ -10240,6 +9661,7 @@ int ipa3_cfg_ep_deaggr(u32 clnt_hdl,
 
 	ipahal_write_reg_n_fields(IPA_ENDP_INIT_DEAGGR_n, clnt_hdl,
 		&ep->cfg.deaggr);
+
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 
 	return 0;
@@ -10261,12 +9683,12 @@ int ipa3_cfg_ep_metadata(u32 clnt_hdl, const struct ipa_ep_cfg_metadata *ep_md)
 
 	if (clnt_hdl >= ipa3_ctx->ipa_num_pipes ||
 		ipa3_ctx->ep[clnt_hdl].valid == 0 || ep_md == NULL) {
-		IPAERR_CFG("bad parm, clnt_hdl = %d , ep_valid = %d\n",
+		IPAERR("bad parm, clnt_hdl = %d , ep_valid = %d\n",
 					clnt_hdl, ipa3_ctx->ep[clnt_hdl].valid);
 		return -EINVAL;
 	}
 
-	IPADBG_CFG("pipe=%d, mux id=%d\n", clnt_hdl, ep_md->qmap_id);
+	IPADBG("pipe=%d, mux id=%d\n", clnt_hdl, ep_md->qmap_id);
 
 	/* copy over EP cfg */
 	ipa3_ctx->ep[clnt_hdl].cfg.meta = *ep_md;
@@ -10299,8 +9721,7 @@ int ipa3_cfg_ep_metadata(u32 clnt_hdl, const struct ipa_ep_cfg_metadata *ep_md)
 		ipahal_write_reg_n_fields(IPA_ENDP_INIT_HDR_n, clnt_hdl,
 			&ipa3_ctx->ep[clnt_hdl].cfg.hdr);
 	}
-	IPADBG_CFG("hdr reg value = 0x%x\n", ipahal_read_reg_n_fields(IPA_ENDP_INIT_HDR_n,
-				clnt_hdl, &ipa3_ctx->ep[clnt_hdl].cfg.hdr));
+
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 
 	return 0;
@@ -10318,7 +9739,7 @@ int ipa3_write_qmap_id(struct ipa_ioc_write_qmapid *param_in)
 		goto fail;
 	}
 
-	ipa_ep_idx = ipa_get_ep_mapping(param_in->client);
+	ipa_ep_idx = ipa3_get_ep_mapping(param_in->client);
 	if (ipa_ep_idx == -1) {
 		IPAERR_RL("Invalid client.\n");
 		goto fail;
@@ -10342,11 +9763,18 @@ int ipa3_write_qmap_id(struct ipa_ioc_write_qmapid *param_in)
 		param_in->client == IPA_CLIENT_RTK_ETHERNET_PROD) {
 		result = ipa3_cfg_ep_metadata(ipa_ep_idx, &meta);
 	} else if (param_in->client == IPA_CLIENT_WLAN1_PROD ||
-			   param_in->client == IPA_CLIENT_WLAN2_PROD) {
+			param_in->client == IPA_CLIENT_WLAN2_PROD ||
+			param_in->client == IPA_CLIENT_WLAN3_PROD ||
+			param_in->client == IPA_CLIENT_WLAN2_PROD1 ||
+			param_in->client == IPA_CLIENT_WLAN3_PROD1) {
 		ipa3_ctx->ep[ipa_ep_idx].cfg.meta = meta;
-		if (param_in->client == IPA_CLIENT_WLAN2_PROD)
-			result = ipa3_write_qmapid_wdi3_gsi_pipe(
-				ipa_ep_idx, meta.qmap_id);
+		if (ipa_get_wdi_version() == IPA_WDI_3 &&
+			(param_in->client == IPA_CLIENT_WLAN2_PROD ||
+			param_in->client == IPA_CLIENT_WLAN3_PROD ||
+			param_in->client == IPA_CLIENT_WLAN2_PROD1 ||
+			param_in->client == IPA_CLIENT_WLAN3_PROD1))
+				result = ipa3_write_qmapid_wdi3_gsi_pipe(
+					ipa_ep_idx, meta.qmap_id);
 		else
 			result = ipa3_write_qmapid_wdi_pipe(
 				ipa_ep_idx, meta.qmap_id);
@@ -10382,13 +9810,13 @@ void ipa3_dump_buff_internal(void *base, dma_addr_t phy_base, u32 size)
 }
 
 /**
- * ipa_set_aggr_mode() - Set the aggregation mode which is a global setting
+ * ipa3_set_aggr_mode() - Set the aggregation mode which is a global setting
  * @mode:	[in] the desired aggregation mode for e.g. straight MBIM, QCNCM,
  * etc
  *
  * Returns:	0 on success
  */
-int ipa_set_aggr_mode(enum ipa_aggr_mode mode)
+int ipa3_set_aggr_mode(enum ipa_aggr_mode mode)
 {
 	struct ipahal_reg_qcncm qcncm;
 
@@ -10407,10 +9835,9 @@ int ipa_set_aggr_mode(enum ipa_aggr_mode mode)
 
 	return 0;
 }
-EXPORT_SYMBOL(ipa_set_aggr_mode);
 
 /**
- * ipa_set_qcncm_ndp_sig() - Set the NDP signature used for QCNCM aggregation
+ * ipa3_set_qcncm_ndp_sig() - Set the NDP signature used for QCNCM aggregation
  * mode
  * @sig:	[in] the first 3 bytes of QCNCM NDP signature (expected to be
  * "QND")
@@ -10420,7 +9847,7 @@ EXPORT_SYMBOL(ipa_set_aggr_mode);
  *
  * Returns:	0 on success, negative on failure
  */
-int ipa_set_qcncm_ndp_sig(char sig[3])
+int ipa3_set_qcncm_ndp_sig(char sig[3])
 {
 	struct ipahal_reg_qcncm qcncm;
 
@@ -10441,16 +9868,15 @@ int ipa_set_qcncm_ndp_sig(char sig[3])
 
 	return 0;
 }
-EXPORT_SYMBOL(ipa_set_qcncm_ndp_sig);
 
 /**
- * ipa_set_single_ndp_per_mbim() - Enable/disable single NDP per MBIM frame
+ * ipa3_set_single_ndp_per_mbim() - Enable/disable single NDP per MBIM frame
  * configuration
  * @enable:	[in] true for single NDP/MBIM; false otherwise
  *
  * Returns:	0 on success
  */
-int ipa_set_single_ndp_per_mbim(bool enable)
+int ipa3_set_single_ndp_per_mbim(bool enable)
 {
 	struct ipahal_reg_single_ndp_mode mode;
 
@@ -10467,7 +9893,6 @@ int ipa_set_single_ndp_per_mbim(bool enable)
 
 	return 0;
 }
-EXPORT_SYMBOL(ipa_set_single_ndp_per_mbim);
 
 /**
  * ipa3_straddle_boundary() - Checks whether a memory buffer straddles a
@@ -10508,6 +9933,9 @@ int ipa3_straddle_boundary(u32 start, u32 end, u32 boundary)
 int ipa3_init_mem_partition(enum ipa_hw_type type)
 {
 	switch (type) {
+	case IPA_HW_v4_0:
+                ipa3_ctx->ctrl->mem_partition = &ipa_4_0_mem_part;
+		break;
 	case IPA_HW_v4_1:
 		ipa3_ctx->ctrl->mem_partition = &ipa_4_1_mem_part;
 		break;
@@ -10533,16 +9961,7 @@ int ipa3_init_mem_partition(enum ipa_hw_type type)
 		ipa3_ctx->ctrl->mem_partition = &ipa_5_1_mem_part;
 		break;
 	case IPA_HW_v5_2:
-		if (ipa3_ctx->ipa_config_is_iot)
-			ipa3_ctx->ctrl->mem_partition = &ipa_5_2_iot_mem_part;
-		else
-			ipa3_ctx->ctrl->mem_partition = &ipa_5_2_mem_part;
-		break;
-	case IPA_HW_v5_5:
-		if (ipa3_ctx->platform_type == IPA_PLAT_TYPE_XR)
-			ipa3_ctx->ctrl->mem_partition = &ipa_5_5_XR_mem_part;
-		else
-			ipa3_ctx->ctrl->mem_partition = &ipa_5_5_mem_part;
+		ipa3_ctx->ctrl->mem_partition = &ipa_5_2_mem_part;
 		break;
 	case IPA_HW_None:
 	case IPA_HW_v1_0:
@@ -10557,181 +9976,180 @@ int ipa3_init_mem_partition(enum ipa_hw_type type)
 	case IPA_HW_v3_1:
 	case IPA_HW_v3_5:
 	case IPA_HW_v3_5_1:
-	case IPA_HW_v4_0:
 	default:
-		IPAERR_BOOTUP("unsupported version %d\n", type);
+		IPAERR("unsupported version %d\n", type);
 		return -EPERM;
 	}
 
-	IPADBG_BOOTUP("UC OFST 0x%x SIZE 0x%x\n",
+	IPADBG("UC OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(uc_ofst), IPA_MEM_PART(uc_size));
 
 	if (IPA_MEM_PART(uc_info_ofst) & 3) {
-		IPAERR_BOOTUP("UC INFO OFST 0x%x is unaligned\n",
+		IPAERR("UC INFO OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(uc_info_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("UC INFO OFST 0x%x SIZE 0x%x\n",
+	IPADBG("UC INFO OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(uc_info_ofst), IPA_MEM_PART(uc_info_size));
 
-	IPADBG_BOOTUP("RAM OFST 0x%x\n", IPA_MEM_PART(ofst_start));
+	IPADBG("RAM OFST 0x%x\n", IPA_MEM_PART(ofst_start));
 
 	if (IPA_MEM_PART(v4_flt_hash_ofst) & 7) {
-		IPAERR_BOOTUP("V4 FLT HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V4 FLT HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v4_flt_hash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V4 FLT HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V4 FLT HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v4_flt_hash_ofst),
 		IPA_MEM_PART(v4_flt_hash_size),
 		IPA_MEM_PART(v4_flt_hash_size_ddr));
 
 	if (IPA_MEM_PART(v4_flt_nhash_ofst) & 7) {
-		IPAERR_BOOTUP("V4 FLT NON-HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V4 FLT NON-HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v4_flt_nhash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V4 FLT NON-HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V4 FLT NON-HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v4_flt_nhash_ofst),
 		IPA_MEM_PART(v4_flt_nhash_size),
 		IPA_MEM_PART(v4_flt_nhash_size_ddr));
 
 	if (IPA_MEM_PART(v6_flt_hash_ofst) & 7) {
-		IPAERR_BOOTUP("V6 FLT HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V6 FLT HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v6_flt_hash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V6 FLT HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V6 FLT HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v6_flt_hash_ofst), IPA_MEM_PART(v6_flt_hash_size),
 		IPA_MEM_PART(v6_flt_hash_size_ddr));
 
 	if (IPA_MEM_PART(v6_flt_nhash_ofst) & 7) {
-		IPAERR_BOOTUP("V6 FLT NON-HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V6 FLT NON-HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v6_flt_nhash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V6 FLT NON-HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V6 FLT NON-HASHABLE OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v6_flt_nhash_ofst),
 		IPA_MEM_PART(v6_flt_nhash_size),
 		IPA_MEM_PART(v6_flt_nhash_size_ddr));
 
-	IPADBG_BOOTUP("V4 RT NUM INDEX 0x%x\n", IPA_MEM_PART(v4_rt_num_index));
+	IPADBG("V4 RT NUM INDEX 0x%x\n", IPA_MEM_PART(v4_rt_num_index));
 
-	IPADBG_BOOTUP("V4 RT MODEM INDEXES 0x%x - 0x%x\n",
+	IPADBG("V4 RT MODEM INDEXES 0x%x - 0x%x\n",
 		IPA_MEM_PART(v4_modem_rt_index_lo),
 		IPA_MEM_PART(v4_modem_rt_index_hi));
 
-	IPADBG_BOOTUP("V4 RT APPS INDEXES 0x%x - 0x%x\n",
+	IPADBG("V4 RT APPS INDEXES 0x%x - 0x%x\n",
 		IPA_MEM_PART(v4_apps_rt_index_lo),
 		IPA_MEM_PART(v4_apps_rt_index_hi));
 
 	if (IPA_MEM_PART(v4_rt_hash_ofst) & 7) {
-		IPAERR_BOOTUP("V4 RT HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V4 RT HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v4_rt_hash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V4 RT HASHABLE OFST 0x%x\n", IPA_MEM_PART(v4_rt_hash_ofst));
+	IPADBG("V4 RT HASHABLE OFST 0x%x\n", IPA_MEM_PART(v4_rt_hash_ofst));
 
-	IPADBG_BOOTUP("V4 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V4 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v4_rt_hash_size),
 		IPA_MEM_PART(v4_rt_hash_size_ddr));
 
 	if (IPA_MEM_PART(v4_rt_nhash_ofst) & 7) {
-		IPAERR_BOOTUP("V4 RT NON-HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V4 RT NON-HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v4_rt_nhash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V4 RT NON-HASHABLE OFST 0x%x\n",
+	IPADBG("V4 RT NON-HASHABLE OFST 0x%x\n",
 		IPA_MEM_PART(v4_rt_nhash_ofst));
 
-	IPADBG_BOOTUP("V4 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V4 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v4_rt_nhash_size),
 		IPA_MEM_PART(v4_rt_nhash_size_ddr));
 
-	IPADBG_BOOTUP("V6 RT NUM INDEX 0x%x\n", IPA_MEM_PART(v6_rt_num_index));
+	IPADBG("V6 RT NUM INDEX 0x%x\n", IPA_MEM_PART(v6_rt_num_index));
 
-	IPADBG_BOOTUP("V6 RT MODEM INDEXES 0x%x - 0x%x\n",
+	IPADBG("V6 RT MODEM INDEXES 0x%x - 0x%x\n",
 		IPA_MEM_PART(v6_modem_rt_index_lo),
 		IPA_MEM_PART(v6_modem_rt_index_hi));
 
-	IPADBG_BOOTUP("V6 RT APPS INDEXES 0x%x - 0x%x\n",
+	IPADBG("V6 RT APPS INDEXES 0x%x - 0x%x\n",
 		IPA_MEM_PART(v6_apps_rt_index_lo),
 		IPA_MEM_PART(v6_apps_rt_index_hi));
 
 	if (IPA_MEM_PART(v6_rt_hash_ofst) & 7) {
-		IPAERR_BOOTUP("V6 RT HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V6 RT HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v6_rt_hash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V6 RT HASHABLE OFST 0x%x\n", IPA_MEM_PART(v6_rt_hash_ofst));
+	IPADBG("V6 RT HASHABLE OFST 0x%x\n", IPA_MEM_PART(v6_rt_hash_ofst));
 
-	IPADBG_BOOTUP("V6 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V6 RT HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v6_rt_hash_size),
 		IPA_MEM_PART(v6_rt_hash_size_ddr));
 
 	if (IPA_MEM_PART(v6_rt_nhash_ofst) & 7) {
-		IPAERR_BOOTUP("V6 RT NON-HASHABLE OFST 0x%x is unaligned\n",
+		IPAERR("V6 RT NON-HASHABLE OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(v6_rt_nhash_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V6 RT NON-HASHABLE OFST 0x%x\n",
+	IPADBG("V6 RT NON-HASHABLE OFST 0x%x\n",
 		IPA_MEM_PART(v6_rt_nhash_ofst));
 
-	IPADBG_BOOTUP("V6 RT NON-HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("V6 RT NON-HASHABLE SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(v6_rt_nhash_size),
 		IPA_MEM_PART(v6_rt_nhash_size_ddr));
 
 	if (IPA_MEM_PART(modem_hdr_ofst) & 7) {
-		IPAERR_BOOTUP("MODEM HDR OFST 0x%x is unaligned\n",
+		IPAERR("MODEM HDR OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(modem_hdr_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("MODEM HDR OFST 0x%x SIZE 0x%x\n",
+	IPADBG("MODEM HDR OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(modem_hdr_ofst), IPA_MEM_PART(modem_hdr_size));
 
 	if (IPA_MEM_PART(apps_hdr_ofst) & 7) {
-		IPAERR_BOOTUP("APPS HDR OFST 0x%x is unaligned\n",
+		IPAERR("APPS HDR OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(apps_hdr_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("APPS HDR OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("APPS HDR OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(apps_hdr_ofst), IPA_MEM_PART(apps_hdr_size),
 		IPA_MEM_PART(apps_hdr_size_ddr));
 
 	if (IPA_MEM_PART(modem_hdr_proc_ctx_ofst) & 7) {
-		IPAERR_BOOTUP("MODEM HDR PROC CTX OFST 0x%x is unaligned\n",
+		IPAERR("MODEM HDR PROC CTX OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(modem_hdr_proc_ctx_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("MODEM HDR PROC CTX OFST 0x%x SIZE 0x%x\n",
+	IPADBG("MODEM HDR PROC CTX OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(modem_hdr_proc_ctx_ofst),
 		IPA_MEM_PART(modem_hdr_proc_ctx_size));
 
 	if (IPA_MEM_PART(apps_hdr_proc_ctx_ofst) & 7) {
-		IPAERR_BOOTUP("APPS HDR PROC CTX OFST 0x%x is unaligned\n",
+		IPAERR("APPS HDR PROC CTX OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(apps_hdr_proc_ctx_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("APPS HDR PROC CTX OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
+	IPADBG("APPS HDR PROC CTX OFST 0x%x SIZE 0x%x DDR SIZE 0x%x\n",
 		IPA_MEM_PART(apps_hdr_proc_ctx_ofst),
 		IPA_MEM_PART(apps_hdr_proc_ctx_size),
 		IPA_MEM_PART(apps_hdr_proc_ctx_size_ddr));
 
 	if (IPA_MEM_PART(pdn_config_ofst) & 7) {
-		IPAERR_BOOTUP("PDN CONFIG OFST 0x%x is unaligned\n",
+		IPAERR("PDN CONFIG OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(pdn_config_ofst));
 		return -ENODEV;
 	}
@@ -10745,7 +10163,7 @@ int ipa3_init_mem_partition(enum ipa_hw_type type)
 	 * rule will be modem_hdr_proc_ctx_size >> 5 (32B).
 	 */
 	if (IPA_MEM_PART(modem_hdr_proc_ctx_size) & 31) {
-		IPAERR_BOOTUP("MODEM HDR PROC CTX SIZE 0x%x is not 32B aligned\n",
+		IPAERR("MODEM HDR PROC CTX SIZE 0x%x is not 32B aligned\n",
 			IPA_MEM_PART(modem_hdr_proc_ctx_size));
 		return -ENODEV;
 	}
@@ -10759,131 +10177,131 @@ int ipa3_init_mem_partition(enum ipa_hw_type type)
 	if (IPA_MEM_PART(apps_hdr_proc_ctx_ofst) !=
 		IPA_MEM_PART(modem_hdr_proc_ctx_ofst) +
 		IPA_MEM_PART(modem_hdr_proc_ctx_size)) {
-		IPAERR_BOOTUP("APPS HDR PROC CTX SIZE not adjacent to MODEM one!\n");
+		IPAERR("APPS HDR PROC CTX SIZE not adjacent to MODEM one!\n");
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("NAT TBL OFST 0x%x SIZE 0x%x\n",
+	IPADBG("NAT TBL OFST 0x%x SIZE 0x%x\n",
 		   IPA_MEM_PART(nat_tbl_ofst),
 		   IPA_MEM_PART(nat_tbl_size));
 
 	if (IPA_MEM_PART(nat_tbl_ofst) & 31) {
-		IPAERR_BOOTUP("NAT TBL OFST 0x%x is not aligned properly\n",
+		IPAERR("NAT TBL OFST 0x%x is not aligned properly\n",
 			   IPA_MEM_PART(nat_tbl_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("PDN CONFIG OFST 0x%x SIZE 0x%x\n",
+	IPADBG("PDN CONFIG OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(pdn_config_ofst),
 		IPA_MEM_PART(pdn_config_size));
 
 	if (IPA_MEM_PART(pdn_config_ofst) & 7) {
-		IPAERR_BOOTUP("PDN CONFIG OFST 0x%x is unaligned\n",
+		IPAERR("PDN CONFIG OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(pdn_config_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("Q6 QUOTA STATS OFST 0x%x SIZE 0x%x\n",
+	IPADBG("Q6 QUOTA STATS OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(stats_quota_q6_ofst),
 		IPA_MEM_PART(stats_quota_q6_size));
 
 	if (IPA_MEM_PART(stats_quota_q6_ofst) & 7) {
-		IPAERR_BOOTUP("Q6 QUOTA STATS OFST 0x%x is unaligned\n",
+		IPAERR("Q6 QUOTA STATS OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(stats_quota_q6_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("AP QUOTA STATS OFST 0x%x SIZE 0x%x\n",
+	IPADBG("AP QUOTA STATS OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(stats_quota_ap_ofst),
 		IPA_MEM_PART(stats_quota_ap_size));
 
 	if (IPA_MEM_PART(stats_quota_ap_ofst) & 7) {
-		IPAERR_BOOTUP("AP QUOTA STATS OFST 0x%x is unaligned\n",
+		IPAERR("AP QUOTA STATS OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(stats_quota_ap_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("TETHERING STATS OFST 0x%x SIZE 0x%x\n",
+	IPADBG("TETHERING STATS OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(stats_tethering_ofst),
 		IPA_MEM_PART(stats_tethering_size));
 
 	if (IPA_MEM_PART(stats_tethering_ofst) & 7) {
-		IPAERR_BOOTUP("TETHERING STATS OFST 0x%x is unaligned\n",
+		IPAERR("TETHERING STATS OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(stats_tethering_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("FILTER AND ROUTING STATS OFST 0x%x SIZE 0x%x\n",
+	IPADBG("FILTER AND ROUTING STATS OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(stats_fnr_ofst),
 		IPA_MEM_PART(stats_fnr_size));
 
 	if (IPA_MEM_PART(stats_fnr_ofst) & 7) {
-		IPAERR_BOOTUP("FILTER AND ROUTING STATS OFST 0x%x is unaligned\n",
+		IPAERR("FILTER AND ROUTING STATS OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(stats_fnr_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("DROP STATS OFST 0x%x SIZE 0x%x\n",
+	IPADBG("DROP STATS OFST 0x%x SIZE 0x%x\n",
 	IPA_MEM_PART(stats_drop_ofst),
 		IPA_MEM_PART(stats_drop_size));
 
 	if (IPA_MEM_PART(stats_drop_ofst) & 7) {
-		IPAERR_BOOTUP("DROP STATS OFST 0x%x is unaligned\n",
+		IPAERR("DROP STATS OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(stats_drop_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("V4 APPS HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V4 APPS HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v4_flt_hash_ofst),
 		IPA_MEM_PART(apps_v4_flt_hash_size));
 
-	IPADBG_BOOTUP("V4 APPS NON-HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V4 APPS NON-HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v4_flt_nhash_ofst),
 		IPA_MEM_PART(apps_v4_flt_nhash_size));
 
-	IPADBG_BOOTUP("V6 APPS HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V6 APPS HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v6_flt_hash_ofst),
 		IPA_MEM_PART(apps_v6_flt_hash_size));
 
-	IPADBG_BOOTUP("V6 APPS NON-HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V6 APPS NON-HASHABLE FLT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v6_flt_nhash_ofst),
 		IPA_MEM_PART(apps_v6_flt_nhash_size));
 
-	IPADBG_BOOTUP("RAM END OFST 0x%x\n",
+	IPADBG("RAM END OFST 0x%x\n",
 		IPA_MEM_PART(end_ofst));
 
-	IPADBG_BOOTUP("V4 APPS HASHABLE RT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V4 APPS HASHABLE RT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v4_rt_hash_ofst),
 		IPA_MEM_PART(apps_v4_rt_hash_size));
 
-	IPADBG_BOOTUP("V4 APPS NON-HASHABLE RT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V4 APPS NON-HASHABLE RT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v4_rt_nhash_ofst),
 		IPA_MEM_PART(apps_v4_rt_nhash_size));
 
-	IPADBG_BOOTUP("V6 APPS HASHABLE RT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V6 APPS HASHABLE RT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v6_rt_hash_ofst),
 		IPA_MEM_PART(apps_v6_rt_hash_size));
 
-	IPADBG_BOOTUP("V6 APPS NON-HASHABLE RT OFST 0x%x SIZE 0x%x\n",
+	IPADBG("V6 APPS NON-HASHABLE RT OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(apps_v6_rt_nhash_ofst),
 		IPA_MEM_PART(apps_v6_rt_nhash_size));
 
 	if (IPA_MEM_PART(modem_ofst) & 7) {
-		IPAERR_BOOTUP("MODEM OFST 0x%x is unaligned\n",
+		IPAERR("MODEM OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(modem_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("MODEM OFST 0x%x SIZE 0x%x\n", IPA_MEM_PART(modem_ofst),
+	IPADBG("MODEM OFST 0x%x SIZE 0x%x\n", IPA_MEM_PART(modem_ofst),
 		IPA_MEM_PART(modem_size));
 
 	if (IPA_MEM_PART(uc_descriptor_ram_ofst) & 1023) {
-		IPAERR_BOOTUP("UC DESCRIPTOR RAM OFST 0x%x is unaligned\n",
+		IPAERR("UC DESCRIPTOR RAM OFST 0x%x is unaligned\n",
 			IPA_MEM_PART(uc_descriptor_ram_ofst));
 		return -ENODEV;
 	}
 
-	IPADBG_BOOTUP("UC DESCRIPTOR RAM OFST 0x%x SIZE 0x%x\n",
+	IPADBG("UC DESCRIPTOR RAM OFST 0x%x SIZE 0x%x\n",
 		IPA_MEM_PART(uc_descriptor_ram_ofst),
 		IPA_MEM_PART(uc_descriptor_ram_size));
 
@@ -10903,17 +10321,7 @@ int ipa3_init_mem_partition(enum ipa_hw_type type)
 int ipa3_controller_static_bind(struct ipa3_controller *ctrl,
 		enum ipa_hw_type hw_type, u32 ipa_cfg_offset)
 {
-	if (hw_type >= IPA_HW_v5_5) {
-		ctrl->ipa_clk_rate_turbo = IPA_V5_5_CLK_RATE_TURBO;
-		ctrl->ipa_clk_rate_nominal = IPA_V5_5_CLK_RATE_NOMINAL;
-		ctrl->ipa_clk_rate_svs = IPA_V5_5_CLK_RATE_SVS;
-		ctrl->ipa_clk_rate_svs2 = IPA_V5_5_CLK_RATE_SVS2;
-	} else if (hw_type >= IPA_HW_v5_2 && ipa3_ctx->ipa_config_is_iot) {
-		ctrl->ipa_clk_rate_turbo = IPA_V5_2_IOT_CLK_RATE_TURBO;
-		ctrl->ipa_clk_rate_nominal = IPA_V5_2_IOT_CLK_RATE_NOMINAL;
-		ctrl->ipa_clk_rate_svs = IPA_V5_2_IOT_CLK_RATE_SVS;
-		ctrl->ipa_clk_rate_svs2 = IPA_V5_2_IOT_CLK_RATE_SVS2;
-	} else if (hw_type >= IPA_HW_v5_0) {
+	if (hw_type >= IPA_HW_v5_0) {
 		ctrl->ipa_clk_rate_turbo = IPA_V5_0_CLK_RATE_TURBO;
 		ctrl->ipa_clk_rate_nominal = IPA_V5_0_CLK_RATE_NOMINAL;
 		ctrl->ipa_clk_rate_svs = IPA_V5_0_CLK_RATE_SVS;
@@ -11169,7 +10577,7 @@ void ipa3_counter_remove_hdl(int hdl)
 	offset = counter->hw_counter.start_id - 1;
 	if (offset >= 0 && (offset + counter->hw_counter.num_counters)
 		< IPA_FLT_RT_HW_COUNTER) {
-		memset(&ipa3_ctx->flt_rt_counters.used_hw[offset],
+		memset(&ipa3_ctx->flt_rt_counters.used_hw + offset,
 			   0, counter->hw_counter.num_counters * sizeof(bool));
 	} else {
 		IPAERR_RL("unexpected hdl %d\n", hdl);
@@ -11178,7 +10586,7 @@ void ipa3_counter_remove_hdl(int hdl)
 	offset = counter->sw_counter.start_id - 1 - IPA_FLT_RT_HW_COUNTER;
 	if (offset >= 0 && (offset + counter->sw_counter.num_counters)
 		< IPA_FLT_RT_SW_COUNTER) {
-		memset(&ipa3_ctx->flt_rt_counters.used_sw[offset],
+		memset(&ipa3_ctx->flt_rt_counters.used_sw + offset,
 		   0, counter->sw_counter.num_counters * sizeof(bool));
 	} else {
 		IPAERR_RL("unexpected hdl %d\n", hdl);
@@ -11262,12 +10670,30 @@ void ipa3_tag_destroy_imm(void *user1, int user2)
 	ipahal_destroy_imm_cmd(user1);
 }
 
+void ipa3_tag_destroy_reg_read_imm(void *user1, int user2)
+{
+	struct ipahal_reg_read_imm_cmd_pyld *reg_read_cmd =
+		(struct ipahal_reg_read_imm_cmd_pyld *)user1;
+	if (reg_read_cmd->cmd.base) {
+		dma_unmap_single(ipa3_ctx->pdev,
+			reg_read_cmd->cmd.phys_base,
+			reg_read_cmd->cmd.size,
+			DMA_TO_DEVICE);
+		kfree(reg_read_cmd->cmd.base);
+	}
+	ipahal_destroy_imm_cmd(reg_read_cmd->cmd_pyld);
+	kfree(reg_read_cmd);
+}
+
 static void ipa3_tag_free_skb(void *user1, int user2)
 {
 	dev_kfree_skb_any((struct sk_buff *)user1);
 }
 
 #define REQUIRED_TAG_PROCESS_DESCRIPTORS 4
+#define MAX_RETRY_ALLOC 10
+#define ALLOC_MIN_SLEEP_RX 100000
+#define ALLOC_MAX_SLEEP_RX 200000
 
 /* ipa3_tag_process() - Initiates a tag process. Incorporates the input
  * descriptors
@@ -11300,17 +10726,15 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 	struct ipahal_imm_cmd_register_write reg_write_coal_close;
 	struct ipahal_imm_cmd_register_read dummy_reg_read;
 	int req_num_tag_desc = REQUIRED_TAG_PROCESS_DESCRIPTORS;
-	struct ipa_mem_buffer cmd;
+	struct ipahal_reg_read_imm_cmd_pyld *reg_read_cmd = NULL;
 	u32 offset = 0;
-	uint8_t retry_count = 0;
 
-	memset(&cmd, 0, sizeof(struct ipa_mem_buffer));
 	/**
 	 * We use a descriptor for closing coalsceing endpoint
 	 * by immediate command. So, REQUIRED_TAG_PROCESS_DESCRIPTORS
 	 * should be incremented by 1 to overcome buffer overflow.
 	 */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1)
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1)
 		req_num_tag_desc += 1;
 
 	/* Not enough room for the required descriptors for the tag process */
@@ -11321,7 +10745,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 		return -ENOMEM;
 	}
 
-	ep_idx = ipa_get_ep_mapping(IPA_CLIENT_APPS_CMD_PROD);
+	ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_CMD_PROD);
 	if (-1 == ep_idx) {
 		IPAERR("Client %u is not mapped\n",
 			IPA_CLIENT_APPS_CMD_PROD);
@@ -11329,13 +10753,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 	}
 	sys = ipa3_ctx->ep[ep_idx].sys;
 
-	for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-		tag_desc = kzalloc(sizeof(*tag_desc) * IPA_TAG_MAX_DESC, GFP_KERNEL);
-		if (tag_desc)
-			break;
-		else
-			usleep_range(ALLOC_MIN_SLEEP_RX, ALLOC_MAX_SLEEP_RX);
-	}
+	tag_desc = kzalloc(sizeof(*tag_desc) * IPA_TAG_MAX_DESC, GFP_KERNEL);
 	if (!tag_desc) {
 		IPAERR("failed to allocate memory\n");
 		return -ENOMEM;
@@ -11353,8 +10771,8 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1) {
-		ep_idx = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1) {
+		ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		reg_write_coal_close.skip_pipeline_clear = false;
 		if (ipa3_ctx->ulso_wa) {
 			reg_write_coal_close.pipeline_clear_options = IPAHAL_SRC_GRP_CLEAR;
@@ -11376,7 +10794,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 			&reg_write_coal_close, false);
 		if (!cmd_pyld) {
 			IPAERR("failed to construct coal close IC\n");
-			res = -EINVAL;
+			res = -ENOMEM;
 			goto fail_free_tag_desc;
 		}
 		ipa3_init_imm_cmd_desc(&tag_desc[desc_idx], cmd_pyld);
@@ -11385,18 +10803,31 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 		++desc_idx;
 	}
 	if (ipa3_ctx->ulso_wa) {
-		/* dummary regsiter read IC with HPS clear*/
-		cmd.size = 4;
-		for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-			cmd.base = dma_alloc_coherent(ipa3_ctx->pdev, cmd.size,
-				&cmd.phys_base, GFP_KERNEL);
-			if (cmd.base)
-				break;
-			else
-				usleep_range(ALLOC_MIN_SLEEP_RX, ALLOC_MAX_SLEEP_RX);
-		}
-		if (cmd.base == NULL) {
+		reg_read_cmd = kzalloc(sizeof(*reg_read_cmd), GFP_KERNEL);
+		if (!reg_read_cmd) {
+			IPAERR("no mem for register read command\n");
 			res = -ENOMEM;
+			goto fail_free_desc;
+		}
+		/* dummary regsiter read IC with HPS clear*/
+		reg_read_cmd->cmd.size = 4;
+		reg_read_cmd->cmd.base = kzalloc(reg_read_cmd->cmd.size, GFP_KERNEL);;
+		if (reg_read_cmd->cmd.base == NULL) {
+			IPAERR("no mem for register read dummy memory\n");
+			res = -ENOMEM;
+			kfree(reg_read_cmd);
+			goto fail_free_desc;
+		}
+		reg_read_cmd->cmd.phys_base =
+			dma_map_single(ipa3_ctx->pdev,
+			reg_read_cmd->cmd.base,
+			reg_read_cmd->cmd.size,
+			DMA_FROM_DEVICE);
+		if (dma_mapping_error(ipa3_ctx->pdev, reg_read_cmd->cmd.phys_base)) {
+			IPAERR("failed to do dma map for dummy memory.\n");
+			res = -ENOMEM;
+			kfree(reg_read_cmd->cmd.base);
+			kfree(reg_read_cmd);
 			goto fail_free_desc;
 		}
 		offset = ipahal_get_reg_n_ofst(IPA_STAT_QUOTA_BASE_n,
@@ -11404,18 +10835,26 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 		dummy_reg_read.skip_pipeline_clear = false;
 		dummy_reg_read.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		dummy_reg_read.offset = offset;
-		dummy_reg_read.sys_addr = cmd.phys_base;
-		cmd_pyld = ipahal_construct_imm_cmd(
+		dummy_reg_read.sys_addr = reg_read_cmd->cmd.phys_base;
+		reg_read_cmd->cmd_pyld = ipahal_construct_imm_cmd(
 			IPA_IMM_CMD_REGISTER_READ,
 			&dummy_reg_read, false);
-		if (!cmd_pyld) {
+		if (!reg_read_cmd->cmd_pyld) {
 			IPAERR("failed to construct DUMMY READ IC\n");
-			res = -EINVAL;
+			res = -ENOMEM;
+			if (reg_read_cmd->cmd.base) {
+				dma_unmap_single(ipa3_ctx->pdev,
+					reg_read_cmd->cmd.phys_base,
+					reg_read_cmd->cmd.size,
+					DMA_TO_DEVICE);
+				kfree(reg_read_cmd->cmd.base);
+			}
+			kfree(reg_read_cmd);
 			goto fail_free_desc;
 		}
-		ipa3_init_imm_cmd_desc(&tag_desc[desc_idx], cmd_pyld);
-		tag_desc[desc_idx].callback = ipa3_tag_destroy_imm;
-		tag_desc[desc_idx].user1 = cmd_pyld;
+		ipa3_init_imm_cmd_desc(&tag_desc[desc_idx], reg_read_cmd->cmd_pyld);
+		tag_desc[desc_idx].callback = ipa3_tag_destroy_reg_read_imm;
+		tag_desc[desc_idx].user1 = reg_read_cmd;
 		++desc_idx;
 	}
 
@@ -11437,12 +10876,12 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 
 	/* IP_PACKET_INIT IC for tag status to be sent to apps */
 	pktinit_cmd.destination_pipe_index =
-		ipa_get_ep_mapping(IPA_CLIENT_APPS_LAN_CONS);
+		ipa3_get_ep_mapping(IPA_CLIENT_APPS_LAN_CONS);
 	cmd_pyld = ipahal_construct_imm_cmd(
 		IPA_IMM_CMD_IP_PACKET_INIT, &pktinit_cmd, false);
 	if (!cmd_pyld) {
 		IPAERR("failed to construct ip_packet_init imm cmd\n");
-		res = -EINVAL;
+		res = -ENOMEM;
 		goto fail_free_desc;
 	}
 	ipa3_init_imm_cmd_desc(&tag_desc[desc_idx], cmd_pyld);
@@ -11456,7 +10895,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 		IPA_IMM_CMD_IP_PACKET_TAG_STATUS, &status, false);
 	if (!cmd_pyld) {
 		IPAERR("failed to construct ip_packet_tag_status imm cmd\n");
-		res = -EINVAL;
+		res = -ENOMEM;
 		goto fail_free_desc;
 	}
 	ipa3_init_imm_cmd_desc(&tag_desc[desc_idx], cmd_pyld);
@@ -11464,13 +10903,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 	tag_desc[desc_idx].user1 = cmd_pyld;
 	++desc_idx;
 
-	for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-		comp = kzalloc(sizeof(*comp), GFP_KERNEL);
-		if (comp)
-			break;
-		else
-			usleep_range(ALLOC_MIN_SLEEP_RX, ALLOC_MAX_SLEEP_RX);
-	}
+	comp = kzalloc(sizeof(*comp), GFP_KERNEL);
 	if (!comp) {
 		IPAERR("no mem\n");
 		res = -ENOMEM;
@@ -11482,13 +10915,7 @@ int ipa3_tag_process(struct ipa3_desc desc[],
 	atomic_set(&comp->cnt, 2);
 
 	/* dummy packet to send to IPA. packet payload is a completion object */
-	for (retry_count = 0; retry_count < MAX_RETRY_ALLOC; retry_count++) {
-		dummy_skb = alloc_skb(sizeof(comp), GFP_KERNEL);
-		if (dummy_skb)
-			break;
-		else
-			usleep_range(ALLOC_MIN_SLEEP_RX, ALLOC_MAX_SLEEP_RX);
-	}
+	dummy_skb = alloc_skb(sizeof(comp), GFP_KERNEL);
 	if (!dummy_skb) {
 		IPAERR("failed to allocate memory\n");
 		res = -ENOMEM;
@@ -11541,21 +10968,12 @@ retry_alloc:
 		WARN_ON(1);
 		if (atomic_dec_return(&comp->cnt) == 0)
 			kfree(comp);
-		if (cmd.base) {
-			dma_free_coherent(ipa3_ctx->pdev, cmd.size,
-				cmd.base, cmd.phys_base);
-		}
 		return -ETIME;
 	}
 
 	IPADBG("TAG response arrived!\n");
 	if (atomic_dec_return(&comp->cnt) == 0)
 		kfree(comp);
-
-	if (cmd.base) {
-		dma_free_coherent(ipa3_ctx->pdev, cmd.size,
-			cmd.base, cmd.phys_base);
-	}
 
 	/*
 	 * sleep for short period to ensure IPA wrote all packets to
@@ -11583,10 +11001,6 @@ fail_free_desc:
 		if (tag_desc[i].callback)
 			tag_desc[i].callback(tag_desc[i].user1,
 				tag_desc[i].user2);
-	if (cmd.base) {
-		dma_free_coherent(ipa3_ctx->pdev, cmd.size,
-			cmd.base, cmd.phys_base);
-	}
 fail_free_tag_desc:
 	kfree(tag_desc);
 	return res;
@@ -11621,7 +11035,7 @@ static int ipa3_tag_generate_force_close_desc(struct ipa3_desc desc[],
 			continue;
 		/* Skip Coalescing pipe when ulso wa is enabled. */
 		if (ipa3_ctx->ulso_wa &&
-			(i == ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS)))
+			(i == ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS)))
 			continue;
 		IPADBG("Force close ep: %d\n", i);
 		if (desc_idx + 1 > desc_size) {
@@ -11727,12 +11141,12 @@ fail_free_desc:
 }
 
 /**
- * ipa_is_ready() - check if IPA module was initialized
+ * ipa3_is_ready() - check if IPA module was initialized
  * successfully
  *
  * Return value: true for yes; false for no
  */
-bool ipa_is_ready(void)
+bool ipa3_is_ready(void)
 {
 	bool complete;
 
@@ -11743,7 +11157,6 @@ bool ipa_is_ready(void)
 	mutex_unlock(&ipa3_ctx->lock);
 	return complete;
 }
-EXPORT_SYMBOL(ipa_is_ready);
 
 /**
  * ipa3_is_client_handle_valid() - check if IPA client handle is valid handle
@@ -11828,7 +11241,7 @@ bool ipa3_get_modem_cfg_emb_pipe_flt(void)
 	if (ipa3_ctx)
 		return ipa3_ctx->modem_cfg_emb_pipe_flt;
 
-	IPADBG_BOOTUP("IPA driver has not been initialized\n");
+	IPAERR("IPA driver has not been initialized\n");
 
 	return false;
 }
@@ -11918,7 +11331,7 @@ void ipa3_set_tag_process_before_gating(bool val)
 EXPORT_SYMBOL(ipa3_set_tag_process_before_gating);
 
 /**
- * ipa_is_vlan_mode - check if a LAN driver should load in VLAN mode
+ * ipa3_is_vlan_mode - check if a LAN driver should load in VLAN mode
  * @iface - type of vlan capable device
  * @res - query result: true for vlan mode, false for non vlan mode
  *
@@ -11926,7 +11339,7 @@ EXPORT_SYMBOL(ipa3_set_tag_process_before_gating);
  *
  * Returns: 0 on success, negative on failure
  */
-int ipa_is_vlan_mode(enum ipa_vlan_ifaces iface, bool *res)
+int ipa3_is_vlan_mode(enum ipa_vlan_ifaces iface, bool *res)
 {
 	if (!res) {
 		IPAERR("NULL out param\n");
@@ -11938,7 +11351,7 @@ int ipa_is_vlan_mode(enum ipa_vlan_ifaces iface, bool *res)
 		return -EINVAL;
 	}
 
-	if (!ipa_is_ready()) {
+	if (!ipa3_is_ready()) {
 		IPAERR("IPA is not ready yet\n");
 		return -ENODEV;
 	}
@@ -11948,7 +11361,6 @@ int ipa_is_vlan_mode(enum ipa_vlan_ifaces iface, bool *res)
 	IPADBG("Driver %d vlan mode is %d\n", iface, *res);
 	return 0;
 }
-EXPORT_SYMBOL(ipa_is_vlan_mode);
 
 /**
  * ipa_is_modem_pipe()- Checks if pipe is owned by the modem
@@ -11969,7 +11381,7 @@ bool ipa_is_modem_pipe(int pipe_idx)
 		if (!IPA_CLIENT_IS_Q6_CONS(client_idx) &&
 			!IPA_CLIENT_IS_Q6_PROD(client_idx))
 			continue;
-		if (ipa_get_ep_mapping(client_idx) == pipe_idx)
+		if (ipa3_get_ep_mapping(client_idx) == pipe_idx)
 			return true;
 	}
 
@@ -12007,7 +11419,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12033,7 +11445,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12058,7 +11470,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12077,7 +11489,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12086,25 +11498,25 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 		break;
 	case IPA_4_0:
 	case IPA_4_0_MHI:
+	case IPA_4_0_AUTO:
+	case IPA_4_0_AUTO_MHI:
 	case IPA_4_1:
 		if (src) {
 			switch (group_index) {
 			case IPA_v4_0_GROUP_LWA_DL:
-				fallthrough;
 			case IPA_v4_0_GROUP_UL_DL:
 				ipahal_write_reg_n_fields(
 					IPA_SRC_RSRC_GRP_01_RSRC_TYPE_n,
 					n, val);
 				break;
 			case IPA_v4_0_MHI_GROUP_DMA:
-				fallthrough;
 			case IPA_v4_0_GROUP_UC_RX_Q:
 				ipahal_write_reg_n_fields(
 					IPA_SRC_RSRC_GRP_23_RSRC_TYPE_n,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12112,7 +11524,6 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 		} else {
 			switch (group_index) {
 			case IPA_v4_0_GROUP_LWA_DL:
-				fallthrough;
 			case IPA_v4_0_GROUP_UL_DL:
 				ipahal_write_reg_n_fields(
 					IPA_DST_RSRC_GRP_01_RSRC_TYPE_n,
@@ -12124,7 +11535,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12140,7 +11551,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12153,7 +11564,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12185,7 +11596,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12210,7 +11621,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12226,7 +11637,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12239,7 +11650,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12257,11 +11668,11 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 				break;
 			case IPA_v4_9_GROUP_UC_RX:
 				ipahal_write_reg_n_fields(
-					IPA_SRC_RSRC_GRP_23_RSRC_TYPE_n,
+					IPA_DST_RSRC_GRP_23_RSRC_TYPE_n,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12281,7 +11692,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12297,7 +11708,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 						n, val);
 					break;
 				default:
-					IPAERR_BOOTUP(
+					IPAERR(
 					" Invalid source resource group,index #%d\n",
 					group_index);
 					break;
@@ -12315,7 +11726,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 							n, val);
 					break;
 				default:
-					IPAERR_BOOTUP(
+					IPAERR(
 					" Invalid destination resource group,index #%d\n",
 					group_index);
 					break;
@@ -12347,7 +11758,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid source resource group,index #%d\n",
 				group_index);
 				break;
@@ -12378,7 +11789,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12387,7 +11798,6 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 		break;
 
 	case IPA_5_2:
-	case IPA_5_2_IOT:
 		if (src) {
 			switch (group_index) {
 			case IPA_v5_2_GROUP_UL:
@@ -12423,69 +11833,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 					n, val);
 				break;
 			default:
-				IPAERR_BOOTUP(
-				" Invalid destination resource group,index #%d\n",
-				group_index);
-				break;
-			}
-		}
-		break;
-
-	case IPA_5_5:
-	case IPA_5_5_XR:
-		if (src) {
-			switch (group_index) {
-			case IPA_v5_5_GROUP_UL:
-			case IPA_v5_5_GROUP_DL:
-				ipahal_write_reg_n_fields(
-					IPA_SRC_RSRC_GRP_01_RSRC_TYPE_n,
-					n, val);
-				break;
-			case IPA_v5_5_GROUP_DMA:
-			case IPA_v5_5_GROUP_QDSS:
-				ipahal_write_reg_n_fields(
-					IPA_SRC_RSRC_GRP_23_RSRC_TYPE_n,
-					n, val);
-				break;
-			case IPA_v5_5_GROUP_URLLC:
-			case IPA_v5_5_GROUP_UC:
-				ipahal_write_reg_n_fields(
-					IPA_SRC_RSRC_GRP_45_RSRC_TYPE_n,
-					n, val);
-				break;
-			default:
-				IPAERR_BOOTUP(
-				" Invalid source resource group,index #%d\n",
-				group_index);
-				break;
-			}
-		} else {
-			switch (group_index) {
-			case IPA_v5_5_GROUP_UL:
-			case IPA_v5_5_GROUP_DL:
-				ipahal_write_reg_n_fields(
-					IPA_DST_RSRC_GRP_01_RSRC_TYPE_n,
-					n, val);
-				break;
-			case IPA_v5_5_GROUP_DMA:
-			case IPA_v5_5_GROUP_QDSS:
-				ipahal_write_reg_n_fields(
-					IPA_DST_RSRC_GRP_23_RSRC_TYPE_n,
-					n, val);
-				break;
-			case IPA_v5_5_GROUP_URLLC:
-			case IPA_v5_5_GROUP_UC:
-				ipahal_write_reg_n_fields(
-					IPA_DST_RSRC_GRP_45_RSRC_TYPE_n,
-					n, val);
-				break;
-			case IPA_v5_5_GROUP_DRB_IP:
-				ipahal_write_reg_n_fields(
-					IPA_DST_RSRC_GRP_67_RSRC_TYPE_n,
-					n, val);
-				break;
-			default:
-				IPAERR_BOOTUP(
+				IPAERR(
 				" Invalid destination resource group,index #%d\n",
 				group_index);
 				break;
@@ -12494,7 +11842,7 @@ static void ipa3_write_rsrc_grp_type_reg(int group_index,
 		break;
 
 	default:
-		IPAERR_BOOTUP("invalid hw type\n");
+		IPAERR("invalid hw type\n");
 		WARN_ON(1);
 		return;
 	}
@@ -12565,7 +11913,7 @@ static void ipa3_configure_rx_hps(void)
 {
 	int rx_hps_max_clnt_in_depth0;
 
-	IPADBG_BOOTUP("Assign RX_HPS CMDQ rsrc groups min-max limits\n");
+	IPADBG("Assign RX_HPS CMDQ rsrc groups min-max limits\n");
 
 	/* Starting IPA4.5 we have 5 RX_HPS_CMDQ */
 	if (ipa3_ctx->ipa_hw_type < IPA_HW_v4_5)
@@ -12604,7 +11952,7 @@ void ipa3_set_resorce_groups_min_max_limits(void)
 	struct ipahal_reg_rsrc_grp_xy_cfg val;
 	u8 hw_type_idx;
 
-	IPADBG_BOOTUP("ENTER\n");
+	IPADBG("ENTER\n");
 
 	hw_type_idx = ipa3_ctx->hw_type_index;
 
@@ -12625,6 +11973,8 @@ void ipa3_set_resorce_groups_min_max_limits(void)
 		break;
 	case IPA_4_0:
 	case IPA_4_0_MHI:
+	case IPA_4_0_AUTO:
+	case IPA_4_0_AUTO_MHI:
 	case IPA_4_1:
 		src_rsrc_type_max = IPA_v4_0_RSRC_GRP_TYPE_SRC_MAX;
 		dst_rsrc_type_max = IPA_v4_0_RSRC_GRP_TYPE_DST_MAX;
@@ -12680,26 +12030,19 @@ void ipa3_set_resorce_groups_min_max_limits(void)
 		dst_grp_idx_max = IPA_v5_0_DST_GROUP_MAX;
 		break;
 	case IPA_5_2:
-	case IPA_5_2_IOT:
 		src_rsrc_type_max = IPA_v5_0_RSRC_GRP_TYPE_SRC_MAX;
 		dst_rsrc_type_max = IPA_v5_0_RSRC_GRP_TYPE_DST_MAX;
 		src_grp_idx_max = IPA_v5_2_SRC_GROUP_MAX;
 		dst_grp_idx_max = IPA_v5_2_DST_GROUP_MAX;
 		break;
-	case IPA_5_5:
-	case IPA_5_5_XR:
-		src_rsrc_type_max = IPA_v5_0_RSRC_GRP_TYPE_SRC_MAX;
-		dst_rsrc_type_max = IPA_v5_0_RSRC_GRP_TYPE_DST_MAX;
-		src_grp_idx_max = IPA_v5_5_SRC_GROUP_MAX;
-		dst_grp_idx_max = IPA_v5_5_DST_GROUP_MAX;
-		break;
+
 	default:
-		IPAERR_BOOTUP("invalid hw type index\n");
+		IPAERR("invalid hw type index\n");
 		WARN_ON(1);
 		return;
 	}
 
-	IPADBG_BOOTUP("Assign source rsrc groups min-max limits\n");
+	IPADBG("Assign source rsrc groups min-max limits\n");
 	for (i = 0; i < src_rsrc_type_max; i++) {
 		for (j = 0; j < src_grp_idx_max; j = j + 2) {
 			val.x_min =
@@ -12716,7 +12059,7 @@ void ipa3_set_resorce_groups_min_max_limits(void)
 		}
 	}
 
-	IPADBG_BOOTUP("Assign destination rsrc groups min-max limits\n");
+	IPADBG("Assign destination rsrc groups min-max limits\n");
 	for (i = 0; i < dst_rsrc_type_max; i++) {
 		for (j = 0; j < dst_grp_idx_max; j = j + 2) {
 			val.x_min =
@@ -12742,7 +12085,7 @@ void ipa3_set_resorce_groups_min_max_limits(void)
 		ipa3_configure_rx_hps();
 	}
 
-	IPADBG_BOOTUP("EXIT\n");
+	IPADBG("EXIT\n");
 }
 
 void ipa3_set_resorce_groups_config(void)
@@ -12750,7 +12093,7 @@ void ipa3_set_resorce_groups_config(void)
 	struct ipahal_reg_rsrc_grp_cfg cfg;
 	struct ipahal_reg_rsrc_grp_cfg_ext cfg_ext;
 
-	IPADBG_BOOTUP("ENTER\n");
+	IPADBG("ENTER\n");
 
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_0) {
 		cfg.src_grp_index = ipa_rsrc_config[ipa3_ctx->hw_type_index].src_grp_index;
@@ -12762,12 +12105,12 @@ void ipa3_set_resorce_groups_config(void)
 		cfg_ext.index = ipa_rsrc_config[ipa3_ctx->hw_type_index].src_grp_2nd_prio_index;
 		cfg_ext.valid = ipa_rsrc_config[ipa3_ctx->hw_type_index].src_grp_2nd_prio_valid;
 
-		IPADBG_BOOTUP("Write IPA_RSRC_GRP_CFG\n");
+		IPADBG("Write IPA_RSRC_GRP_CFG\n");
 		ipahal_write_reg_fields(IPA_RSRC_GRP_CFG, &cfg);
-		IPADBG_BOOTUP("Write IPA_RSRC_GRP_CFG_EXT\n");
+		IPADBG("Write IPA_RSRC_GRP_CFG_EXT\n");
 		ipahal_write_reg_fields(IPA_RSRC_GRP_CFG_EXT, &cfg_ext);
 	}
-	IPADBG_BOOTUP("EXIT\n");
+	IPADBG("EXIT\n");
 }
 
 static void ipa3_gsi_poll_after_suspend(struct ipa3_ep_context *ep)
@@ -12801,7 +12144,7 @@ static bool ipa3_gsi_channel_is_quite(struct ipa3_ep_context *ep)
 	return empty;
 }
 
-static int __ipa_stop_gsi_channel(u32 clnt_hdl)
+static int __ipa3_stop_gsi_channel(u32 clnt_hdl)
 {
 	struct ipa_mem_buffer mem;
 	int res = 0;
@@ -12823,7 +12166,7 @@ static int __ipa_stop_gsi_channel(u32 clnt_hdl)
 		res = ipa3_uc_client_del_holb_monitor(ep->gsi_chan_hdl,
 							IPA_EE_AP);
 		if (res)
-			IPAERR("Delete HOLB monitor failed for ch %lu\n",
+			IPAERR("Delete HOLB monitor failed for ch %d\n",
 					ep->gsi_chan_hdl);
 		/* Set HOLB back if it was set previously.
 		 * There is a possibility that uC will reset as part of HOLB
@@ -12838,10 +12181,8 @@ static int __ipa_stop_gsi_channel(u32 clnt_hdl)
 	/* stop uC gsi dbg stats monitor */
 	if (ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5 &&
 		ipa3_ctx->ipa_hw_type != IPA_HW_v4_7 &&
-		ipa3_ctx->ipa_hw_type != IPA_HW_v4_9 &&
 		ipa3_ctx->ipa_hw_type != IPA_HW_v4_11 &&
-		ipa3_ctx->ipa_hw_type != IPA_HW_v5_2 &&
-		ipa3_ctx->platform_type != IPA_PLAT_TYPE_XR) {
+		ipa3_ctx->ipa_hw_type != IPA_HW_v5_2) {
 		switch (client_type) {
 		case IPA_CLIENT_MHI_PRIME_TETH_PROD:
 			gsi_info = &ipa3_ctx->gsi_info[IPA_HW_PROTOCOL_MHIP];
@@ -12920,7 +12261,7 @@ static int __ipa_stop_gsi_channel(u32 clnt_hdl)
 }
 
 /**
- * ipa_stop_gsi_channel()- Stops a GSI channel in IPA
+ * ipa3_stop_gsi_channel()- Stops a GSI channel in IPA
  * @chan_hdl: GSI channel handle
  *
  * This function implements the sequence to stop a GSI channel
@@ -12928,26 +12269,26 @@ static int __ipa_stop_gsi_channel(u32 clnt_hdl)
  *
  * Return value: 0 on success, negative otherwise
  */
-int ipa_stop_gsi_channel(u32 clnt_hdl)
+int ipa3_stop_gsi_channel(u32 clnt_hdl)
 {
 	int res;
 
 	IPA_ACTIVE_CLIENTS_INC_EP(ipa3_get_client_mapping(clnt_hdl));
-	res = __ipa_stop_gsi_channel(clnt_hdl);
+	res = __ipa3_stop_gsi_channel(clnt_hdl);
 	IPA_ACTIVE_CLIENTS_DEC_EP(ipa3_get_client_mapping(clnt_hdl));
 
 	return res;
 }
-EXPORT_SYMBOL(ipa_stop_gsi_channel);
+EXPORT_SYMBOL(ipa3_stop_gsi_channel);
 
 static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 {
 	struct ipa_ep_cfg_ctrl cfg;
-	int ipa_ep_idx, wan_coal_ep_idx, lan_coal_ep_idx;
+	int ipa_ep_idx, coal_ep_idx;
 	struct ipa3_ep_context *ep;
 	int res;
 
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx < 0) {
 		IPADBG("client %d not configured\n", client);
 		return 0;
@@ -12964,7 +12305,7 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 			client == IPA_CLIENT_APPS_LAN_CONS) {
 			memset(&cfg, 0, sizeof(cfg));
 			cfg.ipa_ep_suspend = suspend;
-			ipa_cfg_ep_ctrl(ipa_ep_idx, &cfg);
+			ipa3_cfg_ep_ctrl(ipa_ep_idx, &cfg);
 			if (suspend)
 				ipa3_gsi_poll_after_suspend(ep);
 			else if (!atomic_read(&ep->sys->curr_polling_state))
@@ -12974,6 +12315,8 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 		return 0;
 	}
 
+	coal_ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+
 	/*
 	 * Configure the callback mode only one time after starting the channel
 	 * otherwise observing IEOB interrupt received before configure callmode
@@ -12982,12 +12325,22 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 	 */
 
 	if (suspend) {
-		res = __ipa_stop_gsi_channel(ipa_ep_idx);
+		res = __ipa3_stop_gsi_channel(ipa_ep_idx);
 		if (res) {
 			IPAERR("failed to stop LAN channel\n");
 			ipa_assert();
 		}
 	} else {
+		if (IPA_CLIENT_IS_APPS_PROD(client) ||
+				(client == IPA_CLIENT_APPS_WAN_CONS &&
+				 coal_ep_idx != IPA_EP_NOT_ALLOCATED))
+			goto chan_statrt;
+		if (!atomic_read(&ep->sys->curr_polling_state)) {
+			IPADBG("switch ch %ld to callback\n", ep->gsi_chan_hdl);
+			gsi_config_channel_mode(ep->gsi_chan_hdl,
+					GSI_CHAN_MODE_CALLBACK);
+		}
+chan_statrt:
 		res = gsi_start_channel(ep->gsi_chan_hdl);
 		if (res) {
 			IPAERR("failed to start LAN channel\n");
@@ -12998,7 +12351,7 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 	/* Apps prod pipes use common event ring so cannot configure mode*/
 
 	/*
-	 * Skipping to configure mode for default [w|l]an pipe,
+	 * Skipping to configure mode for default wan pipe,
 	 * as both pipes using commong event ring. if both pipes
 	 * configure same event ring observing race condition in
 	 * updating current polling state.
@@ -13006,9 +12359,7 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 
 	if (IPA_CLIENT_IS_APPS_PROD(client) ||
 		(client == IPA_CLIENT_APPS_WAN_CONS &&
-		 IPA_CLIENT_IS_MAPPED_VALID(IPA_CLIENT_APPS_WAN_COAL_CONS, wan_coal_ep_idx)) ||
-		(client == IPA_CLIENT_APPS_LAN_CONS &&
-		 IPA_CLIENT_IS_MAPPED_VALID(IPA_CLIENT_APPS_LAN_COAL_CONS, lan_coal_ep_idx)))
+			coal_ep_idx != IPA_EP_NOT_ALLOCATED))
 		return 0;
 
 	if (suspend) {
@@ -13016,66 +12367,29 @@ static int _ipa_suspend_resume_pipe(enum ipa_client_type client, bool suspend)
 		gsi_config_channel_mode(ep->gsi_chan_hdl, GSI_CHAN_MODE_POLL);
 		if (!ipa3_gsi_channel_is_quite(ep))
 			return -EAGAIN;
-	} else if (!atomic_read(&ep->sys->curr_polling_state)) {
-		IPADBG("switch ch %ld to callback\n", ep->gsi_chan_hdl);
-		gsi_config_channel_mode(ep->gsi_chan_hdl,
-			GSI_CHAN_MODE_CALLBACK);
 	}
 
 	return 0;
 }
 
-void ipa3_force_close_coal(
-	bool close_wan,
-	bool close_lan )
+void ipa3_force_close_coal(void)
 {
-	struct ipa3_desc desc[ MAX_CCP_SUB ];
-
+	struct ipa3_desc desc[2];
 	int ep_idx, num_desc = 0;
 
-	if ( close_wan
-		 &&
-		 IPA_CLIENT_IS_MAPPED_VALID(IPA_CLIENT_APPS_WAN_COAL_CONS, ep_idx)
-		 &&
-		 ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB] ) {
+	ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+	if (ep_idx == IPA_EP_NOT_ALLOCATED || (!ipa3_ctx->ep[ep_idx].valid))
+		return;
 
-		ipa3_init_imm_cmd_desc(
-			&desc[num_desc],
-			ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB]);
-
+	ipa3_init_imm_cmd_desc(&desc[0], ipa3_ctx->coal_cmd_pyld[0]);
+	num_desc++;
+	if (ipa3_ctx->ulso_wa) {
+		ipa3_init_imm_cmd_desc(&desc[1], ipa3_ctx->coal_cmd_pyld[1]);
 		num_desc++;
 	}
-
-	if ( close_lan
-		 &&
-		 IPA_CLIENT_IS_MAPPED_VALID(IPA_CLIENT_APPS_LAN_COAL_CONS, ep_idx)
-		 &&
-		 ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB] ) {
-
-		ipa3_init_imm_cmd_desc(
-			&desc[num_desc],
-			ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB]);
-
-		num_desc++;
-	}
-
-	if (ipa3_ctx->ulso_wa && ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB] ) {
-		ipa3_init_imm_cmd_desc(
-			&desc[num_desc],
-			ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB]);
-
-		num_desc++;
-	}
-
-	if ( num_desc ) {
-		IPADBG("Sending %d descriptor(s) for coal force close\n", num_desc);
-		if ( ipa3_send_cmd_timeout(
-				 num_desc,
-				 desc,
-				 IPA_COAL_CLOSE_FRAME_CMD_TIMEOUT_MSEC) ) {
-			IPADBG("ipa3_send_cmd_timeout timedout\n");
-		}
-	}
+	IPADBG("Sending %d descriptor for coal force close\n", num_desc);
+	if (ipa3_send_cmd(num_desc, desc))
+		IPADBG("ipa3_send_cmd timedout\n");
 }
 
 int ipa3_suspend_apps_pipes(bool suspend)
@@ -13084,47 +12398,27 @@ int ipa3_suspend_apps_pipes(bool suspend)
 	struct ipa_ep_cfg_holb holb_cfg;
 	int odl_ep_idx;
 
-	if (suspend) {
-		stop_coalescing();
-		ipa3_force_close_coal(true, true);
-	}
-
 	/* As per HPG first need start/stop coalescing channel
 	 * then default one. Coalescing client number was greater then
 	 * default one so starting the last client.
 	 */
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_COAL_CONS, suspend);
-	if (res == -EAGAIN) {
-		if (suspend) start_coalescing();
+	if (res == -EAGAIN)
 		goto undo_coal_cons;
-	}
 
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_CONS, suspend);
-	if (res == -EAGAIN) {
-		if (suspend) start_coalescing();
+	if (res == -EAGAIN)
 		goto undo_wan_cons;
-	}
-
-	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_LAN_COAL_CONS, suspend);
-	if (res == -EAGAIN) {
-		if (suspend) start_coalescing();
-		goto undo_lan_coal_cons;
-	}
 
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_LAN_CONS, suspend);
-	if (res == -EAGAIN) {
-		if (suspend) start_coalescing();
+	if (res == -EAGAIN)
 		goto undo_lan_cons;
-	}
-
-	if (suspend) start_coalescing();
 
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_ODL_DPL_CONS, suspend);
-	if (res == -EAGAIN) {
+	if (res == -EAGAIN)
 		goto undo_odl_cons;
-	}
 
-	odl_ep_idx = ipa_get_ep_mapping(IPA_CLIENT_ODL_DPL_CONS);
+	odl_ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_ODL_DPL_CONS);
 	if (odl_ep_idx != IPA_EP_NOT_ALLOCATED && ipa3_ctx->ep[odl_ep_idx].valid) {
 		memset(&holb_cfg, 0, sizeof(holb_cfg));
 		if (suspend)
@@ -13144,21 +12438,19 @@ int ipa3_suspend_apps_pipes(bool suspend)
 
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_LOW_LAT_CONS,
 		suspend);
-	if (res == -EAGAIN) {
+	if (res == -EAGAIN)
 		goto undo_qmap_cons;
-	}
 
 	res = _ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_LOW_LAT_DATA_CONS,
 		suspend);
-	if (res == -EAGAIN) {
+	if (res == -EAGAIN)
 		goto undo_low_lat_data_cons;
-	}
 
 	if (suspend) {
 		struct ipahal_reg_tx_wrapper tx;
 		int ep_idx;
 
-		ep_idx = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+		ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		if (ep_idx == IPA_EP_NOT_ALLOCATED ||
 				(!ipa3_ctx->ep[ep_idx].valid))
 			goto do_prod;
@@ -13230,8 +12522,6 @@ undo_odl_cons:
 	_ipa_suspend_resume_pipe(IPA_CLIENT_ODL_DPL_CONS, !suspend);
 undo_lan_cons:
 	_ipa_suspend_resume_pipe(IPA_CLIENT_APPS_LAN_CONS, !suspend);
-undo_lan_coal_cons:
-	_ipa_suspend_resume_pipe(IPA_CLIENT_APPS_LAN_COAL_CONS, !suspend);
 undo_wan_cons:
 	_ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_COAL_CONS, !suspend);
 	_ipa_suspend_resume_pipe(IPA_CLIENT_APPS_WAN_CONS, !suspend);
@@ -13247,14 +12537,14 @@ int ipa3_allocate_dma_task_for_gsi(void)
 {
 	struct ipahal_imm_cmd_dma_task_32b_addr cmd = { 0 };
 
-	IPADBG_BOOTUP("Allocate mem\n");
+	IPADBG("Allocate mem\n");
 	ipa3_ctx->dma_task_info.mem.size = IPA_GSI_CHANNEL_STOP_PKT_SIZE;
 	ipa3_ctx->dma_task_info.mem.base = dma_alloc_coherent(ipa3_ctx->pdev,
 		ipa3_ctx->dma_task_info.mem.size,
 		&ipa3_ctx->dma_task_info.mem.phys_base,
 		GFP_KERNEL);
 	if (!ipa3_ctx->dma_task_info.mem.base) {
-		IPAERR_BOOTUP("no mem\n");
+		IPAERR("no mem\n");
 		return -EFAULT;
 	}
 
@@ -13265,7 +12555,7 @@ int ipa3_allocate_dma_task_for_gsi(void)
 	ipa3_ctx->dma_task_info.cmd_pyld = ipahal_construct_imm_cmd(
 			IPA_IMM_CMD_DMA_TASK_32B_ADDR, &cmd, false);
 	if (!ipa3_ctx->dma_task_info.cmd_pyld) {
-		IPAERR_BOOTUP("failed to construct dma_task_32b_addr cmd\n");
+		IPAERR("failed to construct dma_task_32b_addr cmd\n");
 		dma_free_coherent(ipa3_ctx->pdev,
 			ipa3_ctx->dma_task_info.mem.size,
 			ipa3_ctx->dma_task_info.mem.base,
@@ -13293,99 +12583,58 @@ int ipa3_allocate_coal_close_frame(void)
 	struct ipahal_imm_cmd_register_write reg_write_cmd = { 0 };
 	struct ipahal_imm_cmd_register_read dummy_reg_read = { 0 };
 	struct ipahal_reg_valmask valmask;
+	int ep_idx;
 	u32 offset = 0;
-	int ep_idx, num_desc = 0;
 
-	if ( IPA_CLIENT_IS_MAPPED(IPA_CLIENT_APPS_WAN_COAL_CONS, ep_idx) ) {
-
-		IPADBG_BOOTUP("Allocate wan coal close frame cmd\n");
-
-		reg_write_cmd.skip_pipeline_clear = false;
-		if (ipa3_ctx->ulso_wa) {
-			reg_write_cmd.pipeline_clear_options = IPAHAL_SRC_GRP_CLEAR;
-		} else {
-			reg_write_cmd.pipeline_clear_options = IPAHAL_HPS_CLEAR;
-		}
-		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
-			offset = ipahal_get_reg_ofst(
-				IPA_AGGR_FORCE_CLOSE);
-		else
-			offset = ipahal_get_ep_reg_offset(
-				IPA_AGGR_FORCE_CLOSE_n, ep_idx);
-		reg_write_cmd.offset = offset;
-		ipahal_get_aggr_force_close_valmask(ep_idx, &valmask);
-		reg_write_cmd.value = valmask.val;
-		reg_write_cmd.value_mask = valmask.mask;
-		ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB] =
-			ipahal_construct_imm_cmd(
-				IPA_IMM_CMD_REGISTER_WRITE,
-				&reg_write_cmd, false);
-		if (!ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB]) {
-			IPAERR_BOOTUP("fail construct register_write imm cmd\n");
-			ipa_assert();
-			return 0;
-		}
-		num_desc++;
+	ep_idx = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+	if (ep_idx == IPA_EP_NOT_ALLOCATED)
+		return 0;
+	IPADBG("Allocate coal close frame cmd\n");
+	reg_write_cmd.skip_pipeline_clear = false;
+	if (ipa3_ctx->ulso_wa) {
+		reg_write_cmd.pipeline_clear_options = IPAHAL_SRC_GRP_CLEAR;
+	} else {
+		reg_write_cmd.pipeline_clear_options = IPAHAL_HPS_CLEAR;
+	}
+	if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
+		offset = ipahal_get_reg_ofst(
+			IPA_AGGR_FORCE_CLOSE);
+	else
+		offset = ipahal_get_ep_reg_offset(
+			IPA_AGGR_FORCE_CLOSE_n, ep_idx);
+	reg_write_cmd.offset = offset;
+	ipahal_get_aggr_force_close_valmask(ep_idx, &valmask);
+	reg_write_cmd.value = valmask.val;
+	reg_write_cmd.value_mask = valmask.mask;
+	ipa3_ctx->coal_cmd_pyld[0] =
+		ipahal_construct_imm_cmd(IPA_IMM_CMD_REGISTER_WRITE,
+			&reg_write_cmd, false);
+	if (!ipa3_ctx->coal_cmd_pyld[0]) {
+		IPAERR("fail construct register_write imm cmd\n");
+		ipa_assert();
+		return 0;
 	}
 
-	if ( IPA_CLIENT_IS_MAPPED(IPA_CLIENT_APPS_LAN_COAL_CONS, ep_idx) ) {
-
-		IPADBG_BOOTUP("Allocate lan coal close frame cmd\n");
-
-		reg_write_cmd.skip_pipeline_clear = false;
-		if (ipa3_ctx->ulso_wa) {
-			reg_write_cmd.pipeline_clear_options = IPAHAL_SRC_GRP_CLEAR;
-		} else {
-			reg_write_cmd.pipeline_clear_options = IPAHAL_HPS_CLEAR;
-		}
-		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
-			offset = ipahal_get_reg_ofst(
-				IPA_AGGR_FORCE_CLOSE);
-		else
-			offset = ipahal_get_ep_reg_offset(
-				IPA_AGGR_FORCE_CLOSE_n, ep_idx);
-		reg_write_cmd.offset = offset;
-		ipahal_get_aggr_force_close_valmask(ep_idx, &valmask);
-		reg_write_cmd.value = valmask.val;
-		reg_write_cmd.value_mask = valmask.mask;
-		ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB] =
-			ipahal_construct_imm_cmd(
-				IPA_IMM_CMD_REGISTER_WRITE,
-				&reg_write_cmd, false);
-		if (!ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB]) {
-			IPAERR_BOOTUP("fail construct register_write imm cmd\n");
-			ipa_assert();
-			return 0;
-		}
-		num_desc++;
-	}
-
-	if ( ipa3_ctx->ulso_wa ) {
-		/*
-		 * Dummy regsiter read IC with HPS clear
-		 */
+	if (ipa3_ctx->ulso_wa) {
+		/* dummary regsiter read IC with HPS clear*/
 		ipa3_ctx->ulso_wa_cmd.size = 4;
-		ipa3_ctx->ulso_wa_cmd.base =
-			dma_alloc_coherent(
-				ipa3_ctx->pdev,
-				ipa3_ctx->ulso_wa_cmd.size,
-				&ipa3_ctx->ulso_wa_cmd.phys_base, GFP_KERNEL);
+		ipa3_ctx->ulso_wa_cmd.base = dma_alloc_coherent(ipa3_ctx->pdev,
+			ipa3_ctx->ulso_wa_cmd.size,
+			&ipa3_ctx->ulso_wa_cmd.phys_base, GFP_KERNEL);
 		if (ipa3_ctx->ulso_wa_cmd.base == NULL) {
 			ipa_assert();
 		}
-		offset = ipahal_get_reg_n_ofst(
-			IPA_STAT_QUOTA_BASE_n,
+		offset = ipahal_get_reg_n_ofst(IPA_STAT_QUOTA_BASE_n,
 			ipa3_ctx->ee);
 		dummy_reg_read.skip_pipeline_clear = false;
 		dummy_reg_read.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		dummy_reg_read.offset = offset;
 		dummy_reg_read.sys_addr = ipa3_ctx->ulso_wa_cmd.phys_base;
-		ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB] =
-			ipahal_construct_imm_cmd(
-				IPA_IMM_CMD_REGISTER_READ,
-				&dummy_reg_read, false);
-		if (!ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB]) {
-			IPAERR_BOOTUP("failed to construct DUMMY READ IC\n");
+		ipa3_ctx->coal_cmd_pyld[1] = ipahal_construct_imm_cmd(
+			IPA_IMM_CMD_REGISTER_READ,
+			&dummy_reg_read, false);
+		if (!ipa3_ctx->coal_cmd_pyld[1]) {
+			IPAERR("failed to construct DUMMY READ IC\n");
 			ipa_assert();
 		}
 	}
@@ -13395,27 +12644,15 @@ int ipa3_allocate_coal_close_frame(void)
 
 void ipa3_free_coal_close_frame(void)
 {
-	if (ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB]) {
-		ipahal_destroy_imm_cmd(ipa3_ctx->coal_cmd_pyld[WAN_COAL_SUB]);
-	}
+	if (ipa3_ctx->coal_cmd_pyld[0])
+		ipahal_destroy_imm_cmd(ipa3_ctx->coal_cmd_pyld[0]);
 
-	if (ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB]) {
-		ipahal_destroy_imm_cmd(ipa3_ctx->coal_cmd_pyld[LAN_COAL_SUB]);
-	}
-
-	if (ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB]) {
-		ipahal_destroy_imm_cmd(ipa3_ctx->coal_cmd_pyld[ULSO_COAL_SUB]);
-	}
-
-	if ( ipa3_ctx->ulso_wa_cmd.base ) {
-		dma_free_coherent(
-			ipa3_ctx->pdev,
-			ipa3_ctx->ulso_wa_cmd.size,
-			ipa3_ctx->ulso_wa_cmd.base,
-			ipa3_ctx->ulso_wa_cmd.phys_base);
+	if (ipa3_ctx->coal_cmd_pyld[1]) {
+		ipahal_destroy_imm_cmd(ipa3_ctx->coal_cmd_pyld[1]);
+		dma_free_coherent(ipa3_ctx->pdev, ipa3_ctx->ulso_wa_cmd.size,
+			ipa3_ctx->ulso_wa_cmd.base, ipa3_ctx->ulso_wa_cmd.phys_base);
 	}
 }
-
 /**
  * ipa3_inject_dma_task_for_gsi()- Send DMA_TASK to IPA for GSI stop channel
  *
@@ -13446,31 +12683,31 @@ static int ipa3_load_single_fw(const struct firmware *firmware,
 	const uint32_t *elf_data_ptr;
 
 	if (phdr->p_offset > firmware->size) {
-		IPAERR_BOOTUP("Invalid ELF: offset=%u is beyond elf_size=%zu\n",
+		IPAERR("Invalid ELF: offset=%u is beyond elf_size=%zu\n",
 			phdr->p_offset, firmware->size);
 		return -EINVAL;
 	}
 	if ((firmware->size - phdr->p_offset) < phdr->p_filesz) {
-		IPAERR_BOOTUP("Invalid ELF: offset=%u filesz=%u elf_size=%zu\n",
+		IPAERR("Invalid ELF: offset=%u filesz=%u elf_size=%zu\n",
 			phdr->p_offset, phdr->p_filesz, firmware->size);
 		return -EINVAL;
 	}
 
 	if (phdr->p_memsz % sizeof(uint32_t)) {
-		IPAERR_BOOTUP("FW mem size %u doesn't align to 32bit\n",
+		IPAERR("FW mem size %u doesn't align to 32bit\n",
 			phdr->p_memsz);
 		return -EFAULT;
 	}
 
 	if (phdr->p_filesz > phdr->p_memsz) {
-		IPAERR_BOOTUP("FW image too big src_size=%u dst_size=%u\n",
+		IPAERR("FW image too big src_size=%u dst_size=%u\n",
 			phdr->p_filesz, phdr->p_memsz);
 		return -EFAULT;
 	}
 
 	fw_mem_base = ioremap(phdr->p_vaddr, phdr->p_memsz);
 	if (!fw_mem_base) {
-		IPAERR_BOOTUP("Failed to map 0x%x for the size of %u\n",
+		IPAERR("Failed to map 0x%x for the size of %u\n",
 			phdr->p_vaddr, phdr->p_memsz);
 		return -ENOMEM;
 	}
@@ -13531,9 +12768,9 @@ static void ipa3_get_hps_dps_areas_absolute_addr_and_sz(
 	info->dps_sz = dps_area_end - dps_area_start + sizeof(u32);
 	info->hps_sz = hps_area_end - hps_area_start + sizeof(u32);
 
-	IPADBG_BOOTUP("dps area: start offset=0x%x end offset=0x%x\n",
+	IPADBG("dps area: start offset=0x%x end offset=0x%x\n",
 		dps_area_start, dps_area_end);
-	IPADBG_BOOTUP("hps area: start offset=0x%x end offset=0x%x\n",
+	IPADBG("hps area: start offset=0x%x end offset=0x%x\n",
 		hps_area_start, hps_area_end);
 }
 
@@ -13558,45 +12795,45 @@ static int emulator_load_single_fw(
 	const uint32_t *elf_data_ptr;
 	void __iomem *fw_base;
 
-	IPADBG_BOOTUP("firmware(%pK) phdr(%pK) loc_to_map(0x%X) size_to_map(%u)\n",
+	IPADBG("firmware(%pK) phdr(%pK) loc_to_map(0x%X) size_to_map(%u)\n",
 	       firmware, phdr, loc_to_map, size_to_map);
 
 	if (phdr->p_offset > firmware->size) {
-		IPAERR_BOOTUP("Invalid ELF: offset=%u is beyond elf_size=%zu\n",
+		IPAERR("Invalid ELF: offset=%u is beyond elf_size=%zu\n",
 			phdr->p_offset, firmware->size);
 		return -EINVAL;
 	}
 	if ((firmware->size - phdr->p_offset) < phdr->p_filesz) {
-		IPAERR_BOOTUP("Invalid ELF: offset=%u filesz=%u elf_size=%zu\n",
+		IPAERR("Invalid ELF: offset=%u filesz=%u elf_size=%zu\n",
 			phdr->p_offset, phdr->p_filesz, firmware->size);
 		return -EINVAL;
 	}
 
 	if (phdr->p_memsz % sizeof(uint32_t)) {
-		IPAERR_BOOTUP("FW mem size %u doesn't align to 32bit\n",
+		IPAERR("FW mem size %u doesn't align to 32bit\n",
 			phdr->p_memsz);
 		return -EFAULT;
 	}
 
 	if (phdr->p_filesz > phdr->p_memsz) {
-		IPAERR_BOOTUP("FW image too big src_size=%u dst_size=%u\n",
+		IPAERR("FW image too big src_size=%u dst_size=%u\n",
 			phdr->p_filesz, phdr->p_memsz);
 		return -EFAULT;
 	}
 
-	IPADBG_BOOTUP("ELF: p_memsz(0x%x) p_filesz(0x%x) p_filesz/4(0x%x)\n",
+	IPADBG("ELF: p_memsz(0x%x) p_filesz(0x%x) p_filesz/4(0x%x)\n",
 	       (uint32_t) phdr->p_memsz,
 	       (uint32_t) phdr->p_filesz,
 	       (uint32_t) (phdr->p_filesz/sizeof(uint32_t)));
 
 	fw_base = ioremap(loc_to_map, size_to_map);
 	if (!fw_base) {
-		IPAERR_BOOTUP("Failed to map 0x%X for the size of %u\n",
+		IPAERR("Failed to map 0x%X for the size of %u\n",
 		       loc_to_map, size_to_map);
 		return -ENOMEM;
 	}
 
-	IPADBG_BOOTUP("Physical base(0x%X) mapped to virtual (%pK) with len (%u)\n",
+	IPADBG("Physical base(0x%X) mapped to virtual (%pK) with len (%u)\n",
 	       loc_to_map,
 	       fw_base,
 	       size_to_map);
@@ -13644,19 +12881,19 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 	struct ipa3_hps_dps_areas_info dps_hps_info;
 
 	if (gsi_ver == GSI_VER_ERR) {
-		IPAERR_BOOTUP("Invalid GSI Version\n");
+		IPAERR("Invalid GSI Version\n");
 		return -EINVAL;
 	}
 
 	if (!gsi_mem_base) {
-		IPAERR_BOOTUP("Invalid GSI base address\n");
+		IPAERR("Invalid GSI base address\n");
 		return -EINVAL;
 	}
 
 	ipa_assert_on(!firmware);
 	/* One program header per FW image: GSI, DPS and HPS */
 	if (firmware->size < (sizeof(*ehdr) + 3 * sizeof(*phdr))) {
-		IPAERR_BOOTUP("Missing ELF and Program headers firmware size=%zu\n",
+		IPAERR("Missing ELF and Program headers firmware size=%zu\n",
 			firmware->size);
 		return -EINVAL;
 	}
@@ -13664,7 +12901,7 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 	ehdr = (struct elf32_hdr *) firmware->data;
 	ipa_assert_on(!ehdr);
 	if (ehdr->e_phnum != 3 && ehdr->e_phnum != 5) {
-		IPAERR_BOOTUP("Unexpected number of ELF program headers\n");
+		IPAERR("Unexpected number of ELF program headers\n");
 		return -EINVAL;
 	}
 
@@ -13684,13 +12921,13 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 	gsi_get_inst_ram_offset_and_size(&gsi_iram_ofst, &gsi_iram_size,
 		gsi_ver);
 	if (phdr->p_vaddr != (gsi_mem_base + gsi_iram_ofst)) {
-		IPAERR_BOOTUP(
+		IPAERR(
 			"Invalid GSI FW img load addr vaddr=0x%x gsi_mem_base=%pa gsi_iram_ofst=0x%lx\n"
 			, phdr->p_vaddr, &gsi_mem_base, gsi_iram_ofst);
 		return -EINVAL;
 	}
 	if (phdr->p_memsz > gsi_iram_size) {
-		IPAERR_BOOTUP("Invalid GSI FW img size memsz=%d gsi_iram_size=%lu\n",
+		IPAERR("Invalid GSI FW img size memsz=%d gsi_iram_size=%lu\n",
 			phdr->p_memsz, gsi_iram_size);
 		return -EINVAL;
 	}
@@ -13703,13 +12940,13 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 
 	/* Load IPA DPS FW image */
 	if (phdr->p_vaddr != dps_hps_info.dps_abs_addr) {
-		IPAERR_BOOTUP(
+		IPAERR(
 			"Invalid IPA DPS img load addr vaddr=0x%x dps_abs_addr=0x%x\n"
 			, phdr->p_vaddr, dps_hps_info.dps_abs_addr);
 		return -EINVAL;
 	}
 	if (phdr->p_memsz > dps_hps_info.dps_sz) {
-		IPAERR_BOOTUP("Invalid IPA DPS img size memsz=%d dps_area_size=%u\n",
+		IPAERR("Invalid IPA DPS img size memsz=%d dps_area_size=%u\n",
 			phdr->p_memsz, dps_hps_info.dps_sz);
 		return -EINVAL;
 	}
@@ -13721,13 +12958,13 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 
 	/* Load IPA HPS FW image */
 	if (phdr->p_vaddr != dps_hps_info.hps_abs_addr) {
-		IPAERR_BOOTUP(
+		IPAERR(
 			"Invalid IPA HPS img load addr vaddr=0x%x hps_abs_addr=0x%x\n"
 			, phdr->p_vaddr, dps_hps_info.hps_abs_addr);
 		return -EINVAL;
 	}
 	if (phdr->p_memsz > dps_hps_info.hps_sz) {
-		IPAERR_BOOTUP("Invalid IPA HPS img size memsz=%d hps_area_size=%u\n",
+		IPAERR("Invalid IPA HPS img size memsz=%d hps_area_size=%u\n",
 			phdr->p_memsz, dps_hps_info.hps_sz);
 		return -EINVAL;
 	}
@@ -13735,7 +12972,7 @@ int ipa3_load_fws(const struct firmware *firmware, phys_addr_t gsi_mem_base,
 	if (rc)
 		return rc;
 
-	IPADBG_BOOTUP("IPA FWs (GSI FW, DPS and HPS) loaded successfully\n");
+	IPADBG("IPA FWs (GSI FW, DPS and HPS) loaded successfully\n");
 	return 0;
 }
 
@@ -13752,17 +12989,17 @@ static void ipa_gsi_setup_reg(void)
 	const struct ipa_gsi_ep_config *gsi_ep_info_cfg;
 	enum ipa_client_type type;
 
-	IPADBG_BOOTUP("Setting up registers in preparation for firmware download\n");
+	IPADBG("Setting up registers in preparation for firmware download\n");
 
 	/* setup IPA_ENDP_GSI_CFG_TLV_n reg */
 	start = 0;
 	ipa3_ctx->ipa_num_pipes = ipa3_get_num_pipes();
-	IPADBG_BOOTUP("ipa_num_pipes=%u\n", ipa3_ctx->ipa_num_pipes);
+	IPADBG("ipa_num_pipes=%u\n", ipa3_ctx->ipa_num_pipes);
 
 	for (i = 0; i < ipa3_ctx->ipa_num_pipes; i++) {
 		type = ipa3_get_client_by_pipe(i);
-		gsi_ep_info_cfg = ipa_get_gsi_ep_info(type);
-		IPAERR_BOOTUP("for ep %d client is %d gsi_ep_info_cfg=%pK\n",
+		gsi_ep_info_cfg = ipa3_get_gsi_ep_info(type);
+		IPAERR("for ep %d client is %d gsi_ep_info_cfg=%pK\n",
 			i, type, gsi_ep_info_cfg);
 		if (!gsi_ep_info_cfg)
 			continue;
@@ -13775,7 +13012,7 @@ static void ipa_gsi_setup_reg(void)
 	/* setup IPA_ENDP_GSI_CFG_AOS_n reg */
 	for (i = 0; i < ipa3_ctx->ipa_num_pipes; i++) {
 		type = ipa3_get_client_by_pipe(i);
-		gsi_ep_info_cfg = ipa_get_gsi_ep_info(type);
+		gsi_ep_info_cfg = ipa3_get_gsi_ep_info(type);
 		if (!gsi_ep_info_cfg)
 			continue;
 		reg_val = ((gsi_ep_info_cfg->ipa_if_aos << 16) & 0x00FF0000);
@@ -13787,7 +13024,7 @@ static void ipa_gsi_setup_reg(void)
 	/* setup GSI_MAP_EE_n_CH_k_VP_TABLE reg */
 	for (i = 0; i < ipa3_ctx->ipa_num_pipes; i++) {
 		type = ipa3_get_client_by_pipe(i);
-		gsi_ep_info_cfg = ipa_get_gsi_ep_info(type);
+		gsi_ep_info_cfg = ipa3_get_gsi_ep_info(type);
 		if (!gsi_ep_info_cfg)
 			continue;
 		reg_val = i & 0xFF;
@@ -13800,7 +13037,7 @@ static void ipa_gsi_setup_reg(void)
 	/* setup IPA_ENDP_GSI_CFG1_n reg */
 	for (i = 0; i < ipa3_ctx->ipa_num_pipes; i++) {
 		type = ipa3_get_client_by_pipe(i);
-		gsi_ep_info_cfg = ipa_get_gsi_ep_info(type);
+		gsi_ep_info_cfg = ipa3_get_gsi_ep_info(type);
 		if (!gsi_ep_info_cfg)
 			continue;
 		reg_val = (1 << 31) + (1 << 16);
@@ -13832,16 +13069,16 @@ int emulator_load_fws(
 	struct ipa3_hps_dps_areas_info dps_hps_info;
 	int rc;
 
-	IPADBG_BOOTUP("Loading firmware(%pK)\n", firmware);
+	IPADBG("Loading firmware(%pK)\n", firmware);
 
 	if (!firmware) {
-		IPAERR_BOOTUP("firmware pointer passed to function is NULL\n");
+		IPAERR("firmware pointer passed to function is NULL\n");
 		return -EINVAL;
 	}
 
 	/* One program header per FW image: GSI, DPS and HPS */
 	if (firmware->size < (sizeof(*ehdr) + 3 * sizeof(*phdr))) {
-		IPAERR_BOOTUP(
+		IPAERR(
 		    "Missing ELF and Program headers firmware size=%zu\n",
 		    firmware->size);
 		return -EINVAL;
@@ -13852,7 +13089,7 @@ int emulator_load_fws(
 	ipa_assert_on(!ehdr);
 
 	if (ehdr->e_phnum != 3) {
-		IPAERR_BOOTUP("Unexpected number of ELF program headers\n");
+		IPAERR("Unexpected number of ELF program headers\n");
 		return -EINVAL;
 	}
 
@@ -13881,17 +13118,17 @@ int emulator_load_fws(
 	 * Attempt to load IPA HPS FW image
 	 */
 	if (phdr->p_memsz > dps_hps_info.hps_sz) {
-		IPAERR_BOOTUP("Invalid IPA HPS img size memsz=%d hps_size=%u\n",
+		IPAERR("Invalid IPA HPS img size memsz=%d hps_size=%u\n",
 		       phdr->p_memsz, dps_hps_info.hps_sz);
 		return -EINVAL;
 	}
-	IPADBG_BOOTUP("Loading HPS FW\n");
+	IPADBG("Loading HPS FW\n");
 	rc = emulator_load_single_fw(
 		firmware, phdr,
 		dps_hps_info.hps_abs_addr, dps_hps_info.hps_sz);
 	if (rc)
 		return rc;
-	IPADBG_BOOTUP("Loading HPS FW complete\n");
+	IPADBG("Loading HPS FW complete\n");
 
 	--phdr;
 
@@ -13899,17 +13136,17 @@ int emulator_load_fws(
 	 * Attempt to load IPA DPS FW image
 	 */
 	if (phdr->p_memsz > dps_hps_info.dps_sz) {
-		IPAERR_BOOTUP("Invalid IPA DPS img size memsz=%d dps_size=%u\n",
+		IPAERR("Invalid IPA DPS img size memsz=%d dps_size=%u\n",
 		       phdr->p_memsz, dps_hps_info.dps_sz);
 		return -EINVAL;
 	}
-	IPADBG_BOOTUP("Loading DPS FW\n");
+	IPADBG("Loading DPS FW\n");
 	rc = emulator_load_single_fw(
 		firmware, phdr,
 		dps_hps_info.dps_abs_addr, dps_hps_info.dps_sz);
 	if (rc)
 		return rc;
-	IPADBG_BOOTUP("Loading DPS FW complete\n");
+	IPADBG("Loading DPS FW complete\n");
 
 	/*
 	 * Run gsi register setup which is normally done in TZ on
@@ -13925,20 +13162,20 @@ int emulator_load_fws(
 	 * Attempt to load GSI FW image
 	 */
 	if (phdr->p_memsz > gsi_ram_size) {
-		IPAERR_BOOTUP(
+		IPAERR(
 		    "Invalid GSI FW img size memsz=%d gsi_ram_size=%lu\n",
 		    phdr->p_memsz, gsi_ram_size);
 		return -EINVAL;
 	}
-	IPADBG_BOOTUP("Loading GSI FW\n");
+	IPADBG("Loading GSI FW\n");
 	rc = emulator_load_single_fw(
 		firmware, phdr,
 		transport_mem_base + (u32) gsi_offset, gsi_ram_size);
 	if (rc)
 		return rc;
-	IPADBG_BOOTUP("Loading GSI FW complete\n");
+	IPADBG("Loading GSI FW complete\n");
 
-	IPADBG_BOOTUP("IPA FWs (GSI FW, DPS and HPS) loaded successfully\n");
+	IPADBG("IPA FWs (GSI FW, DPS and HPS) loaded successfully\n");
 
 	return 0;
 }
@@ -13968,7 +13205,6 @@ bool ipa3_is_msm_device(void)
 	case IPA_HW_v4_11:
 	case IPA_HW_v5_1:
 	case IPA_HW_v5_2:
-	case IPA_HW_v5_5:
 		return true;
 	default:
 		IPAERR("unknown HW type %d\n", ipa3_ctx->ipa_hw_type);
@@ -14032,7 +13268,7 @@ void ipa3_disable_prefetch(enum ipa_client_type client)
 
 	qmb = ipa3_get_qmb_master_sel(client);
 
-	IPADBG_BOOTUP("disabling prefetch for qmb %d\n", (int)qmb);
+	IPADBG("disabling prefetch for qmb %d\n", (int)qmb);
 
 	ipahal_read_reg_fields(IPA_TX_CFG, &cfg);
 	/* QMB0 (DDR) correlates with TX0, QMB1(PCIE) correlates with TX1 */
@@ -14056,7 +13292,6 @@ struct device *ipa3_get_pdev(void)
 
 	return ipa3_ctx->pdev;
 }
-EXPORT_SYMBOL(ipa3_get_pdev);
 
 /**
  * ipa3_enable_dcd() - enable dynamic clock division on IPA
@@ -14070,13 +13305,6 @@ void ipa3_enable_dcd(void)
 
 	/* recommended values for IPA 3.5 according to IPA HPG */
 	idle_indication_cfg.const_non_idle_enable = false;
-
-	/* GemNOC DDR pre-init touch on clock enable
-	 * Not Applicable on all 5.2 IPA HW targets
-	 */
-	if(ipa3_ctx->gemnoc_ddr_init)
-		idle_indication_cfg.const_non_idle_enable = true;
-
 	idle_indication_cfg.enter_idle_debounce_thresh = 256;
 
 	ipahal_write_reg_fields(IPA_IDLE_INDICATION_CFG,
@@ -14322,7 +13550,7 @@ void __ipa_ntn3_prod_stats_get(struct ipa_ntn3_stats_rx *stats, enum ipa_client_
 	int ch_id, ipa_ep_idx;
 
 	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx == IPA_EP_NOT_ALLOCATED)
 		return;
 	ch_id = ipa3_ctx->ep[ipa_ep_idx].gsi_chan_hdl;
@@ -14347,7 +13575,7 @@ void __ipa_ntn3_cons_stats_get(struct ipa_ntn3_stats_tx *stats, enum ipa_client_
 	int ch_id, ipa_ep_idx;
 
 	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx == IPA_EP_NOT_ALLOCATED)
 		return;
 	ch_id = ipa3_ctx->ep[ipa_ep_idx].gsi_chan_hdl;
@@ -14390,7 +13618,7 @@ void ipa3_eth_get_status(u32 client, int scratch_id,
 	int ipa_ep_idx;
 
 	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-	ipa_ep_idx = ipa_get_ep_mapping(client);
+	ipa_ep_idx = ipa3_get_ep_mapping(client);
 	if (ipa_ep_idx == IPA_EP_NOT_ALLOCATED)
 		return;
 	ch_id = ipa3_ctx->ep[ipa_ep_idx].gsi_chan_hdl;
@@ -14405,7 +13633,6 @@ void ipa3_eth_get_status(u32 client, int scratch_id,
 	case IPA_CLIENT_RTK_ETHERNET_PROD:
 		stats->err = gsi_get_drop_stats(ipa_ep_idx, RTK_GSI_SCRATCH_ID,
 			ch_id);
-		fallthrough;
 	case IPA_CLIENT_RTK_ETHERNET_CONS:
 		stats->wp = gsi_get_refetch_reg(ch_id, false);
 		stats->rp = gsi_get_refetch_reg(ch_id, true);
@@ -14513,7 +13740,7 @@ int ipa_hdrs_hpc_destroy(u32 hdr_hdl)
 
 	result = ipa3_del_hdr_hpc(del_wrapper);
 	if (result || hdr_del->status)
-		IPAERR("ipa_del_hdr failed\n");
+		IPAERR("ipa3_del_hdr failed\n");
 	kfree(del_wrapper);
 
     return result;
@@ -14701,10 +13928,10 @@ int ipa3_send_eogre_info(
 	/*
 	 * Post event to ipacm
 	 */
-	res = ipa_send_msg(&msg_meta, eogre_info, ipa3_eogre_info_free_cb);
+	res = ipa3_send_msg(&msg_meta, eogre_info, ipa3_eogre_info_free_cb);
 
 	if (res) {
-		IPAERR_RL("ipa_send_msg failed: %d\n", res);
+		IPAERR_RL("ipa3_send_msg failed: %d\n", res);
 		kfree(eogre_info);
 		goto done;
 	}
@@ -14714,25 +13941,25 @@ done:
 }
 
 /* Send MHI endpoint info to modem using QMI indication message */
-int ipa_send_mhi_endp_ind_to_modem(void)
+int ipa_send_mhi_ctrl_endp_ind_to_modem(void)
 {
 	struct ipa_endp_desc_indication_msg_v01 req;
 	struct ipa_ep_id_type_v01 *ep_info;
 	int ipa_mhi_prod_ep_idx =
-		ipa_get_ep_mapping(IPA_CLIENT_MHI_LOW_LAT_PROD);
+		ipa3_get_ep_mapping(IPA_CLIENT_MHI_LOW_LAT_PROD);
 	int ipa_mhi_cons_ep_idx =
-		ipa_get_ep_mapping(IPA_CLIENT_MHI_LOW_LAT_CONS);
+		ipa3_get_ep_mapping(IPA_CLIENT_MHI_LOW_LAT_CONS);
 
-	mutex_lock(&ipa3_ctx->lock);
+	mutex_lock(&ipa3_ctx->mhi_lock);
 	/* only modem up and MHI ctrl pipes are ready, then send QMI*/
 	if (!ipa3_ctx->is_modem_up ||
 		ipa3_ctx->mhi_ctrl_state != IPA_MHI_CTRL_SETUP_ALL) {
-		mutex_unlock(&ipa3_ctx->lock);
+		mutex_unlock(&ipa3_ctx->mhi_lock);
 		return 0;
 	}
-	mutex_unlock(&ipa3_ctx->lock);
+	mutex_unlock(&ipa3_ctx->mhi_lock);
 
-	IPADBG("Sending MHI end point indication to modem\n");
+	IPADBG("Sending MHI ctrl end point indication to modem\n");
 	memset(&req, 0, sizeof(struct ipa_endp_desc_indication_msg_v01));
 	req.ep_info_len = 2;
 	req.ep_info_valid = true;
@@ -14751,18 +13978,58 @@ int ipa_send_mhi_endp_ind_to_modem(void)
 	return ipa3_qmi_send_endp_desc_indication(&req);
 }
 
+#ifdef IPA_CLIENT_MHI_COAL_CONS
+int ipa_send_mhi_coal_endp_ind_to_modem(bool check_if_modem_is_up) {
+	struct ipa_endp_desc_indication_msg_v01 req;
+	struct ipa_ep_id_type_v01 *ep_info;
+	int ipa_mhi_coal_ep_idx =
+		ipa3_get_ep_mapping(IPA_CLIENT_MHI_COAL_CONS);
+
+	mutex_lock(&ipa3_ctx->mhi_lock);
+
+	/* check if modem is up if needed. Todo: change to check indication mask*/
+	if (check_if_modem_is_up && !ipa3_ctx->is_modem_up) {
+		IPADBG("modem not ready, is_modem_up = %d\n", ipa3_ctx->is_modem_up);
+		mutex_unlock(&ipa3_ctx->mhi_lock);
+		return 0;
+	}
+
+	/* check if coal pipe is ready, then send QMI*/
+	if (!ipa3_ctx->is_mhi_coal_set) {
+		IPADBG("coal pipe not ready, mhi_coal_set =%d\n",
+			ipa3_ctx->is_mhi_coal_set);
+		mutex_unlock(&ipa3_ctx->mhi_lock);
+		return 0;
+	}
+	mutex_unlock(&ipa3_ctx->mhi_lock);
+
+	IPADBG("Sending MHI coal end point indication to modem\n");
+	memset(&req, 0, sizeof(struct ipa_endp_desc_indication_msg_v01));
+	req.ep_info_len = 1;
+	req.ep_info_valid = true;
+	req.num_eps_valid = true;
+	req.num_eps = 1;
+	ep_info = &req.ep_info[0];
+	ep_info->ep_id = ipa_mhi_coal_ep_idx;
+	ep_info->ic_type = DATA_IC_TYPE_MHI_V01;
+	ep_info->ep_type = DATA_EP_DESC_TYPE_RSC_PROD_V01;
+	ep_info->ep_status = DATA_EP_STATUS_CONNECTED_V01;
+	return ipa3_qmi_send_endp_desc_indication(&req);
+}
+EXPORT_SYMBOL(ipa_send_mhi_coal_endp_ind_to_modem);
+#endif
+
 void ipa3_update_mhi_ctrl_state(u8 state, bool set)
 {
-	mutex_lock(&ipa3_ctx->lock);
+	mutex_lock(&ipa3_ctx->mhi_lock);
 	if (set)
 		ipa3_ctx->mhi_ctrl_state |= state;
 	else
 		ipa3_ctx->mhi_ctrl_state &= ~state;
-	mutex_unlock(&ipa3_ctx->lock);
-	ipa_send_mhi_endp_ind_to_modem();
+	mutex_unlock(&ipa3_ctx->mhi_lock);
+	ipa_send_mhi_ctrl_endp_ind_to_modem();
 }
 EXPORT_SYMBOL(ipa3_update_mhi_ctrl_state);
-
 /**
  * ipa3_setup_uc_act_tbl() - IPA setup uc_act_tbl
  *
@@ -14781,12 +14048,12 @@ int ipa3_setup_uc_act_tbl(void)
 
 	/* IPA version check */
 	if (ipa3_ctx->ipa_hw_type < IPA_HW_v4_5) {
-		IPAERR_BOOTUP("Not support!\n");
+		IPAERR("Not support!\n");
 		return -EPERM;
 	}
 
 	if (ipa3_ctx->uc_act_tbl_valid) {
-		IPAERR_BOOTUP(" already allocate uC act tbl\n");
+		IPAERR(" already allocate uC act tbl\n");
 		return -EEXIST;
 	}
 
@@ -14844,13 +14111,13 @@ static void ipa3_socksv5_msg_free_cb(void *buff, u32 len, u32 type)
 }
 
 /**
- * ipa_add_socksv5_conn() - IPA add socksv5_conn
+ * ipa3_add_socksv5_conn() - IPA add socksv5_conn
  *
  * Returns:	0 on success, negative on failure
  *
  * Note:	Should not be called from atomic context
  */
-int ipa_add_socksv5_conn(struct ipa_socksv5_info *info)
+int ipa3_add_socksv5_conn(struct ipa_socksv5_info *info)
 {
 	int res = 0;
 	void *rp_va, *wp_va;
@@ -14945,9 +14212,9 @@ int ipa_add_socksv5_conn(struct ipa_socksv5_info *info)
 	msg_meta.msg_type = IPA_SOCKV5_ADD;
 	msg_meta.msg_len = sizeof(struct ipa_socksv5_msg);
 	/* post event to ipacm*/
-	res = ipa_send_msg(&msg_meta, socksv5_msg, ipa3_socksv5_msg_free_cb);
+	res = ipa3_send_msg(&msg_meta, socksv5_msg, ipa3_socksv5_msg_free_cb);
 	if (res) {
-		IPAERR_RL("ipa_send_msg failed: %d\n", res);
+		IPAERR_RL("ipa3_send_msg failed: %d\n", res);
 		kfree(socksv5_msg);
 		goto error;
 	}
@@ -14985,32 +14252,14 @@ error:
 	return res;
 }
 
-void ipa3_default_evict_register( void )
-{
-	struct ipahal_reg_coal_evict_lru evict_lru;
-
-	if ( ipa3_ctx->ipa_hw_type >= IPA_HW_v4_5
-		 &&
-		 ipa3_ctx->set_evict_reg == false )
-	{
-		ipa3_ctx->set_evict_reg = true;
-
-		IPADBG("Setting COAL eviction register with default values\n");
-
-		ipa3_get_default_evict_values(&evict_lru);
-
-		ipahal_write_reg_fields(IPA_COAL_EVICT_LRU, &evict_lru);
-	}
-}
-
 /**
- * ipa_del_socksv5_conn() - IPA add socksv5_conn
+ * ipa3_del_socksv5_conn() - IPA add socksv5_conn
  *
  * Returns:	0 on success, negative on failure
  *
  * Note:	Should not be called from atomic context
  */
-int ipa_del_socksv5_conn(uint32_t handle)
+int ipa3_del_socksv5_conn(uint32_t handle)
 {
 	int res = 0;
 	void *rp_va;
@@ -15081,10 +14330,10 @@ int ipa_del_socksv5_conn(uint32_t handle)
 	memcpy(socksv5_handle, &handle, sizeof(handle));
 	msg_meta.msg_type = IPA_SOCKV5_DEL;
 	msg_meta.msg_len = sizeof(uint32_t);
-	res = ipa_send_msg(&msg_meta, socksv5_handle,
+	res = ipa3_send_msg(&msg_meta, socksv5_handle,
 		ipa3_socksv5_msg_free_cb);
 	if (res) {
-		IPAERR_RL("ipa_send_msg failed: %d\n", res);
+		IPAERR_RL("ipa3_send_msg failed: %d\n", res);
 		kfree(socksv5_handle);
 	}
 
@@ -15092,3 +14341,139 @@ error:
 	mutex_unlock(&ipa3_ctx->act_tbl_lock);
 	return res;
 }
+
+#ifdef IPA_FLT_EXT_MPLS_GRE_GENERAL
+/*
+ * *** IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT ***
+ *
+ * NOTE WELL:
+ *
+ * The three dimensions below line up with the enums:
+ *
+ *             enum ipa_data_flow_type
+ *             enum ipa_ip_type
+ *             enum ipa_exception_type
+ *
+ * respectively.  When additions and/or subtractions are made to the
+ * enum values, please make sure to re-align the array below to
+ * reflect the new ordering
+ *
+ * *** IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT ***
+ */
+static ipa_fld_wid_off_t mpls_v4_outer[FLOW_MAX][IPA_IP_MAX][FIELD_MAX] = {
+	/* FLOW_UPLINK */
+	{
+		/* IPA_IP_v4 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_UL_OETH_I4_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_UL_OETH_I4_ETHER_TYPE_OFFSET },
+		},
+		/* IPA_IP_v6 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_UL_OETH_I6_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_UL_OETH_I6_ETHER_TYPE_OFFSET },
+		},
+	},
+	/* FLOW_DOWNLINK */
+	{
+		/* IPA_IP_v4 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_DL_O4_I4_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O4_I4_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O4_I4_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O4_I4_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O4_I4_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_DL_O4_I4_ETHER_TYPE_OFFSET },
+		},
+		/* IPA_IP_v6 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_DL_O4_I6_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O4_I6_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O4_I6_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O4_I6_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O4_I6_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_DL_O4_I6_ETHER_TYPE_OFFSET },
+		},
+	},
+};
+
+/*
+ * *** IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT ***
+ *
+ * NOTE WELL:
+ *
+ * The three dimensions below line up with the enums:
+ *
+ *             enum ipa_data_flow_type
+ *             enum ipa_ip_type
+ *             enum ipa_exception_type
+ *
+ * respectively.  When additions and/or subtractions are made to the
+ * enum values, please make sure to re-align the array below to
+ * reflect the new ordering
+ *
+ * *** IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT !!! IMPORTANT ***
+ */
+static ipa_fld_wid_off_t mpls_v6_outer[FLOW_MAX][IPA_IP_MAX][FIELD_MAX] = {
+	/* FLOW_UPLINK */
+	{
+		/* IPA_IP_v4 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_UL_OETH_I4_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I4_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_UL_OETH_I4_ETHER_TYPE_OFFSET },
+		},
+		/* IPA_IP_v6 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_UL_OETH_I6_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_UL_OETH_I6_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_UL_OETH_I6_ETHER_TYPE_OFFSET },
+		},
+	},
+	/* FLOW_DOWNLINK */
+	{
+		/* IPA_IP_v4 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_DL_O6_I4_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O6_I4_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O6_I4_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O6_I4_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O6_I4_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_DL_O6_I4_ETHER_TYPE_OFFSET },
+		},
+		/* IPA_IP_v6 */
+		{
+			/* FIELD_IP_PROTOCOL */ { ONE_BYTE, MPLS_DL_O6_I6_IP_PROTOCOL_OFFSET },
+			/* FIELD_TCP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O6_I6_TCP_SRC_PORT_OFFSET },
+			/* FIELD_TCP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O6_I6_TCP_DST_PORT_OFFSET },
+			/* FIELD_UDP_SRC_PORT*/ { TWO_BYTE, MPLS_DL_O6_I6_UDP_SRC_PORT_OFFSET },
+			/* FIELD_UDP_DST_PORT*/ { TWO_BYTE, MPLS_DL_O6_I6_UDP_DST_PORT_OFFSET },
+			/* FIELD_ETHER_TYPE  */ { TWO_BYTE, MPLS_DL_O6_I6_ETHER_TYPE_OFFSET },
+		},
+	},
+};
+
+ipa_fld_wid_off_t* get_mpls_v4_outer(enum ipa_data_flow_type flow, enum ipa_ip_type ip, enum ipa_exception_type ex)
+{
+	return &(mpls_v4_outer[flow][ip][ex]);
+}
+
+ipa_fld_wid_off_t* get_mpls_v6_outer(enum ipa_data_flow_type flow, enum ipa_ip_type ip, enum ipa_exception_type ex)
+{
+	return &(mpls_v6_outer[flow][ip][ex]);
+}
+#endif

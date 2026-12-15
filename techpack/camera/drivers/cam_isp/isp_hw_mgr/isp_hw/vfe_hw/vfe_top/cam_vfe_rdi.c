@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/slab.h>
@@ -14,6 +14,7 @@
 #include "cam_cdm_util.h"
 #include "cam_irq_controller.h"
 #include "cam_tasklet_util.h"
+#include "cam_cpas_api.h"
 
 struct cam_vfe_mux_rdi_data {
 	void __iomem                                *mem_base;
@@ -35,8 +36,8 @@ struct cam_vfe_mux_rdi_data {
 	spinlock_t                            spin_lock;
 
 	enum cam_isp_hw_sync_mode          sync_mode;
-	struct timespec64                     sof_ts;
-	struct timespec64                     error_ts;
+	struct timeval                     sof_ts;
+	struct timeval                     error_ts;
 };
 
 static int cam_vfe_rdi_get_evt_payload(
@@ -178,7 +179,9 @@ static int cam_vfe_rdi_err_irq_top_half(
 			th_payload->evt_status_arr[1]);
 		CAM_ERR(CAM_ISP, "Stopping further IRQ processing from vfe=%d",
 			rdi_node->hw_intf->hw_idx);
-		cam_irq_controller_disable_all(
+		cam_irq_controller_disable_irq(rdi_priv->vfe_irq_controller,
+			rdi_priv->irq_err_handle);
+		cam_irq_controller_clear_and_mask(evt_id,
 			rdi_priv->vfe_irq_controller);
 		error_flag = true;
 	}
@@ -196,8 +199,8 @@ static int cam_vfe_rdi_err_irq_top_half(
 	if (error_flag) {
 		rdi_priv->error_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		rdi_priv->error_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		rdi_priv->error_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 	}
 
 	for (i = 0; i < th_payload->num_registers; i++)
@@ -321,8 +324,7 @@ static int cam_vfe_rdi_resource_start(
 			cam_vfe_rdi_err_irq_top_half,
 			rdi_res->bottom_half_handler,
 			rdi_res->tasklet_info,
-			&tasklet_bh_api,
-			CAM_IRQ_EVT_GROUP_0);
+			&tasklet_bh_api);
 		if (rsrc_data->irq_err_handle < 1) {
 			CAM_ERR(CAM_ISP, "Error IRQ handle subscribe failure");
 			rc = -ENOMEM;
@@ -350,8 +352,7 @@ static int cam_vfe_rdi_resource_start(
 			rdi_res->top_half_handler,
 			rdi_res->bottom_half_handler,
 			rdi_res->tasklet_info,
-			&tasklet_bh_api,
-			CAM_IRQ_EVT_GROUP_0);
+			&tasklet_bh_api);
 		if (rsrc_data->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "IRQ handle subscribe failure");
 			rc = -ENOMEM;
@@ -360,9 +361,9 @@ static int cam_vfe_rdi_resource_start(
 	}
 
 	rsrc_data->sof_ts.tv_sec = 0;
-	rsrc_data->sof_ts.tv_nsec = 0;
+	rsrc_data->sof_ts.tv_usec = 0;
 	rsrc_data->error_ts.tv_sec = 0;
-	rsrc_data->error_ts.tv_nsec = 0;
+	rsrc_data->error_ts.tv_usec = 0;
 
 	CAM_DBG(CAM_ISP, "Start RDI %d",
 		rdi_res->res_id - CAM_ISP_HW_VFE_IN_RDI0);
@@ -473,7 +474,6 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 	struct cam_vfe_mux_rdi_data         *rdi_priv;
 	struct cam_vfe_top_irq_evt_payload  *payload;
 	struct cam_isp_hw_event_info         evt_info;
-	struct cam_isp_hw_error_event_info	 err_evt_info;
 	uint32_t                             irq_status0;
 	uint32_t                             irq_status1;
 	uint32_t                             irq_rdi_status;
@@ -496,7 +496,6 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 	irq_status0 = payload->irq_reg_val[CAM_IFE_IRQ_CAMIF_REG_STATUS0];
 	irq_status1 = payload->irq_reg_val[CAM_IFE_IRQ_CAMIF_REG_STATUS1];
 
-	evt_info.hw_type  = CAM_ISP_HW_TYPE_VFE;
 	evt_info.hw_idx   = rdi_node->hw_intf->hw_idx;
 	evt_info.res_id   = rdi_node->res_id;
 	evt_info.res_type = rdi_node->res_type;
@@ -507,8 +506,8 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 		CAM_DBG(CAM_ISP, "Received SOF");
 		rdi_priv->sof_ts.tv_sec =
 			payload->ts.mono_time.tv_sec;
-		rdi_priv->sof_ts.tv_nsec =
-			payload->ts.mono_time.tv_nsec;
+		rdi_priv->sof_ts.tv_usec =
+			payload->ts.mono_time.tv_usec;
 		if (rdi_priv->event_cb)
 			rdi_priv->event_cb(rdi_priv->priv,
 				CAM_ISP_HW_EVENT_SOF, (void *)&evt_info);
@@ -536,7 +535,7 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 		ktime_get_boottime_ts64(&ts);
 		CAM_INFO(CAM_ISP,
 			"current monotonic time stamp seconds %lld:%lld",
-			ts.tv_sec, ts.tv_nsec);
+			ts.tv_sec, ts.tv_nsec/1000);
 
 		cam_vfe_rdi_cpas_reg_dump(rdi_priv);
 
@@ -545,9 +544,9 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 		CAM_INFO(CAM_ISP,
 			"ERROR time %lld:%lld SOF %lld:%lld",
 			rdi_priv->error_ts.tv_sec,
-			rdi_priv->error_ts.tv_nsec,
+			rdi_priv->error_ts.tv_usec,
 			rdi_priv->sof_ts.tv_sec,
-			rdi_priv->sof_ts.tv_nsec);
+			rdi_priv->sof_ts.tv_usec);
 
 		if (irq_rdi_status &
 			rdi_priv->rdi_irq_status->rdi0_overflow_mask) {
@@ -566,12 +565,14 @@ static int cam_vfe_rdi_handle_irq_bottom_half(void *handler_priv,
 			evt_info.res_id = CAM_ISP_IFE_OUT_RES_RDI_3;
 			}
 
-		err_evt_info.err_type = CAM_VFE_IRQ_STATUS_OVERFLOW;
-		evt_info.event_data = (void *)&err_evt_info;
 		if (rdi_priv->event_cb)
 			rdi_priv->event_cb(rdi_priv->priv,
 			CAM_ISP_HW_EVENT_ERROR,
 			(void *)&evt_info);
+
+		cam_cpas_get_camnoc_fifo_fill_level_info(
+			soc_private->cpas_version,
+			soc_private->cpas_handle);
 		cam_cpas_log_votes();
 	}
 end:

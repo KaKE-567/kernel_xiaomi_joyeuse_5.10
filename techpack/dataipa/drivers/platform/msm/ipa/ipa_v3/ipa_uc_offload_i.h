@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- *
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _IPA_UC_OFFLOAD_I_H_
 #define _IPA_UC_OFFLOAD_I_H_
 
-#include "ipa.h"
+#include <linux/ipa.h>
 #include "ipa_i.h"
 
 /*
@@ -30,7 +28,7 @@
 #define MAX_NTN_CHANNELS 2
 #define MAX_11AD_CHANNELS 5
 #define MAX_WDI2_CHANNELS 2
-#define MAX_WDI3_CHANNELS 3
+#define MAX_WDI3_CHANNELS 4
 #define MAX_MHIP_CHANNELS 4
 #define MAX_USB_CHANNELS 2
 
@@ -71,7 +69,6 @@ enum ipa3_hw_features {
 	IPA_HW_FEATURE_ZIP		=	0x4,
 	IPA_HW_FEATURE_NTN		=	0x5,
 	IPA_HW_FEATURE_OFFLOAD		=	0x6,
-	IPA_HW_FEATURE_RTP		=	0x8,
 	IPA_HW_FEATURE_MAX		=	IPA_HW_NUM_FEATURES
 };
 
@@ -187,12 +184,8 @@ enum ipa3_hw_errors {
  * The shared memory is used for communication between IPA HW and CPU.
  */
 struct IpaHwSharedMemCommonMapping_t {
-#ifdef CONFIG_IPA_RTP
-	u16  cmdOp;
-#else
 	u8  cmdOp;
 	u8  reserved_01;
-#endif
 	u16 reserved_03_02;
 	u32 cmdParams;
 	u32 cmdParams_hi;
@@ -350,7 +343,7 @@ enum ipa3_hw_ntn_channel_errors {
 
 
 /**
- * struct uc_channel_setup_cmd_hw_ntn  - Ntn setup command data
+ * struct Ipa3HwNtnSetUpCmdData_t  - Ntn setup command data
  * @ring_base_pa: physical address of the base of the Tx/Rx NTN
  *  ring
  * @buff_pool_base_pa: physical address of the base of the Tx/Rx
@@ -365,7 +358,7 @@ enum ipa3_hw_ntn_channel_errors {
  * @data_buff_size: size of the each data buffer allocated in
  *  DDR
  */
-struct uc_channel_setup_cmd_hw_ntn {
+struct Ipa3HwNtnSetUpCmdData_t {
 	u32 ring_base_pa;
 	u32 buff_pool_base_pa;
 	u16 ntn_ring_size;
@@ -381,12 +374,12 @@ struct uc_channel_setup_cmd_hw_ntn {
 } __packed;
 
 /**
- * struct uc_channel_teardown_cmd_hw_ntn - Structure holding the
+ * struct Ipa3HwNtnCommonChCmdData_t - Structure holding the
  * parameters for Ntn Tear down command data params
  *
  *@ipa_pipe_number: IPA pipe number. This could be Tx or an Rx pipe
  */
-union uc_channel_teardown_cmd_hw_ntn {
+union Ipa3HwNtnCommonChCmdData_t {
 	struct IpaHwNtnCommonChCmdParams_t {
 		u32  ipa_pipe_number :8;
 		u32  reserved        :24;
@@ -462,8 +455,8 @@ struct Ipa3HwStatsNTNInfoData_t {
  * the offload commands from CPU
  * @IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_SET_UP : Command to set up
  * Offload protocol's Tx/Rx Path
- * @IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_TEAR_DOWN : Command to tear
- * down Offload protocol's Tx/ Rx Path
+ * @IPA_CPU_2_HW_CMD_OFFLOAD_TEAR_DOWN : Command to tear down
+ * Offload protocol's Tx/ Rx Path
  * @IPA_CPU_2_HW_CMD_PERIPHERAL_INIT :Command to initialize peripheral
  * @IPA_CPU_2_HW_CMD_PERIPHERAL_DEINIT : Command to deinitialize peripheral
  * @IPA_CPU_2_HW_CMD_OFFLOAD_STATS_ALLOC: Command to start the
@@ -476,7 +469,7 @@ struct Ipa3HwStatsNTNInfoData_t {
 enum ipa_cpu_2_hw_offload_commands {
 	IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_SET_UP  =
 		FEATURE_ENUM_VAL(IPA_HW_FEATURE_OFFLOAD, 1),
-	IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_TEAR_DOWN =
+	IPA_CPU_2_HW_CMD_OFFLOAD_TEAR_DOWN =
 		FEATURE_ENUM_VAL(IPA_HW_FEATURE_OFFLOAD, 2),
 	IPA_CPU_2_HW_CMD_PERIPHERAL_INIT =
 		FEATURE_ENUM_VAL(IPA_HW_FEATURE_OFFLOAD, 3),
@@ -561,8 +554,7 @@ enum ipa3_hw_2_cpu_offload_cmd_resp_status {
 };
 
 /**
- * struct uc_channel_setup_cmd_hw_11ad  - 11ad setup channel
- * command data
+ * struct IpaHw11adSetupCmdData_t  - 11ad setup channel command data
  * @dir: Direction RX/TX
  * @wifi_ch: 11ad peripheral pipe number
  * @gsi_ch: GSI Channel number
@@ -570,7 +562,7 @@ enum ipa3_hw_2_cpu_offload_cmd_resp_status {
  * @wifi_hp_addr_lsb: Head/Tail pointer absolute address
  * @wifi_hp_addr_msb: Head/Tail pointer absolute address
  */
-struct uc_channel_setup_cmd_hw_11ad {
+struct IpaHw11adSetupCmdData_t {
 	u8 dir;
 	u8 wifi_ch;
 	u8 gsi_ch;
@@ -581,13 +573,12 @@ struct uc_channel_setup_cmd_hw_11ad {
 
 
 /**
- * struct uc_channel_teardown_cmd_hw_11ad - 11ad tear down
- * channel command data
+ * struct IpaHw11adCommonChCmdData_t - 11ad tear down channel command data
  * @gsi_ch: GSI Channel number
  * @reserved_0: padding
  * @reserved_1: padding
  */
-struct uc_channel_teardown_cmd_hw_11ad {
+struct IpaHw11adCommonChCmdData_t {
 	u8 gsi_ch;
 	u8 reserved_0;
 	u16 reserved_1;
@@ -612,26 +603,24 @@ struct IpaHw11adDeinitCmdData_t {
 } __packed;
 
 /**
- * struct uc_channel_setup_cmd_hw_rtk  - rtk setup channel
- * command data
+ * struct IpaHwRtkSetupCmdData_t  - rlk setup channel command data
  * @dir: Direction RX/TX
  * @gsi_ch: GSI Channel number
  * @reserved: 16 bytes padding
  */
-struct uc_channel_setup_cmd_hw_rtk {
+struct IpaHwRtkSetupCmdData_t {
 	uint8_t dir;
 	uint8_t gsi_ch;
 	uint16_t reserved;
 } __packed;
 
 /**
- * struct uc_channel_teardown_cmd_hw_rtk - rtk tear down channel
- * command data
+ * struct IpaHwRtkCommonChCmdData - rtk tear down channel command data
  * @gsi_ch: GSI Channel number
  * @reserved_0: padding
  * @reserved_1: padding
  */
-struct uc_channel_teardown_cmd_hw_rtk {
+struct IpaHwRtkCommonChCmdData_t {
 	uint8_t gsi_ch;
 	uint8_t reserved_0;
 	uint16_t reserved_1;
@@ -656,14 +645,13 @@ struct IpaHwAQCDeinitCmdData_t {
 } __packed;
 
 /**
- * struct uc_channel_setup_cmd_hw_aqc - AQC setup channel
- * command data
+ * struct IpaHwAQCSetupCmdData_t - AQC setup channel command data
  * @dir: Direction RX/TX
  * @aqc_ch: aqc channel number
  * @gsi_ch: GSI Channel number
  * @reserved: 8 bytes padding
  */
-struct uc_channel_setup_cmd_hw_aqc {
+struct IpaHwAQCSetupCmdData_t {
 	u8 dir;
 	u8 aqc_ch;
 	u8 gsi_ch;
@@ -671,34 +659,33 @@ struct uc_channel_setup_cmd_hw_aqc {
 } __packed;
 
 /**
- * struct uc_channel_teardown_cmd_hw_aqc - AQC tear down channel
- * command data
+ * struct IpaHwAQCCommonChCmdData_t - AQC tear down channel command data
  * @gsi_ch: GSI Channel number
  * @reserved_0: padding
  * @reserved_1: padding
  */
-struct uc_channel_teardown_cmd_hw_aqc {
+struct IpaHwAQCCommonChCmdData_t {
 	u8 gsi_ch;
 	u8 reserved_0;
 	u16 reserved_1;
 } __packed;
 
 /**
- * struct uc_channel_setup_cmd_hw  - Structure holding the
- * parameters for IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_SET_UP
+ * struct IpaHwSetUpCmd  - Structure holding the parameters
+ * for IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_SET_UP
  *
  *
  */
-union uc_channel_setup_cmd_hw {
-	struct uc_channel_setup_cmd_hw_ntn ntn_params;
-	struct uc_channel_setup_cmd_hw_aqc aqc_params;
-	struct uc_channel_setup_cmd_hw_11ad w11ad_params;
-	struct uc_channel_setup_cmd_hw_rtk rtk_params;
+union IpaHwSetUpCmd {
+	struct Ipa3HwNtnSetUpCmdData_t NtnSetupCh_params;
+	struct IpaHwAQCSetupCmdData_t AqcSetupCh_params;
+	struct IpaHw11adSetupCmdData_t W11AdSetupCh_params;
+	struct IpaHwRtkSetupCmdData_t RtkSetupCh_params;
 } __packed;
 
 struct IpaHwOffloadSetUpCmdData_t {
 	u8 protocol;
-	union uc_channel_setup_cmd_hw SetupCh_params;
+	union IpaHwSetUpCmd SetupCh_params;
 } __packed;
 
 struct IpaCommonMonitoringParams_t {
@@ -745,25 +732,25 @@ struct IpaBwMonitoring_t {
 
 struct IpaHwOffloadSetUpCmdData_t_v4_0 {
 	u32 protocol;
-	union uc_channel_setup_cmd_hw SetupCh_params;
+	union IpaHwSetUpCmd SetupCh_params;
 } __packed;
 
 /**
- * struct uc_channel_teardown_cmd_hw  - Structure holding the
- * parameters for IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_TEAR_DOWN
+ * struct IpaHwCommonChCmd  - Structure holding the parameters
+ * for IPA_CPU_2_HW_CMD_OFFLOAD_TEAR_DOWN
  *
  *
  */
-union uc_channel_teardown_cmd_hw {
-	union uc_channel_teardown_cmd_hw_ntn ntn_params;
-	struct uc_channel_teardown_cmd_hw_aqc aqc_params;
-	struct uc_channel_teardown_cmd_hw_rtk rtk_params;
-	struct uc_channel_teardown_cmd_hw_11ad w11ad_params;
+union IpaHwCommonChCmd {
+	union Ipa3HwNtnCommonChCmdData_t NtnCommonCh_params;
+	struct IpaHwAQCCommonChCmdData_t AqcCommonCh_params;
+	struct IpaHwRtkCommonChCmdData_t RtkCommonCh_params;
+	struct IpaHw11adCommonChCmdData_t W11AdCommonCh_params;
 } __packed;
 
 struct IpaHwOffloadCommonChCmdData_t {
 	u8 protocol;
-	union uc_channel_teardown_cmd_hw CommonCh_params;
+	union IpaHwCommonChCmd CommonCh_params;
 } __packed;
 
 enum EVENT_2_CPU_OPCODE {
@@ -828,7 +815,7 @@ struct eventElement_t {
 
 struct IpaHwOffloadCommonChCmdData_t_v4_0 {
 	u32 protocol;
-	union uc_channel_teardown_cmd_hw CommonCh_params;
+	union IpaHwCommonChCmd CommonCh_params;
 } __packed;
 
 

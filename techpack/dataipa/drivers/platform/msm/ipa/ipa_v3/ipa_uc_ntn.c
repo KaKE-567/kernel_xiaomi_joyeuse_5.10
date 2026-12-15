@@ -194,7 +194,7 @@ static int ipa3_uc_send_ntn_setup_pipe_cmd(
 	int ipa_ep_idx;
 	int result = 0;
 	struct ipa_mem_buffer cmd;
-	struct uc_channel_setup_cmd_hw_ntn *Ntn_params;
+	struct Ipa3HwNtnSetUpCmdData_t *Ntn_params;
 	struct IpaHwOffloadSetUpCmdData_t *cmd_data;
 	struct IpaHwOffloadSetUpCmdData_t_v4_0 *cmd_data_v4_0;
 
@@ -237,11 +237,11 @@ static int ipa3_uc_send_ntn_setup_pipe_cmd(
 		cmd_data_v4_0 = (struct IpaHwOffloadSetUpCmdData_t_v4_0 *)
 			cmd.base;
 		cmd_data_v4_0->protocol = IPA_HW_PROTOCOL_ETH;
-		Ntn_params = &cmd_data_v4_0->SetupCh_params.ntn_params;
+		Ntn_params = &cmd_data_v4_0->SetupCh_params.NtnSetupCh_params;
 	} else {
 		cmd_data = (struct IpaHwOffloadSetUpCmdData_t *)cmd.base;
 		cmd_data->protocol = IPA_HW_PROTOCOL_ETH;
-		Ntn_params = &cmd_data->SetupCh_params.ntn_params;
+		Ntn_params = &cmd_data->SetupCh_params.NtnSetupCh_params;
 	}
 
 	if (ntn_info->smmu_enabled) {
@@ -310,7 +310,7 @@ static int ipa3_smmu_map_uc_ntn_pipes(struct ipa_ntn_setup_info *params,
 		ipa3_ctx->uc_ntn_ctx.ntn_reg_base_ptr_pa_rd =
 			rounddown(params->ntn_reg_base_ptr_pa,
 			PAGE_SIZE);
-		IPADBG(" %s ntn_reg_base_ptr_pa regs 0X%0llx smmu_mapped %d\n",
+		IPADBG(" %s ntn_reg_base_ptr_pa regs 0X%0x smmu_mapped %d\n",
 			map ? "map" : "unmap",
 			(unsigned long long)
 			ipa3_ctx->uc_ntn_ctx.ntn_reg_base_ptr_pa_rd,
@@ -395,14 +395,13 @@ static int ipa3_smmu_map_uc_ntn_pipes(struct ipa_ntn_setup_info *params,
 				IPAERR("Fail to map 0x%llx\n", iova);
 		} else {
 			result = iommu_unmap(smmu_domain, iova_p, size_p);
-			if (result != params->data_buff_size)
+			if (result != size_p) {
 				IPAERR("Fail to unmap 0x%llx\n", iova);
-		}
-		if (result) {
-			if (params->smmu_enabled)
-				goto fail_map_data_buff_smmu_enabled;
-			else
-				goto fail_map_data_buff_smmu_disabled;
+				if (params->smmu_enabled)
+					goto fail_map_data_buff_smmu_enabled;
+				else
+					goto fail_map_data_buff_smmu_disabled;
+			}
 		}
 	}
 	return 0;
@@ -601,7 +600,7 @@ int ipa3_tear_down_uc_offload_pipes(int ipa_ep_idx_ul,
 	struct ipa3_ep_context *ep_ul, *ep_dl;
 	struct IpaHwOffloadCommonChCmdData_t *cmd_data;
 	struct IpaHwOffloadCommonChCmdData_t_v4_0 *cmd_data_v4_0;
-	union uc_channel_teardown_cmd_hw_ntn *tear;
+	union Ipa3HwNtnCommonChCmdData_t *tear;
 	int result = 0;
 
 	IPADBG("ep_ul = %d\n", ipa_ep_idx_ul);
@@ -650,11 +649,11 @@ int ipa3_tear_down_uc_offload_pipes(int ipa_ep_idx_ul,
 		cmd_data_v4_0 = (struct IpaHwOffloadCommonChCmdData_t_v4_0 *)
 			cmd.base;
 		cmd_data_v4_0->protocol = IPA_HW_PROTOCOL_ETH;
-		tear = &cmd_data_v4_0->CommonCh_params.ntn_params;
+		tear = &cmd_data_v4_0->CommonCh_params.NtnCommonCh_params;
 	} else {
 		cmd_data = (struct IpaHwOffloadCommonChCmdData_t *)cmd.base;
 		cmd_data->protocol = IPA_HW_PROTOCOL_ETH;
-		tear = &cmd_data->CommonCh_params.ntn_params;
+		tear = &cmd_data->CommonCh_params.NtnCommonCh_params;
 	}
 
 	/* teardown the DL pipe */
@@ -668,7 +667,7 @@ int ipa3_tear_down_uc_offload_pipes(int ipa_ep_idx_ul,
 	IPADBG("dl client (ep: %d) disconnected\n", ipa_ep_idx_dl);
 	tear->params.ipa_pipe_number = ipa_ep_idx_dl;
 	result = ipa3_uc_send_cmd((u32)(cmd.phys_base),
-				IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_TEAR_DOWN,
+				IPA_CPU_2_HW_CMD_OFFLOAD_TEAR_DOWN,
 				IPA_HW_2_CPU_OFFLOAD_CMD_STATUS_SUCCESS,
 				false, 10*HZ);
 	if (result) {
@@ -689,7 +688,7 @@ int ipa3_tear_down_uc_offload_pipes(int ipa_ep_idx_ul,
 
 	tear->params.ipa_pipe_number = ipa_ep_idx_ul;
 	result = ipa3_uc_send_cmd((u32)(cmd.phys_base),
-				IPA_CPU_2_HW_CMD_OFFLOAD_CHANNEL_TEAR_DOWN,
+				IPA_CPU_2_HW_CMD_OFFLOAD_TEAR_DOWN,
 				IPA_HW_2_CPU_OFFLOAD_CMD_STATUS_SUCCESS,
 				false, 10*HZ);
 	if (result) {

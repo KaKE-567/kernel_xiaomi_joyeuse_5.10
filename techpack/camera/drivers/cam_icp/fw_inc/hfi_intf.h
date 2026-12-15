@@ -1,16 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _HFI_INTF_H_
 #define _HFI_INTF_H_
 
 #include <linux/types.h>
-
-#define HFI_CMD_Q_MINI_DUMP_SIZE_IN_BYTES      4096
-#define HFI_MSG_Q_MINI_DUMP_SIZE_IN_BYTES      4096
 
 /**
  * struct hfi_mem
@@ -37,7 +33,6 @@ struct hfi_mem {
  * @qdss: qdss mapped memory for fw
  * @io_mem: io memory info
  * @io_mem2: 2nd io memory info
- * @fw_uncached: FW uncached region info
  */
 struct hfi_mem_info {
 	struct hfi_mem qtbl;
@@ -50,7 +45,6 @@ struct hfi_mem_info {
 	struct hfi_mem qdss;
 	struct hfi_mem io_mem;
 	struct hfi_mem io_mem2;
-	struct hfi_mem fw_uncached;
 };
 
 /**
@@ -65,19 +59,6 @@ struct hfi_ops {
 	void __iomem *(*iface_addr)(void *data);
 };
 
-/**
- * struct hfi_mini_dump_info
- * @cmd_q: cmd queue
- * @msg_q: msg queue
- * @msg_q_state: msg queue state
- * @cmd_q_state: cmd queue state
- */
-struct hfi_mini_dump_info {
-	uint32_t       cmd_q[HFI_CMD_Q_MINI_DUMP_SIZE_IN_BYTES];
-	uint32_t       msg_q[HFI_MSG_Q_MINI_DUMP_SIZE_IN_BYTES];
-	bool           msg_q_state;
-	bool           cmd_q_state;
-};
 /**
  * hfi_write_cmd() - function for hfi write
  * @cmd_ptr: pointer to command data for hfi write
@@ -143,12 +124,6 @@ int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl);
 int hfi_set_fw_dump_level(uint32_t lvl);
 
 /**
- * hfi_send_freq_info() - set firmware dump level
- * @freq: icp freq
- */
-int hfi_send_freq_info(int32_t freq);
-
-/**
  * hfi_enable_ipe_bps_pc() - Enable interframe pc
  * Host sends a command to firmware to enable interframe
  * power collapse for IPE and BPS hardware.
@@ -183,14 +158,8 @@ int cam_hfi_resume(struct hfi_mem_info *hfi_mem);
 
 /**
  * cam_hfi_queue_dump() - utility function to dump hfi queues
- * @dump_queue_data: if set dumps queue contents
- *
  */
-void cam_hfi_queue_dump(bool dump_queue_data);
+void cam_hfi_queue_dump(void);
 
-/**
- * cam_hfi_mini_dump() - utility function for mini dump
- */
-void cam_hfi_mini_dump(struct hfi_mini_dump_info *dst);
 
 #endif /* _HFI_INTF_H_ */

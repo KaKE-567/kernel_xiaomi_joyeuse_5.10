@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2018, 2021 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/platform_device.h>
@@ -9,13 +8,7 @@
 #include <linux/module.h>
 #include <linux/of_device.h>
 #include <soc/snd_event.h>
-#include <dsp/audio_notifier.h>
-
-#define BROADCAST_MASTER_EVENT 1
-#define BROADCAST_SUBSYSTEM_EVENT 0
-
-#define SND_EVENT_MASTER_OPS_V1 1
-#define SND_EVENT_MASTER_OPS_V2 2
+#include <soc/qcom/boot_stats.h>
 
 struct snd_event_client {
 	struct list_head node;
@@ -26,7 +19,6 @@ struct snd_event_client {
 
 	bool attached;
 	bool state;
-	int domain;
 };
 
 struct snd_event_client_array {
@@ -44,7 +36,6 @@ struct snd_event_clients {
 struct snd_master {
 	struct device *dev;
 	const struct snd_event_ops *ops;
-	const struct snd_event_ops_v2 *ops_v2;
 	void *data;
 
 	bool state;
@@ -68,7 +59,7 @@ static struct snd_event_client *find_snd_event_client(struct device *dev)
 	return NULL;
 }
 
-static int check_and_update_fwk_state(int domain, bool event)
+static int check_and_update_fwk_state(void)
 {
 	bool new_fwk_state = true;
 	struct snd_event_client *c;
@@ -85,44 +76,38 @@ static int check_and_update_fwk_state(int domain, bool event)
 		if (new_fwk_state) {
 			for (i = 0; i < master->clients->num_clients; i++) {
 				c = master->clients->cl_arr[i].clnt;
-				if (c->ops->enable && (c->domain == domain || event)) {
+				if (c->ops->enable) {
 					ret = c->ops->enable(c->dev, c->data);
 					if (ret) {
-						dev_err_ratelimited(c->dev,
+						dev_err(c->dev,
 							"%s: enable failed\n",
 							__func__);
 						goto dev_en_failed;
 					}
 				}
 			}
-			if (master->ops && master->ops->enable) {
+			if (master->ops->enable) {
 				ret = master->ops->enable(master->dev,
 							  master->data);
-			} else if (master->ops_v2 && master->ops_v2->enable) {
-				ret = master->ops_v2->enable(master->dev,
-							  master->data, domain);
-			}
-			if (ret) {
-				dev_err_ratelimited(master->dev, "%s: enable failed\n", __func__);
-				goto mstr_en_failed;
+				if (ret) {
+					dev_err(master->dev,
+						"%s: enable failed\n",
+						__func__);
+					goto mstr_en_failed;
+				}
 			}
 		} else {
-			if (master->ops && master->ops->disable) {
+			if (master->ops->disable)
 				master->ops->disable(master->dev,
 						     master->data);
-			} else if (master->ops_v2 && master->ops_v2->disable) {
-				master->ops_v2->disable(master->dev,
-						     master->data, domain);
-			}
 			for (i = 0; i < master->clients->num_clients; i++) {
 				c = master->clients->cl_arr[i].clnt;
-				if (c->ops->disable && (c->domain == domain || event))
+				if (c->ops->disable)
 					c->ops->disable(c->dev, c->data);
 			}
 		}
 		master->fwk_state = new_fwk_state;
 	}
-
 	goto exit;
 
 mstr_en_failed:
@@ -148,7 +133,7 @@ static int snd_event_find_clients(struct snd_master *master)
 		struct snd_event_client *c;
 
 		if (c_arr->dev) {
-			pr_err_ratelimited("%s: client already present dev=%pK\n",
+			pr_err("%s: client already present dev=%pK\n",
 				 __func__, c_arr->dev);
 			continue;
 		}
@@ -179,87 +164,25 @@ static int snd_event_find_clients(struct snd_master *master)
 	return ret;
 }
 
-static int snd_event_master_register_internal(struct device *dev,
-			      const void *ops, int ops_version,
-			      struct snd_event_clients *clients,
-			      void *data)
-{
-	struct snd_master *new_master;
-	int ret = 0;
-
-	if (!dev) {
-		pr_err_ratelimited("%s: dev is NULL\n", __func__);
-		return -EINVAL;
-	}
-
-	mutex_lock(&snd_event_mutex);
-	if (master) {
-		dev_err(dev, "%s: master already allocated with %pK\n",
-			__func__, master->dev);
-		ret = -EALREADY;
-		goto exit;
-	}
-	mutex_unlock(&snd_event_mutex);
-
-	if (!clients || IS_ERR(clients)) {
-		dev_err(dev, "%s: Invalid clients ptr\n", __func__);
-		return -EINVAL;
-	}
-
-	new_master = kzalloc(sizeof(*new_master), GFP_KERNEL);
-	if (!new_master)
-		return -ENOMEM;
-
-	new_master->dev = dev;
-	if (ops_version == SND_EVENT_MASTER_OPS_V2) {
-		new_master->ops_v2 = (struct snd_event_ops_v2 *)ops;
-		new_master->ops = NULL;
-	} else {
-		new_master->ops = (struct snd_event_ops *)ops;
-		new_master->ops_v2 = NULL;
-	}
-	new_master->data = data;
-	new_master->clients = clients;
-
-	dev_dbg(dev, "adding master to SND event FW (ops %pK)\n", ops);
-
-	mutex_lock(&snd_event_mutex);
-
-	master = new_master;
-
-	ret = snd_event_find_clients(master);
-	if (ret) {
-		dev_dbg(dev, "%s: Failed to find all clients\n", __func__);
-		ret = 0;
-		goto exit;
-	}
-	master->clients_found = true;
-
-exit:
-	mutex_unlock(&snd_event_mutex);
-	return ret;
-}
-
 /*
- * snd_event_client_register_v2 - Register a client with the SND event FW
+ * snd_event_client_register - Register a client with the SND event FW
  *
  * @dev: Pointer to the "struct device" associated with the client
  * @snd_ev_ops: Pointer to the snd_event_ops struct for the client containing
  *              callback functions
  * @data: Pointer to any additional data that the caller wants to get back
  *        with callback functions
- * @domain: Domain ID to register
  *
  * Returns 0 on success or error on failure.
  */
-int snd_event_client_register_v2(struct device *dev,
+int snd_event_client_register(struct device *dev,
 			      const struct snd_event_ops *snd_ev_ops,
-			      void *data, int domain)
+			      void *data)
 {
 	struct snd_event_client *c;
 
 	if (!dev) {
-		pr_err_ratelimited("%s: dev is NULL\n", __func__);
+		pr_err("%s: dev is NULL\n", __func__);
 		return -EINVAL;
 	}
 
@@ -270,7 +193,6 @@ int snd_event_client_register_v2(struct device *dev,
 	c->dev = dev;
 	c->ops = snd_ev_ops;
 	c->data = data;
-	c->domain = domain;
 
 	dev_dbg(dev, "%s: adding client to SND event FW (ops %pK)\n",
 		__func__, snd_ev_ops);
@@ -291,26 +213,6 @@ exit:
 	mutex_unlock(&snd_event_mutex);
 	return 0;
 }
-EXPORT_SYMBOL(snd_event_client_register_v2);
-
-/*
- * snd_event_client_register - Register a client with the SND event FW
- *
- * @dev: Pointer to the "struct device" associated with the client
- * @snd_ev_ops: Pointer to the snd_event_ops struct for the client containing
- *              callback functions
- * @data: Pointer to any additional data that the caller wants to get back
- *        with callback functions
- *
- * Returns 0 on success or error on failure.
- */
-int snd_event_client_register(struct device *dev,
-			      const struct snd_event_ops *snd_ev_ops,
-			      void *data)
-{
-	return snd_event_client_register_v2(dev, snd_ev_ops, data,
-				AUDIO_NOTIFIER_ADSP_DOMAIN);
-}
 EXPORT_SYMBOL(snd_event_client_register);
 
 /*
@@ -327,12 +229,9 @@ int snd_event_client_deregister(struct device *dev)
 	int i = 0;
 
 	if (!dev) {
-		pr_err_ratelimited("%s: dev is NULL\n", __func__);
+		pr_err("%s: dev is NULL\n", __func__);
 		return -EINVAL;
 	}
-
-	dev_dbg(dev, "%s: removing client to SND event FW \n",
-		__func__);
 
 	mutex_lock(&snd_event_mutex);
 	if (list_empty(&snd_event_client_list)) {
@@ -350,7 +249,7 @@ int snd_event_client_deregister(struct device *dev)
 
 	c->state = false;
 
-	if (master) {
+	if (master && master->clients_found) {
 		struct snd_event_client *d;
 		bool dev_found = false;
 
@@ -362,12 +261,8 @@ int snd_event_client_deregister(struct device *dev)
 			}
 		}
 		if (dev_found) {
-			if(master->clients_found) {
-				ret = check_and_update_fwk_state(c->domain,
-						BROADCAST_SUBSYSTEM_EVENT);
-				master->clients_found = false;
-			}
-			master->clients->cl_arr[i].dev = NULL;
+			ret = check_and_update_fwk_state();
+			master->clients_found = false;
 		}
 	}
 
@@ -395,7 +290,7 @@ void snd_event_mstr_add_client(struct snd_event_clients **snd_clients,
 	struct snd_event_clients *client = *snd_clients;
 
 	if (IS_ERR(client)) {
-		pr_err_ratelimited("%s: snd_clients is invalid\n", __func__);
+		pr_err("%s: snd_clients is invalid\n", __func__);
 		return;
 	}
 
@@ -409,6 +304,8 @@ void snd_event_mstr_add_client(struct snd_event_clients **snd_clients,
 					 GFP_KERNEL);
 		if (!client->cl_arr) {
 			*snd_clients = ERR_PTR(-ENOMEM);
+			kfree(client);
+			client = NULL;
 			return;
 		}
 		*snd_clients = client;
@@ -455,38 +352,56 @@ int snd_event_master_register(struct device *dev,
 			      struct snd_event_clients *clients,
 			      void *data)
 {
-	return snd_event_master_register_internal(dev, ops,
-				SND_EVENT_MASTER_OPS_V1, clients, data);
+	struct snd_master *new_master;
+	int ret = 0;
+
+	if (!dev) {
+		pr_err("%s: dev is NULL\n", __func__);
+		return -EINVAL;
+	}
+
+	mutex_lock(&snd_event_mutex);
+	if (master) {
+		dev_err(dev, "%s: master already allocated with %pK\n",
+			__func__, master->dev);
+		ret = -EALREADY;
+		goto exit;
+	}
+	mutex_unlock(&snd_event_mutex);
+
+	if (!clients || IS_ERR(clients)) {
+		dev_err(dev, "%s: Invalid clients ptr\n", __func__);
+		return -EINVAL;
+	}
+
+	new_master = kzalloc(sizeof(*new_master), GFP_KERNEL);
+	if (!new_master)
+		return -ENOMEM;
+
+	new_master->dev = dev;
+	new_master->ops = ops;
+	new_master->data = data;
+	new_master->clients = clients;
+
+	dev_dbg(dev, "adding master to SND event FW (ops %pK)\n", ops);
+
+	mutex_lock(&snd_event_mutex);
+
+	master = new_master;
+
+	ret = snd_event_find_clients(master);
+	if (ret) {
+		dev_dbg(dev, "%s: Failed to find all clients\n", __func__);
+		ret = 0;
+		goto exit;
+	}
+	master->clients_found = true;
+
+exit:
+	mutex_unlock(&snd_event_mutex);
+	return ret;
 }
 EXPORT_SYMBOL(snd_event_master_register);
-
-/*
- * snd_event_master_register_v2 - Register a master with the SND event FW
- *
- * @dev: Pointer to the "struct device" associated with the master
- * @ops_v2: Pointer to the snd_event_ops_v2 struct for the master containing
- *       callback functions which triggers for specific subsystem domain.
- * @clients: List of clients for the master
- * @data: Pointer to any additional data that the caller wants to get back
- *        with callback functions
- *
- * Returns 0 on success or error on failure.
- *
- * Prerequisite:
- *  clients list must not be empty.
- *  All clients for the master must have to be registered by calling
- *  snd_event_mstr_add_client() before calling this API to register a
- *  master with SND event fwk.
- */
-int snd_event_master_register_v2(struct device *dev,
-			      const struct snd_event_ops_v2 *ops_v2,
-			      struct snd_event_clients *clients,
-			      void *data)
-{
-	return snd_event_master_register_internal(dev, ops_v2,
-					SND_EVENT_MASTER_OPS_V2, clients, data);
-}
-EXPORT_SYMBOL(snd_event_master_register_v2);
 
 /*
  * snd_event_master_deregister - Remove a master from the SND event FW
@@ -498,10 +413,9 @@ EXPORT_SYMBOL(snd_event_master_register_v2);
 int snd_event_master_deregister(struct device *dev)
 {
 	int ret = 0;
-	int domain = -EINVAL;
 
 	if (!dev) {
-		pr_err_ratelimited("%s: dev is NULL\n", __func__);
+		pr_err("%s: dev is NULL\n", __func__);
 		return -EINVAL;
 	}
 
@@ -521,7 +435,7 @@ int snd_event_master_deregister(struct device *dev)
 	master->state = false;
 
 	if (master && master->clients_found)
-		ret = check_and_update_fwk_state(domain, BROADCAST_MASTER_EVENT);
+		ret = check_and_update_fwk_state();
 
 	kfree(master->clients->cl_arr);
 	kfree(master->clients);
@@ -534,37 +448,33 @@ exit:
 EXPORT_SYMBOL(snd_event_master_deregister);
 
 /*
- * snd_event_notify_v2 - Update the state of the Master/client in the SND event FW
+ * snd_event_notify - Update the state of the Master/client in the SND event FW
  *
  * @dev: Pointer to the "struct device" associated with the master/client
  * @state: UP/DOWN state of the caller (master/client)
- * @domain: Domain ID to register
  *
  * Returns 0 on success or error on failure.
  */
-int snd_event_notify_v2(struct device *dev, unsigned int state, int domain)
+int snd_event_notify(struct device *dev, unsigned int state)
 {
 	struct snd_event_client *c;
 	int ret = 0;
 
 	if (!dev) {
-		pr_err_ratelimited("%s: dev is NULL\n", __func__);
+		pr_err("%s: dev is NULL\n", __func__);
 		return -EINVAL;
 	}
 
-	dev_dbg(dev, "%s: snd_event_notify (state %u)\n",
-		__func__, state);
-
 	mutex_lock(&snd_event_mutex);
 	if (list_empty(&snd_event_client_list) && !master) {
-		dev_err_ratelimited(dev, "%s: No device registered\n", __func__);
+		dev_err(dev, "%s: No device registered\n", __func__);
 		ret = -ENODEV;
 		goto exit;
 	}
 
 	c = find_snd_event_client(dev);
 	if (!c && (!master || (master->dev != dev))) {
-		dev_err_ratelimited(dev, "%s: No snd dev entry found\n", __func__);
+		dev_err(dev, "%s: No snd dev entry found\n", __func__);
 		ret = -ENXIO;
 		goto exit;
 	}
@@ -575,27 +485,25 @@ int snd_event_notify_v2(struct device *dev, unsigned int state, int domain)
 		master->state = !!state;
 
 	if (master && master->clients_found)
-		ret = check_and_update_fwk_state(domain, BROADCAST_SUBSYSTEM_EVENT);
+		ret = check_and_update_fwk_state();
 
 exit:
 	mutex_unlock(&snd_event_mutex);
 	return ret;
 }
-EXPORT_SYMBOL(snd_event_notify_v2);
-
-/*
- * snd_event_notify - Update the state of the Master/client in the SND event FW
- *
- * @dev: Pointer to the "struct device" associated with the master/client
- * @state: UP/DOWN state of the caller (master/client)
- *
- * Returns 0 on success or error on failure.
- */
-int snd_event_notify(struct device *dev, unsigned int state)
-{
-	return snd_event_notify_v2(dev, state, AUDIO_NOTIFIER_ADSP_DOMAIN);
-}
 EXPORT_SYMBOL(snd_event_notify);
+
+static int __init snd_event_init(void)
+{
+	place_marker("M - Driver Sound Event Init");
+	return 0;
+}
+module_init(snd_event_init);
+
+static void __exit snd_event_exit(void)
+{
+}
+module_exit(snd_event_exit);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("SND event module");

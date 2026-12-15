@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #ifndef __Q6_ADM_V2_H__
 #define __Q6_ADM_V2_H__
@@ -247,10 +246,4 @@ void adm_set_native_mode(int mode);
 int adm_set_ffecns_freeze_event(bool ffecns_freeze_event);
 int adm_apr_send_pkt(void *data, wait_queue_head_t *wait,
 			int port_idx, int copp_idx, int opcode);
-void q6adm_register_callback(void *cb);
-void q6adm_clear_callback(void);
-int q6adm_send_event_register_cmd(int port_id, int copp_idx, u8 *data,
-					int param_size, int opcode);
-int q6adm_update_rtd_info(void *rtd, int port_id,
-			int copp_idx, int fe_id, int enable);
 #endif /* __Q6_ADM_V2_H__ */

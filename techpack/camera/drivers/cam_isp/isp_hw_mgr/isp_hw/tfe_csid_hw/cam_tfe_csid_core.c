@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/iopoll.h>
@@ -20,10 +19,6 @@
 #include "cam_isp_hw_mgr_intf.h"
 #include "cam_subdev.h"
 #include "cam_tasklet_util.h"
-#include "cam_common_util.h"
-#include "cam_tfe_csid_hw_intf.h"
-#include <dt-bindings/msm-camera.h>
-#include "cam_cpas_hw_intf.h"
 
 /* Timeout value in msec */
 #define TFE_CSID_TIMEOUT                               1000
@@ -208,26 +203,6 @@ static int cam_tfe_csid_get_format_ipp(
 	return rc;
 }
 
-static int cam_tfe_match_vc_dt_pair(int32_t *vc, uint32_t *dt,
-	uint32_t num_valid_vc_dt, struct cam_tfe_csid_cid_data *cid_data)
-{
-	int i;
-
-	if (num_valid_vc_dt == 0 || num_valid_vc_dt > CAM_ISP_TFE_VC_DT_CFG) {
-		CAM_ERR(CAM_ISP, "invalid num_valid_vc_dt: %d",
-			num_valid_vc_dt);
-		return -EINVAL;
-	}
-
-	for (i = 0; i < num_valid_vc_dt; i++) {
-		if (vc[i] != cid_data->vc_dt[i].vc ||
-			dt[i] != cid_data->vc_dt[i].dt)
-			return -EINVAL;
-	}
-
-	return 0;
-}
-
 static void cam_tfe_csid_enable_path_for_init_frame_drop(
 	struct cam_tfe_csid_hw *csid_hw,
 	int res_id)
@@ -282,8 +257,7 @@ static void cam_tfe_csid_enable_path_for_init_frame_drop(
 	if ((path_data->res_sof_cnt ==
 		path_data->init_frame_drop) &&
 		pxl_reg) {
-		CAM_DBG(CAM_ISP, "CSID:%d Enabling pixel IPP Path",
-			csid_hw->hw_intf->hw_idx);
+		CAM_DBG(CAM_ISP, "Enabling pixel IPP Path");
 		if (path_data->sync_mode !=
 			CAM_ISP_HW_SYNC_SLAVE) {
 			val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
@@ -376,15 +350,15 @@ static void cam_tfe_csid_reset_path_data(
 }
 
 static int cam_tfe_csid_cid_get(struct cam_tfe_csid_hw *csid_hw,
-	int32_t *vc, uint32_t *dt, uint32_t num_valid_vc_dt,  uint32_t *cid)
+	int32_t vc, uint32_t dt, uint32_t *cid)
 {
-	uint32_t  i = 0, j = 0;
+	uint32_t  i = 0;
 
 	/* Return already reserved CID if the VC/DT matches */
 	for (i = 0; i < CAM_TFE_CSID_CID_MAX; i++) {
 		if (csid_hw->cid_res[i].cnt >= 1) {
-			if (!cam_tfe_match_vc_dt_pair(vc, dt, num_valid_vc_dt,
-				&csid_hw->cid_res[i])) {
+			if (csid_hw->cid_res[i].vc == vc &&
+				csid_hw->cid_res[i].dt == dt) {
 				csid_hw->cid_res[i].cnt++;
 				*cid = i;
 				CAM_DBG(CAM_ISP, "CSID:%d CID %d allocated",
@@ -394,20 +368,11 @@ static int cam_tfe_csid_cid_get(struct cam_tfe_csid_hw *csid_hw,
 		}
 	}
 
-	if (num_valid_vc_dt == 0 || num_valid_vc_dt > CAM_ISP_TFE_VC_DT_CFG) {
-		CAM_ERR(CAM_ISP, "CSID:%d invalid num_valid_vc_dt: %d",
-			csid_hw->hw_intf->hw_idx, num_valid_vc_dt);
-		return -EINVAL;
-	}
-
 	for (i = 0; i < CAM_TFE_CSID_CID_MAX; i++) {
 		if (!csid_hw->cid_res[i].cnt) {
-			for (j = 0; j < num_valid_vc_dt; j++) {
-				csid_hw->cid_res[i].vc_dt[j].vc  = vc[j];
-				csid_hw->cid_res[i].vc_dt[j].dt  = dt[j];
-				csid_hw->cid_res[i].num_valid_vc_dt++;
-				csid_hw->cid_res[i].cnt++;
-			}
+			csid_hw->cid_res[i].vc  = vc;
+			csid_hw->cid_res[i].dt  = dt;
+			csid_hw->cid_res[i].cnt = 1;
 			*cid = i;
 			CAM_DBG(CAM_ISP, "CSID:%d CID %d allocated",
 				csid_hw->hw_intf->hw_idx, i);
@@ -420,10 +385,8 @@ static int cam_tfe_csid_cid_get(struct cam_tfe_csid_hw *csid_hw,
 	/* Dump CID values */
 	for (i = 0; i < CAM_TFE_CSID_CID_MAX; i++) {
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "CSID:%d CID:%d vc:%d dt:%d cnt:%d",
-			csid_hw->hw_intf->hw_idx, i,
-			csid_hw->cid_res[i].vc_dt[0].vc,
-			csid_hw->cid_res[i].vc_dt[0].dt,
-			csid_hw->cid_res[i].cnt);
+			csid_hw->hw_intf->hw_idx, i, csid_hw->cid_res[i].vc,
+			csid_hw->cid_res[i].dt, csid_hw->cid_res[i].cnt);
 	}
 	return -EINVAL;
 }
@@ -493,11 +456,10 @@ static int cam_tfe_csid_global_reset(struct cam_tfe_csid_hw *csid_hw)
 		soc_info->reg_map[0].mem_base +
 		csid_reg->cmn_reg->csid_rst_strobes_addr);
 
-	rc = cam_common_read_poll_timeout(soc_info->reg_map[0].mem_base +
+	rc = readl_poll_timeout(soc_info->reg_map[0].mem_base +
 		csid_reg->cmn_reg->csid_top_irq_status_addr,
-		CAM_TFE_CSID_TIMEOUT_SLEEP_US, CAM_TFE_CSID_TIMEOUT_ALL_US,
-		0x1, 0x1, &status);
-
+			status, (status & 0x1) == 0x1,
+		CAM_TFE_CSID_TIMEOUT_SLEEP_US, CAM_TFE_CSID_TIMEOUT_ALL_US);
 	if (rc < 0) {
 		CAM_ERR(CAM_ISP, "CSID:%d csid_reset fail rc = %d",
 			  csid_hw->hw_intf->hw_idx, rc);
@@ -514,9 +476,8 @@ static int cam_tfe_csid_global_reset(struct cam_tfe_csid_hw *csid_hw)
 		soc_info->reg_map[0].mem_base +
 		csid_reg->cmn_reg->csid_rst_strobes_addr);
 
-	rc = cam_common_wait_for_completion_timeout(
-			&csid_hw->csid_top_complete,
-			msecs_to_jiffies(TFE_CSID_TIMEOUT));
+	rc = wait_for_completion_timeout(&csid_hw->csid_top_complete,
+		msecs_to_jiffies(TFE_CSID_TIMEOUT));
 	if (rc <= 0) {
 		CAM_ERR(CAM_ISP, "CSID:%d soft reg reset fail rc = %d",
 			 csid_hw->hw_intf->hw_idx, rc);
@@ -534,11 +495,8 @@ static int cam_tfe_csid_global_reset(struct cam_tfe_csid_hw *csid_hw)
 	csid_hw->error_irq_count = 0;
 	csid_hw->prev_boot_timestamp = 0;
 
-	if (csid_hw->pxl_pipe_enable) {
-		path_data = (struct cam_tfe_csid_path_cfg *)
-			csid_hw->ipp_res.res_priv;
-		path_data->res_sof_cnt = 0;
-	}
+	path_data = (struct cam_tfe_csid_path_cfg *)csid_hw->ipp_res.res_priv;
+	path_data->res_sof_cnt = 0;
 
 	for (i = 0; i < csid_reg->cmn_reg->num_rdis; i++) {
 		path_data = (struct cam_tfe_csid_path_cfg  *)
@@ -627,7 +585,7 @@ static int cam_tfe_csid_path_reset(struct cam_tfe_csid_hw *csid_hw,
 	cam_io_w_mb(reset_strb_val, soc_info->reg_map[0].mem_base +
 				reset_strb_addr);
 
-	rc = cam_common_wait_for_completion_timeout(complete,
+	rc = wait_for_completion_timeout(complete,
 		msecs_to_jiffies(TFE_CSID_TIMEOUT));
 	if (rc <= 0) {
 		CAM_ERR(CAM_ISP, "CSID:%d Res id %d fail rc = %d",
@@ -645,18 +603,16 @@ static int cam_tfe_csid_cid_reserve(struct cam_tfe_csid_hw *csid_hw,
 	struct cam_tfe_csid_hw_reserve_resource_args  *cid_reserv,
 	uint32_t  *cid_value)
 {
-	int i,  rc = 0;
-	const struct cam_tfe_csid_reg_offset       *csid_reg;
+	int rc = 0;
 
 	CAM_DBG(CAM_ISP,
-		"CSID:%d res_id:0x%x Lane type:%d lane_num:%d dt:%d vc:%d, is_EPD: %d",
+		"CSID:%d res_id:0x%x Lane type:%d lane_num:%d dt:%d vc:%d",
 		csid_hw->hw_intf->hw_idx,
 		cid_reserv->in_port->res_id,
 		cid_reserv->in_port->lane_type,
 		cid_reserv->in_port->lane_num,
-		cid_reserv->in_port->dt[0],
-		cid_reserv->in_port->vc[0],
-		cid_reserv->in_port->epd_supported);
+		cid_reserv->in_port->dt,
+		cid_reserv->in_port->vc);
 
 	if (cid_reserv->in_port->res_id >= CAM_ISP_TFE_IN_RES_MAX) {
 		CAM_ERR(CAM_ISP, "CSID:%d  Invalid phy sel %d",
@@ -692,17 +648,15 @@ static int cam_tfe_csid_cid_reserve(struct cam_tfe_csid_hw *csid_hw,
 		rc = -EINVAL;
 		goto end;
 	}
+
 	/* CSID  CSI2 v1.1 supports 4 vc  */
-	for (i = 0; i < cid_reserv->in_port->num_valid_vc_dt; i++) {
-		if (cid_reserv->in_port->dt[i] > 0x3f ||
-			cid_reserv->in_port->vc[i] > 0x3) {
-			CAM_ERR(CAM_ISP, "CSID:%d Invalid vc:%d dt %d",
-				csid_hw->hw_intf->hw_idx,
-				cid_reserv->in_port->vc[i],
-				cid_reserv->in_port->dt[i]);
-			rc = -EINVAL;
-			goto end;
-		}
+	if (cid_reserv->in_port->dt > 0x3f ||
+		cid_reserv->in_port->vc > 0x3) {
+		CAM_ERR(CAM_ISP, "CSID:%d Invalid vc:%d dt %d",
+			csid_hw->hw_intf->hw_idx,
+			cid_reserv->in_port->vc, cid_reserv->in_port->dt);
+		rc = -EINVAL;
+		goto end;
 	}
 
 	if (csid_hw->csi2_reserve_cnt == UINT_MAX) {
@@ -736,7 +690,6 @@ static int cam_tfe_csid_cid_reserve(struct cam_tfe_csid_hw *csid_hw,
 	rc = cam_tfe_csid_cid_get(csid_hw,
 		cid_reserv->in_port->vc,
 		cid_reserv->in_port->dt,
-		cid_reserv->in_port->num_valid_vc_dt,
 		cid_value);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "CSID:%d CID Reserve failed res_id %d",
@@ -754,27 +707,13 @@ static int cam_tfe_csid_cid_reserve(struct cam_tfe_csid_hw *csid_hw,
 			cid_reserv->in_port->lane_type;
 		csid_hw->csi2_rx_cfg.lane_num =
 			cid_reserv->in_port->lane_num;
-		if (cid_reserv->in_port->epd_supported)
-			csid_hw->csi2_rx_cfg.epd_supported = 1;
 
-		switch (cid_reserv->in_port->res_id) {
-		case CAM_ISP_TFE_IN_RES_TPG:
-			csid_hw->csi2_rx_cfg.phy_sel = 0;
-			break;
-		case CAM_ISP_TFE_IN_RES_CPHY_TPG_0:
-		case CAM_ISP_TFE_IN_RES_CPHY_TPG_1:
-		case CAM_ISP_TFE_IN_RES_CPHY_TPG_2:
-			csid_reg = csid_hw->csid_info->csid_reg;
+		if (cid_reserv->in_port->res_id != CAM_ISP_TFE_IN_RES_TPG)
 			csid_hw->csi2_rx_cfg.phy_sel =
-				((cid_reserv->in_port->res_id & 0xFF) -
-				CAM_ISP_TFE_IN_RES_CPHY_TPG_0) +
-				csid_reg->csi2_reg->phy_tpg_base_id;
-			break;
-		default:
+				(cid_reserv->in_port->res_id & 0xFF) - 1;
+		else
 			csid_hw->csi2_rx_cfg.phy_sel =
-			    (cid_reserv->in_port->res_id & 0xFF) - 1;
-		    break;
-		}
+				(cid_reserv->phy_sel & 0xFF) - 1;
 	}
 
 	csid_hw->csi2_reserve_cnt++;
@@ -789,33 +728,20 @@ end:
 static int cam_tfe_csid_path_reserve(struct cam_tfe_csid_hw *csid_hw,
 	struct cam_tfe_csid_hw_reserve_resource_args  *reserve)
 {
-	int i, rc = 0;
+	int rc = 0;
 	struct cam_tfe_csid_path_cfg    *path_data;
 	struct cam_isp_resource_node    *res;
 	uint32_t          cid_value;
 
-	if (reserve->in_port->num_valid_vc_dt == 0 ||
-		reserve->in_port->num_valid_vc_dt > CAM_ISP_TFE_VC_DT_CFG) {
-		CAM_ERR(CAM_ISP, "CSID:%d invalid num_valid_vc_dt: %d",
-			csid_hw->hw_intf->hw_idx,
-			reserve->in_port->num_valid_vc_dt);
+	/* CSID  CSI2 v2.0 supports 4 vc */
+	if (reserve->in_port->dt > 0x3f || reserve->in_port->vc > 0x3 ||
+		(reserve->sync_mode >= CAM_ISP_HW_SYNC_MAX)) {
+		CAM_ERR(CAM_ISP, "CSID:%d Invalid vc:%d dt %d mode:%d",
+			 csid_hw->hw_intf->hw_idx,
+			reserve->in_port->vc, reserve->in_port->dt,
+			reserve->sync_mode);
 		rc = -EINVAL;
 		goto end;
-	}
-
-	/* CSID  CSI2 v2.0 supports 4 vc */
-	for (i = 0; i < reserve->in_port->num_valid_vc_dt; i++) {
-		if (reserve->in_port->dt[i] > 0x3f ||
-			reserve->in_port->vc[i] > 0x3 ||
-			(reserve->sync_mode >= CAM_ISP_HW_SYNC_MAX)) {
-			CAM_ERR(CAM_ISP, "CSID:%d Invalid vc:%d dt %d mode:%d",
-				csid_hw->hw_intf->hw_idx,
-				reserve->in_port->vc[i],
-				reserve->in_port->dt[i],
-				reserve->sync_mode);
-			rc = -EINVAL;
-			goto end;
-		}
 	}
 
 	switch (reserve->res_id) {
@@ -907,20 +833,8 @@ static int cam_tfe_csid_path_reserve(struct cam_tfe_csid_hw *csid_hw,
 	path_data->end_line = reserve->in_port->line_end;
 	path_data->usage_type = reserve->in_port->usage_type;
 
-	path_data->bayer_bin = reserve->in_port->bayer_bin;
-	path_data->qcfa_bin = reserve->in_port->qcfa_bin;
-
 	csid_hw->event_cb = reserve->event_cb;
 	csid_hw->event_cb_priv = reserve->event_cb_prv;
-
-	if (path_data->qcfa_bin) {
-		if (!cam_cpas_is_feature_supported(CAM_CPAS_QCFA_BINNING_ENABLE,
-			CAM_CPAS_HW_IDX_ANY, NULL)) {
-			CAM_ERR(CAM_ISP, "QCFA bin not supported!");
-			rc = -EINVAL;
-			goto end;
-		}
-	}
 
 	/* Enable crop only for ipp */
 	if (reserve->res_id == CAM_TFE_CSID_PATH_RES_IPP)
@@ -932,13 +846,8 @@ static int cam_tfe_csid_path_reserve(struct cam_tfe_csid_hw *csid_hw,
 		reserve->in_port->line_start, reserve->in_port->line_end,
 		path_data->crop_enable);
 
-	path_data->num_valid_vc_dt = 0;
-
-	for (i = 0; i < reserve->in_port->num_valid_vc_dt; i++) {
-		path_data->vc_dt[i].vc = reserve->in_port->vc[i];
-		path_data->vc_dt[i].dt = reserve->in_port->dt[i];
-		path_data->num_valid_vc_dt++;
-	}
+	path_data->dt = reserve->in_port->dt;
+	path_data->vc = reserve->in_port->vc;
 
 	if (reserve->sync_mode == CAM_ISP_HW_SYNC_MASTER) {
 		path_data->start_pixel = reserve->in_port->left_start;
@@ -1005,13 +914,6 @@ static int cam_tfe_csid_enable_csi2(
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		csid_reg->csi2_reg->csid_csi2_rx_cfg0_addr);
 
-	if (csid_hw->in_res_id >= CAM_ISP_TFE_IN_RES_CPHY_TPG_0 &&
-		csid_hw->in_res_id <= CAM_ISP_TFE_IN_RES_CPHY_TPG_2 &&
-		csid_reg->csi2_reg->need_to_sel_tpg_mux) {
-		cam_cpas_enable_tpg_mux_sel(csid_hw->in_res_id -
-			CAM_ISP_TFE_IN_RES_CPHY_TPG_0);
-	}
-
 	/* rx cfg1 */
 	val = (1 << csid_reg->csi2_reg->csi2_misr_enable_shift_val);
 
@@ -1034,9 +936,6 @@ static int cam_tfe_csid_enable_csi2(
 		TFE_CSID_CSI2_RX_ERROR_STREAM_UNDERFLOW |
 		TFE_CSID_CSI2_RX_ERROR_UNBOUNDED_FRAME |
 		TFE_CSID_CSI2_RX_ERROR_CPHY_PH_CRC;
-
-	if (csid_hw->csi2_rx_cfg.epd_supported)
-		val &= ~TFE_CSID_CSI2_RX_ERROR_CPHY_EOT_RECEPTION;
 
 	/* Enable the interrupt based on csid debug info set */
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_SOT_IRQ)
@@ -1214,15 +1113,12 @@ static int cam_tfe_csid_enable_hw(struct cam_tfe_csid_hw  *csid_hw)
 	spin_unlock_irqrestore(&csid_hw->spin_lock, flags);
 	cam_tasklet_start(csid_hw->tasklet);
 
-	if (csid_hw->pxl_pipe_enable ) {
-		path_data = (struct cam_tfe_csid_path_cfg  *)
-			csid_hw->ipp_res.res_priv;
-		path_data->res_sof_cnt = 0;
-	}
+	path_data = (struct cam_tfe_csid_path_cfg  *)csid_hw->ipp_res.res_priv;
+	path_data->res_sof_cnt = 0;
 
 	for (i = 0; i < csid_reg->cmn_reg->num_rdis; i++) {
 		path_data = (struct cam_tfe_csid_path_cfg *)
-			csid_hw->rdi_res[i].res_priv;
+						csid_hw->rdi_res[i].res_priv;
 		path_data->res_sof_cnt = 0;
 	}
 
@@ -1324,8 +1220,8 @@ static int cam_tfe_csid_init_config_pxl_path(
 	 * configure Pxl path and enable the time stamp capture.
 	 * enable the HW measrurement blocks
 	 */
-	val = (path_data->vc_dt[0].vc << csid_reg->cmn_reg->vc_shift_val) |
-		(path_data->vc_dt[0].dt << csid_reg->cmn_reg->dt_shift_val) |
+	val = (path_data->vc << csid_reg->cmn_reg->vc_shift_val) |
+		(path_data->dt << csid_reg->cmn_reg->dt_shift_val) |
 		(path_data->cid << csid_reg->cmn_reg->dt_id_shift_val) |
 		(decode_format << csid_reg->cmn_reg->fmt_shift_val) |
 		(path_data->crop_enable <<
@@ -1334,63 +1230,9 @@ static int cam_tfe_csid_init_config_pxl_path(
 		csid_reg->cmn_reg->crop_v_en_shift_val) |
 		(1 << 1);
 
-	if (pxl_reg->binning_supported && (path_data->qcfa_bin ||
-		path_data->bayer_bin)) {
-
-		CAM_DBG(CAM_ISP,
-			"Set Binning mode, binning_supported: %d, qcfa_bin: %d, bayer_bin: %d",
-			pxl_reg->binning_supported, path_data->qcfa_bin,
-			path_data->bayer_bin);
-
-		if (path_data->bayer_bin && !(pxl_reg->binning_supported &
-			CAM_TFE_CSID_BIN_BAYER)) {
-			CAM_ERR(CAM_ISP,
-				"Bayer bin is not supported! binning_supported: %d",
-				pxl_reg->binning_supported);
-			return -EINVAL;
-		}
-
-		if (path_data->qcfa_bin && !(pxl_reg->binning_supported &
-			CAM_TFE_CSID_BIN_QCFA)) {
-			CAM_ERR(CAM_ISP,
-				"QCFA bin is not supported! binning_supported: %d",
-				pxl_reg->binning_supported);
-			return -EINVAL;
-		}
-
-		if (path_data->qcfa_bin && path_data->bayer_bin) {
-			CAM_ERR(CAM_ISP,
-				"Bayer bin and QCFA bin could not be enabled together!");
-			return -EINVAL;
-		}
-
-		if (path_data->bayer_bin)
-			val |= 1 << pxl_reg->bin_en_shift_val;
-
-		if (path_data->qcfa_bin) {
-			val |= 1 << pxl_reg->bin_qcfa_en_shift_val;
-			val |= 1 << pxl_reg->bin_en_shift_val;
-		}
-	}
-
-	if (csid_reg->cmn_reg->format_measure_support &&
-		(csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO))
-		val |= (1 << pxl_reg->format_measure_en_shift_val);
-
 	val |= (1 << pxl_reg->pix_store_en_shift_val);
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		pxl_reg->csid_pxl_cfg0_addr);
-
-	if (pxl_reg->is_multi_vc_dt_supported &&
-		(path_data->num_valid_vc_dt > 1)) {
-		val = ((path_data->vc_dt[1].vc <<
-			csid_reg->cmn_reg->vc1_shift_val) |
-			(path_data->vc_dt[1].dt <<
-			csid_reg->cmn_reg->dt1_shift_val) |
-			1 << csid_reg->cmn_reg->multi_vc_dt_en_shift_val);
-		cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
-			pxl_reg->csid_pxl_multi_vcdt_cfg0_addr);
-	}
 
 	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
 		pxl_reg->csid_pxl_cfg1_addr);
@@ -1427,15 +1269,6 @@ static int cam_tfe_csid_init_config_pxl_path(
 		}
 	}
 
-	if (csid_reg->cmn_reg->format_measure_support &&
-		(csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO)) {
-		val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			pxl_reg->csid_pxl_format_measure_cfg0_addr);
-		val |= pxl_reg->measure_en_hbi_vbi_cnt_val;
-		cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
-			pxl_reg->csid_pxl_format_measure_cfg0_addr);
-	}
-
 	/* Enable the Pxl path */
 	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
 		pxl_reg->csid_pxl_cfg0_addr);
@@ -1454,23 +1287,23 @@ static int cam_tfe_csid_init_config_pxl_path(
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_SHORT_PKT_CAPTURE)
 		val = ((1 <<
 			csid_reg->csi2_reg->csi2_capture_short_pkt_en_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_short_pkt_vc_shift));
 
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_LONG_PKT_CAPTURE)
 		val |= ((1 <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_en_shift) |
-			(path_data->vc_dt[0].dt <<
+			(path_data->dt <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_dt_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_vc_shift));
 
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_CPHY_PKT_CAPTURE)
 		val |= ((1 <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_en_shift) |
-			(path_data->vc_dt[0].dt <<
+			(path_data->dt <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_dt_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_vc_shift));
 
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
@@ -1583,11 +1416,6 @@ static int cam_tfe_csid_enable_pxl_path(
 		TFE_CSID_PATH_ERROR_FIFO_OVERFLOW |
 		TFE_CSID_PATH_IPP_ERROR_CCIF_VIOLATION |
 		TFE_CSID_PATH_IPP_OVERFLOW_IRQ;
-
-	if (csid_reg->cmn_reg->format_measure_support) {
-		val |= TFE_CSID_PATH_ERROR_PIX_COUNT |
-			TFE_CSID_PATH_ERROR_LINE_COUNT;
-	}
 
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_SOF_IRQ)
 		val |= TFE_CSID_PATH_INFO_INPUT_SOF;
@@ -1736,10 +1564,9 @@ static int cam_tfe_csid_init_config_rdi_path(
 	struct cam_isp_resource_node    *res)
 {
 	int rc = 0;
-	struct cam_tfe_csid_path_cfg             *path_data;
-	const struct cam_tfe_csid_reg_offset     *csid_reg;
-	const struct cam_tfe_csid_rdi_reg_offset *rdi_reg;
-	struct cam_hw_soc_info                   *soc_info;
+	struct cam_tfe_csid_path_cfg           *path_data;
+	const struct cam_tfe_csid_reg_offset   *csid_reg;
+	struct cam_hw_soc_info                 *soc_info;
 	uint32_t path_format = 0, plain_fmt = 0, val = 0, id;
 
 	path_data = (struct cam_tfe_csid_path_cfg   *) res->res_priv;
@@ -1753,7 +1580,6 @@ static int cam_tfe_csid_init_config_rdi_path(
 		return -EINVAL;
 	}
 
-	rdi_reg = csid_reg->rdi_reg[id];
 	rc = cam_tfe_csid_get_format_rdi(path_data->in_format,
 		path_data->out_format, &path_format, &plain_fmt);
 	if (rc)
@@ -1763,30 +1589,15 @@ static int cam_tfe_csid_init_config_rdi_path(
 	 * RDI path config and enable the time stamp capture
 	 * Enable the measurement blocks
 	 */
-	val = (path_data->vc_dt[0].vc << csid_reg->cmn_reg->vc_shift_val) |
-		(path_data->vc_dt[0].dt << csid_reg->cmn_reg->dt_shift_val) |
+	val = (path_data->vc << csid_reg->cmn_reg->vc_shift_val) |
+		(path_data->dt << csid_reg->cmn_reg->dt_shift_val) |
 		(path_data->cid << csid_reg->cmn_reg->dt_id_shift_val) |
 		(path_format << csid_reg->cmn_reg->fmt_shift_val) |
 		(plain_fmt << csid_reg->cmn_reg->plain_fmt_shit_val) |
 		(1 << 2) | 1;
 
-	if (csid_reg->cmn_reg->format_measure_support &&
-		(csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO))
-		val |= (1 << rdi_reg->format_measure_en_shift_val);
-
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 			csid_reg->rdi_reg[id]->csid_rdi_cfg0_addr);
-
-	if (csid_reg->rdi_reg[id]->is_multi_vc_dt_supported &&
-		(path_data->num_valid_vc_dt > 1)) {
-		val = ((path_data->vc_dt[1].vc <<
-			csid_reg->cmn_reg->vc1_shift_val) |
-			(path_data->vc_dt[1].dt <<
-			csid_reg->cmn_reg->dt1_shift_val) |
-			(1 << csid_reg->cmn_reg->multi_vc_dt_en_shift_val));
-		cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
-			csid_reg->rdi_reg[id]->csid_rdi_multi_vcdt_cfg0_addr);
-	}
 
 	/* select the post irq sub sample strobe for time stamp capture */
 	cam_io_w_mb(TFE_CSID_TIMESTAMP_STB_POST_IRQ,
@@ -1802,15 +1613,6 @@ static int cam_tfe_csid_init_config_rdi_path(
 	cam_io_w_mb(0, soc_info->reg_map[0].mem_base +
 			csid_reg->rdi_reg[id]->csid_rdi_ctrl_addr);
 
-	if (csid_reg->cmn_reg->format_measure_support &&
-		(csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO)) {
-		val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			rdi_reg->csid_rdi_format_measure_cfg0_addr);
-		val |= rdi_reg->measure_en_hbi_vbi_cnt_val;
-		cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
-			rdi_reg->csid_rdi_format_measure_cfg0_addr);
-	}
-
 	/* Enable the RPP path */
 	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
 		csid_reg->rdi_reg[id]->csid_rdi_cfg0_addr);
@@ -1823,23 +1625,23 @@ static int cam_tfe_csid_init_config_rdi_path(
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_SHORT_PKT_CAPTURE)
 		val = ((1 <<
 			csid_reg->csi2_reg->csi2_capture_short_pkt_en_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_short_pkt_vc_shift));
 
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_LONG_PKT_CAPTURE)
 		val |= ((1 <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_en_shift) |
-			(path_data->vc_dt[0].dt <<
+			(path_data->dt <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_dt_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_long_pkt_vc_shift));
 
 	if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_CPHY_PKT_CAPTURE)
 		val |= ((1 <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_en_shift) |
-			(path_data->vc_dt[0].dt <<
+			(path_data->dt <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_dt_shift) |
-			(path_data->vc_dt[0].vc <<
+			(path_data->vc <<
 			csid_reg->csi2_reg->csi2_capture_cphy_pkt_vc_shift));
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		csid_reg->csi2_reg->csid_csi2_rx_capture_ctrl_addr);
@@ -1933,11 +1735,6 @@ static int cam_tfe_csid_enable_rdi_path(
 	val = TFE_CSID_PATH_INFO_RST_DONE | TFE_CSID_PATH_ERROR_FIFO_OVERFLOW |
 		TFE_CSID_PATH_RDI_ERROR_CCIF_VIOLATION |
 		TFE_CSID_PATH_RDI_OVERFLOW_IRQ;
-
-	if (csid_reg->cmn_reg->format_measure_support) {
-		val |= TFE_CSID_PATH_ERROR_PIX_COUNT |
-			TFE_CSID_PATH_ERROR_LINE_COUNT;
-	}
 
 	if ((csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_SOF_IRQ) ||
 		(path_data->init_frame_drop && !path_active))
@@ -2058,13 +1855,10 @@ static int cam_tfe_csid_poll_stop_status(
 		CAM_DBG(CAM_ISP, "start polling CSID:%d res_id:%d",
 			csid_hw->hw_intf->hw_idx, res_id);
 
-		rc = cam_common_read_poll_timeout(
-			    soc_info->reg_map[0].mem_base +
-			    csid_status_addr,
-			    CAM_TFE_CSID_TIMEOUT_SLEEP_US,
-			    CAM_TFE_CSID_TIMEOUT_ALL_US,
-			    0x1, 0x1, &val);
-
+		rc = readl_poll_timeout(soc_info->reg_map[0].mem_base +
+			csid_status_addr, val, (val & 0x1) == 0x1,
+				CAM_TFE_CSID_TIMEOUT_SLEEP_US,
+				CAM_TFE_CSID_TIMEOUT_ALL_US);
 		if (rc < 0) {
 			CAM_ERR(CAM_ISP, "CSID:%d res:%d halt failed rc %d",
 				csid_hw->hw_intf->hw_idx, res_id, rc);
@@ -2106,7 +1900,7 @@ static int cam_tfe_csid_get_time_stamp(
 	struct cam_hw_soc_info                     *soc_info;
 	const struct cam_tfe_csid_rdi_reg_offset   *rdi_reg;
 	struct timespec64 ts;
-	uint32_t  id, torn, prev_torn;
+	uint32_t  id, torn;
 	uint64_t  time_delta;
 
 	time_stamp = (struct cam_tfe_csid_get_time_stamp_args  *)cmd_args;
@@ -2135,13 +1929,6 @@ static int cam_tfe_csid_get_time_stamp(
 			csid_reg->ipp_reg->csid_pxl_timestamp_curr1_sof_addr,
 			csid_reg->ipp_reg->csid_pxl_timestamp_curr0_sof_addr,
 			&time_stamp->time_stamp_val);
-		if (time_stamp->get_prev_timestamp) {
-			prev_torn = __cam_tfe_csid_read_timestamp(
-				soc_info->reg_map[0].mem_base,
-				csid_reg->ipp_reg->csid_pxl_timestamp_perv1_sof_addr,
-				csid_reg->ipp_reg->csid_pxl_timestamp_perv0_sof_addr,
-				&time_stamp->prev_time_stamp_val);
-		}
 	} else {
 		id = res->res_id;
 		rdi_reg = csid_reg->rdi_reg[id];
@@ -2150,26 +1937,12 @@ static int cam_tfe_csid_get_time_stamp(
 			rdi_reg->csid_rdi_timestamp_curr1_sof_addr,
 			rdi_reg->csid_rdi_timestamp_curr0_sof_addr,
 			&time_stamp->time_stamp_val);
-		if (time_stamp->get_prev_timestamp) {
-			prev_torn = __cam_tfe_csid_read_timestamp(
-				soc_info->reg_map[0].mem_base,
-				rdi_reg->csid_rdi_timestamp_prev1_sof_addr,
-				rdi_reg->csid_rdi_timestamp_prev0_sof_addr,
-				&time_stamp->prev_time_stamp_val);
-		}
 	}
 
 	time_stamp->time_stamp_val = mul_u64_u32_div(
 		time_stamp->time_stamp_val,
 		CAM_TFE_CSID_QTIMER_MUL_FACTOR,
 		CAM_TFE_CSID_QTIMER_DIV_FACTOR);
-
-	if (time_stamp->get_prev_timestamp) {
-		time_stamp->prev_time_stamp_val = mul_u64_u32_div(
-			time_stamp->prev_time_stamp_val,
-			CAM_TFE_CSID_QTIMER_MUL_FACTOR,
-			CAM_TFE_CSID_QTIMER_DIV_FACTOR);
-	}
 
 	if (!csid_hw->prev_boot_timestamp) {
 		ktime_get_boottime_ts64(&ts);
@@ -2206,59 +1979,6 @@ static int cam_tfe_csid_get_time_stamp(
 
 	csid_hw->prev_qtimer_ts = time_stamp->time_stamp_val;
 	csid_hw->prev_boot_timestamp = time_stamp->boot_timestamp;
-
-	return 0;
-}
-
-static int cam_tfe_csid_print_hbi_vbi(
-	struct cam_tfe_csid_hw  *csid_hw,
-	struct cam_isp_resource_node *res)
-{
-	const struct cam_tfe_csid_reg_offset       *csid_reg;
-	struct cam_hw_soc_info                     *soc_info;
-	const struct cam_tfe_csid_rdi_reg_offset   *rdi_reg;
-	uint32_t  hbi = 0, vbi = 0;
-
-	csid_reg = csid_hw->csid_info->csid_reg;
-	soc_info = &csid_hw->hw_info->soc_info;
-
-	if (res->res_type != CAM_ISP_RESOURCE_PIX_PATH ||
-		res->res_id >= CAM_TFE_CSID_PATH_RES_MAX) {
-		CAM_DBG(CAM_ISP, "CSID:%d Invalid res_type:%d res id%d",
-			csid_hw->hw_intf->hw_idx, res->res_type,
-			res->res_id);
-		return -EINVAL;
-	}
-
-	if (csid_hw->hw_info->hw_state != CAM_HW_STATE_POWER_UP) {
-		CAM_ERR(CAM_ISP, "CSID:%d Invalid dev state :%d",
-			csid_hw->hw_intf->hw_idx,
-			csid_hw->hw_info->hw_state);
-		return -EINVAL;
-	}
-
-	if (res->res_id == CAM_TFE_CSID_PATH_RES_IPP) {
-		hbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			csid_reg->ipp_reg->csid_pxl_format_measure1_addr);
-		vbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			csid_reg->ipp_reg->csid_pxl_format_measure2_addr);
-	} else if ((res->res_id >= CAM_TFE_CSID_PATH_RES_RDI_0) &&
-		(res->res_id <= CAM_TFE_CSID_PATH_RES_RDI_2)) {
-		rdi_reg = csid_reg->rdi_reg[res->res_id];
-
-		hbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			rdi_reg->csid_rdi_format_measure1_addr);
-		vbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			rdi_reg->csid_rdi_format_measure2_addr);
-	} else {
-		CAM_ERR(CAM_ISP, "CSID:%d Invalid res_type:%d res id%d",
-			csid_hw->hw_intf->hw_idx, res->res_type, res->res_id);
-		return -EINVAL;
-	}
-
-	CAM_INFO(CAM_ISP,
-		"CSID[%u] Resource[id:%d name:%s hbi 0x%x vbi 0x%x]",
-		csid_hw->hw_intf->hw_idx, res->res_id, res->res_name, hbi, vbi);
 
 	return 0;
 }
@@ -2300,7 +2020,6 @@ static int cam_tfe_csid_get_hw_caps(void *hw_priv,
 	hw_caps->major_version = csid_reg->cmn_reg->major_version;
 	hw_caps->minor_version = csid_reg->cmn_reg->minor_version;
 	hw_caps->version_incr = csid_reg->cmn_reg->version_incr;
-	hw_caps->sync_clk = csid_reg->cmn_reg->sync_clk;
 
 	CAM_DBG(CAM_ISP,
 		"CSID:%d No rdis:%d, no pix:%d, major:%d minor:%d ver :%d",
@@ -2479,12 +2198,10 @@ static int cam_tfe_csid_reset_retain_sw_reg(
 	cam_io_w_mb(csid_reg->cmn_reg->csid_rst_stb,
 		soc_info->reg_map[0].mem_base +
 		csid_reg->cmn_reg->csid_rst_strobes_addr);
-
-	rc = cam_common_read_poll_timeout(soc_info->reg_map[0].mem_base +
+	rc = readl_poll_timeout(soc_info->reg_map[0].mem_base +
 		csid_reg->cmn_reg->csid_top_irq_status_addr,
-		CAM_TFE_CSID_TIMEOUT_SLEEP_US, CAM_TFE_CSID_TIMEOUT_ALL_US,
-		0x1, 0x1, &status);
-
+			status, (status & 0x1) == 0x1,
+		CAM_TFE_CSID_TIMEOUT_SLEEP_US, CAM_TFE_CSID_TIMEOUT_ALL_US);
 	if (rc < 0) {
 		CAM_ERR(CAM_ISP, "CSID:%d csid_reset fail rc = %d",
 			  csid_hw->hw_intf->hw_idx, rc);
@@ -2906,32 +2623,48 @@ static int cam_tfe_csid_dump_csid_clock(
 	return 0;
 }
 
+static int cam_tfe_csid_get_csid_clock(
+	struct cam_tfe_csid_hw *csid_hw, void *cmd_args)
+{
+	struct cam_hw_soc_info   *soc_info;
+	uint32_t                 *curr_clk_rate;
+	int                       src_clk_idx;
+	int rc = 0;
+
+	if (!csid_hw)
+		return -EINVAL;
+
+	soc_info = &csid_hw->hw_info->soc_info;
+	src_clk_idx = soc_info->src_clk_idx;
+
+	curr_clk_rate = (uint32_t *)cmd_args;
+
+	rc = cam_soc_util_get_clk_rate(soc_info->clk[src_clk_idx],
+			soc_info->clk_name[src_clk_idx], curr_clk_rate);
+
+	CAM_DBG(CAM_ISP, "CSID clock rate %llu", *curr_clk_rate);
+
+	return rc;
+}
+
 static int cam_tfe_csid_set_csid_clock_dynamically(
 	struct cam_tfe_csid_hw *csid_hw, void *cmd_args)
 {
 	struct cam_hw_soc_info   *soc_info;
-	unsigned long            *clk_rate;
+	uint32_t                 *clk_rate;
 	int rc = 0;
 
 	soc_info = &csid_hw->hw_info->soc_info;
-	clk_rate = (unsigned long *)cmd_args;
+	clk_rate = (uint32_t *)cmd_args;
 
-	CAM_DBG(CAM_ISP, "CSID[%u] clock rate requested: %llu curr: %llu",
-		csid_hw->hw_intf->hw_idx, *clk_rate, soc_info->applied_src_clk_rate);
-
-	if (*clk_rate <= soc_info->applied_src_clk_rate)
-		goto end;
+	CAM_DBG(CAM_ISP, "CSID clock rate %lld", *clk_rate);
 
 	rc = cam_soc_util_set_src_clk_rate(soc_info, *clk_rate);
 	if (rc) {
 		CAM_ERR(CAM_ISP,
-			"unable to set clock dynamically rate:%llu", *clk_rate);
+			"unable to set clock dynamically rate:%lld", *clk_rate);
 		return rc;
 	}
-end:
-	*clk_rate = soc_info->applied_src_clk_rate;
-	CAM_DBG(CAM_ISP, "CSID[%u] new clock rate %llu",
-		csid_hw->hw_intf->hw_idx, soc_info->applied_src_clk_rate);
 
 	return rc;
 }
@@ -2944,7 +2677,7 @@ static int cam_tfe_csid_get_regdump(struct cam_tfe_csid_hw *csid_hw,
 	struct cam_isp_resource_node      *res;
 	struct cam_tfe_csid_path_cfg      *path_data;
 	uint32_t id;
-	int i, val;
+	int val;
 
 	csid_reg = (struct cam_tfe_csid_reg_offset   *)
 			csid_hw->csid_info->csid_reg;
@@ -3013,14 +2746,10 @@ static int cam_tfe_csid_get_regdump(struct cam_tfe_csid_hw *csid_hw,
 		path_data->start_line, path_data->end_line,
 		path_data->width, path_data->height);
 	CAM_INFO(CAM_ISP,
-		"clock:%d crop_enable:%d num of vc_dt:%d informat:%d outformat:%d",
+		"clock:%d crop_enable:%d vc:%d dt:%d informat:%d outformat:%d",
 		path_data->clk_rate, path_data->crop_enable,
-		path_data->num_valid_vc_dt,
+		path_data->vc, path_data->dt,
 		path_data->in_format, path_data->out_format);
-	for (i = 0; i < path_data->num_valid_vc_dt; i++) {
-		CAM_INFO(CAM_ISP, "vc[%d]: %d, dt[%d]: %d",
-			i, path_data->vc_dt[i].vc, i, path_data->vc_dt[i].dt);
-	}
 
 	return 0;
 }
@@ -3178,7 +2907,6 @@ static int cam_tfe_csid_process_cmd(void *hw_priv,
 	int rc = 0;
 	struct cam_tfe_csid_hw               *csid_hw;
 	struct cam_hw_info                   *csid_hw_info;
-	struct cam_isp_resource_node         *res = NULL;
 
 	if (!hw_priv || !cmd_args) {
 		CAM_ERR(CAM_ISP, "CSID: Invalid arguments");
@@ -3191,11 +2919,6 @@ static int cam_tfe_csid_process_cmd(void *hw_priv,
 	switch (cmd_type) {
 	case CAM_TFE_CSID_CMD_GET_TIME_STAMP:
 		rc = cam_tfe_csid_get_time_stamp(csid_hw, cmd_args);
-
-		if (csid_hw->csid_debug & TFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
-			res = ((struct cam_tfe_csid_get_time_stamp_args *)cmd_args)->node_res;
-			cam_tfe_csid_print_hbi_vbi(csid_hw, res);
-		}
 		break;
 	case CAM_TFE_CSID_SET_CSID_DEBUG:
 		rc = cam_tfe_csid_set_csid_debug(csid_hw, cmd_args);
@@ -3220,6 +2943,9 @@ static int cam_tfe_csid_process_cmd(void *hw_priv,
 		break;
 	case CAM_TFE_CSID_LOG_ACQUIRE_DATA:
 		rc = cam_tfe_csid_log_acquire_data(csid_hw, cmd_args);
+		break;
+	case CAM_ISP_HW_CMD_GET_CLOCK_RATE:
+		rc = cam_tfe_csid_get_csid_clock(csid_hw, cmd_args);
 		break;
 	case CAM_ISP_HW_CMD_DYNAMIC_CLOCK_UPDATE:
 		rc = cam_tfe_csid_set_csid_clock_dynamically(csid_hw, cmd_args);
@@ -3284,7 +3010,6 @@ static int cam_tfe_csid_evt_bottom_half_handler(
 	struct cam_tfe_csid_hw *csid_hw;
 	struct cam_csid_evt_payload *evt_payload;
 	const struct cam_tfe_csid_reg_offset    *csid_reg;
-	struct cam_isp_hw_error_event_info err_evt_info;
 	struct cam_isp_hw_event_info event_info;
 	int i;
 	int rc = 0;
@@ -3351,14 +3076,13 @@ static int cam_tfe_csid_evt_bottom_half_handler(
 	 * which we want to offload to bottom half from
 	 * irq handlers
 	 */
-	err_evt_info.err_type = evt_payload->evt_type;
+	event_info.err_type = evt_payload->evt_type;
 	event_info.hw_idx = evt_payload->hw_idx;
 
 	switch (evt_payload->evt_type) {
 	case CAM_ISP_HW_ERROR_CSID_FATAL:
 		if (csid_hw->fatal_err_detected)
 			break;
-		event_info.event_data = (void *)&err_evt_info;
 		csid_hw->fatal_err_detected = true;
 		rc = csid_hw->event_cb(NULL,
 			CAM_ISP_HW_EVENT_ERROR, (void *)&event_info);
@@ -3426,16 +3150,12 @@ irqreturn_t cam_tfe_csid_irq(int irq_num, void *data)
 	struct cam_tfe_csid_hw                         *csid_hw;
 	struct cam_hw_soc_info                         *soc_info;
 	const struct cam_tfe_csid_reg_offset           *csid_reg;
-	const struct cam_tfe_csid_pxl_reg_offset       *ipp_reg;
-	const struct cam_tfe_csid_rdi_reg_offset       *rdi_reg;
-	const struct cam_tfe_csid_common_reg_offset    *cmn_reg;
 	const struct cam_tfe_csid_csi2_rx_reg_offset   *csi2_reg;
 	uint32_t                   irq_status[TFE_CSID_IRQ_REG_MAX];
 	bool fatal_err_detected = false, is_error_irq = false;
 	uint32_t sof_irq_debug_en = 0, log_en = 0;
 	unsigned long flags;
-	uint32_t i, val, val1;
-	uint32_t data_idx;
+	uint32_t i, val;
 
 	if (!data) {
 		CAM_ERR(CAM_ISP, "CSID: Invalid arguments");
@@ -3443,7 +3163,6 @@ irqreturn_t cam_tfe_csid_irq(int irq_num, void *data)
 	}
 
 	csid_hw = (struct cam_tfe_csid_hw *)data;
-	data_idx = csid_hw->csi2_rx_cfg.phy_sel - 1;
 	CAM_DBG(CAM_ISP, "CSID %d IRQ Handling", csid_hw->hw_intf->hw_idx);
 
 	csid_reg = csid_hw->csid_info->csid_reg;
@@ -3526,23 +3245,8 @@ irqreturn_t cam_tfe_csid_irq(int irq_num, void *data)
 		}
 
 		if (irq_status[TFE_CSID_IRQ_REG_RX] &
-			TFE_CSID_CSI2_RX_ERROR_CPHY_EOT_RECEPTION) {
-			if (csid_hw->csi2_rx_cfg.epd_supported) {
-				/*
-				 * Add a check to avoid printing EOT error status when
-				 * csid irqs are enabled for debug purpose.
-				 */
-				if (!(csid_hw->csid_debug))
-					CAM_ERR_RATE_LIMIT(CAM_ISP,
-						"CSID[%u] Rcvd Only ERROR_EOT for EPD sensor PHY \
-						 type: %s(%u)",
-						csid_hw->hw_intf->hw_idx,
-						(csid_hw->csi2_rx_cfg.lane_type) ? "cphy" : "dphy",
-						csid_hw->csi2_rx_cfg.lane_type);
-			}
-			else
-				csid_hw->error_irq_count++;
-		}
+			TFE_CSID_CSI2_RX_ERROR_CPHY_EOT_RECEPTION)
+			csid_hw->error_irq_count++;
 
 		if (irq_status[TFE_CSID_IRQ_REG_RX] &
 			TFE_CSID_CSI2_RX_ERROR_CPHY_SOT_RECEPTION)
@@ -3591,7 +3295,8 @@ handle_fatal_error:
 		/* phy_sel starts from 1 and should never be zero*/
 		if (csid_hw->csi2_rx_cfg.phy_sel > 0) {
 			cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE,
-				CAM_SUBDEV_MESSAGE_REG_DUMP, (void *)&data_idx);
+				CAM_SUBDEV_MESSAGE_IRQ_ERR,
+				(csid_hw->csi2_rx_cfg.phy_sel - 1));
 		}
 		cam_tfe_csid_handle_hw_err_irq(csid_hw,
 			CAM_ISP_HW_ERROR_CSID_FATAL, irq_status);
@@ -3774,32 +3479,6 @@ handle_fatal_error:
 			TFE_CSID_PATH_IPP_ERROR_CCIF_VIOLATION)
 			is_error_irq = true;
 
-		if ((irq_status[TFE_CSID_IRQ_REG_IPP] &
-			TFE_CSID_PATH_ERROR_PIX_COUNT) ||
-			(irq_status[TFE_CSID_IRQ_REG_IPP] &
-			TFE_CSID_PATH_ERROR_LINE_COUNT)) {
-			ipp_reg = csid_reg->ipp_reg;
-			cmn_reg = csid_reg->cmn_reg;
-			val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				ipp_reg->csid_pxl_format_measure0_addr);
-			val1 = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				ipp_reg->csid_pxl_format_measure_cfg1_addr);
-
-			CAM_ERR(CAM_ISP,
-				"Pix/Line count error for CSID: %d IPP path, Expected:: height: %d, width: %d and  Actual:: height: %d width %d",
-				csid_hw->hw_intf->hw_idx,
-				((val1 >>
-				cmn_reg->format_measure_height_shift_val) &
-				cmn_reg->format_measure_height_mask_val),
-				val1 &
-				cmn_reg->format_measure_width_mask_val,
-				((val >>
-				cmn_reg->format_measure_height_shift_val) &
-				cmn_reg->format_measure_height_mask_val),
-				val &
-				cmn_reg->format_measure_width_mask_val);
-		}
-
 	}
 
 	for (i = 0; i < csid_reg->cmn_reg->num_rdis; i++) {
@@ -3854,30 +3533,6 @@ handle_fatal_error:
 			(irq_status[i] &
 				 TFE_CSID_PATH_RDI_ERROR_CCIF_VIOLATION))
 			is_error_irq = true;
-
-		if ((irq_status[i] & TFE_CSID_PATH_ERROR_PIX_COUNT) ||
-			(irq_status[i] & TFE_CSID_PATH_ERROR_LINE_COUNT)) {
-			rdi_reg = csid_reg->rdi_reg[i];
-			cmn_reg = csid_reg->cmn_reg;
-			val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				rdi_reg->csid_rdi_format_measure0_addr);
-			val1 = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				rdi_reg->csid_rdi_format_measure_cfg1_addr);
-
-			CAM_ERR(CAM_ISP,
-				"Pix/Line count error for CSID:%d RDI:%d path, Expected:: height: %d, width: %d and  Actual:: height: %d width %d",
-				csid_hw->hw_intf->hw_idx, i,
-				((val1 >>
-				cmn_reg->format_measure_height_shift_val) &
-				cmn_reg->format_measure_height_mask_val),
-				val1 &
-				cmn_reg->format_measure_width_mask_val,
-				((val >>
-				cmn_reg->format_measure_height_shift_val) &
-				cmn_reg->format_measure_height_mask_val),
-				val &
-				cmn_reg->format_measure_width_mask_val);
-		}
 	}
 
 	if (is_error_irq || log_en) {
@@ -3911,7 +3566,7 @@ int cam_tfe_csid_hw_probe_init(struct cam_hw_intf  *csid_hw_intf,
 	uint32_t csid_idx)
 {
 	int rc = -EINVAL;
-	uint32_t i, j, val = 0, clk_lvl;
+	uint32_t i, val, clk_lvl;
 	struct cam_tfe_csid_path_cfg         *path_data;
 	struct cam_hw_info                   *csid_hw_info;
 	struct cam_tfe_csid_hw               *tfe_csid_hw = NULL;
@@ -3978,21 +3633,18 @@ int cam_tfe_csid_hw_probe_init(struct cam_hw_intf  *csid_hw_intf,
 
 	/* reset the cid values */
 	for (i = 0; i < CAM_TFE_CSID_CID_MAX; i++) {
-		for (j = 0; j < CAM_ISP_TFE_VC_DT_CFG ; j++) {
-			tfe_csid_hw->cid_res[i].vc_dt[j].vc  = 0;
-			tfe_csid_hw->cid_res[i].vc_dt[j].dt  = 0;
-		}
-		tfe_csid_hw->cid_res[i].num_valid_vc_dt = 0;
+		tfe_csid_hw->cid_res[i].vc  = 0;
+		tfe_csid_hw->cid_res[i].dt  = 0;
 		tfe_csid_hw->cid_res[i].cnt = 0;
 	}
 
-	if (tfe_csid_hw->hw_intf->hw_idx == csid_reg->cmn_reg->disable_pix_tfe_idx &&
-		csid_reg->cmn_reg->tfe_pix_fuse_en) {
+	if (tfe_csid_hw->hw_intf->hw_idx == 2) {
 		val = cam_io_r_mb(
 			tfe_csid_hw->hw_info->soc_info.reg_map[1].mem_base +
 			csid_reg->cmn_reg->top_tfe2_fuse_reg);
 		if (val) {
 			CAM_INFO(CAM_ISP, "TFE 2 is not supported by hardware");
+
 			rc = cam_tfe_csid_disable_soc_resources(
 				&tfe_csid_hw->hw_info->soc_info);
 			if (rc)
@@ -4003,15 +3655,14 @@ int cam_tfe_csid_hw_probe_init(struct cam_hw_intf  *csid_hw_intf,
 				rc = -EINVAL;
 			goto err;
 		}
-
-		val = cam_io_r_mb(
-			tfe_csid_hw->hw_info->soc_info.reg_map[1].mem_base +
-			csid_reg->cmn_reg->top_tfe2_pix_pipe_fuse_reg);
 	}
 
+	val = cam_io_r_mb(
+		tfe_csid_hw->hw_info->soc_info.reg_map[1].mem_base +
+		csid_reg->cmn_reg->top_tfe2_pix_pipe_fuse_reg);
+
 	/* Initialize the IPP resources */
-	if (!(val &&
-		(tfe_csid_hw->hw_intf->hw_idx == csid_reg->cmn_reg->disable_pix_tfe_idx))) {
+	if (!(val && (tfe_csid_hw->hw_intf->hw_idx == 2))) {
 		CAM_DBG(CAM_ISP, "initializing the pix path");
 
 		tfe_csid_hw->ipp_res.res_type = CAM_ISP_RESOURCE_PIX_PATH;

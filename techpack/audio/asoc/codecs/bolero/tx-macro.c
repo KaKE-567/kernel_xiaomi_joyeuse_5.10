@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
 #include <linux/init.h>
-#include <linux/bitops.h>
 #include <linux/clk.h>
 #include <linux/io.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/pm_runtime.h>
-#include <linux/version.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
 #include <sound/tlv.h>
@@ -64,16 +62,9 @@ static const DECLARE_TLV_DB_SCALE(digital_gain, 0, 1, 0);
 static int tx_macro_hw_params(struct snd_pcm_substream *substream,
 			       struct snd_pcm_hw_params *params,
 			       struct snd_soc_dai *dai);
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int tx_macro_get_channel_map(const struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot);
-#else
 static int tx_macro_get_channel_map(struct snd_soc_dai *dai,
 				unsigned int *tx_num, unsigned int *tx_slot,
 				unsigned int *rx_num, unsigned int *rx_slot);
-#endif
 
 #define TX_MACRO_SWR_STRING_LEN 80
 #define TX_MACRO_CHILD_DEVICES_MAX 3
@@ -363,9 +354,6 @@ static int tx_macro_swr_pwr_event(struct snd_soc_dapm_widget *w,
 	dev_dbg(tx_dev, "%s: event = %d, lpi_enable = %d\n",
 		__func__, event, tx_priv->lpi_enable);
 
-	if (!tx_priv->lpi_enable)
-		return ret;
-
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
 		if (tx_priv->lpi_enable) {
@@ -506,13 +494,13 @@ static bool is_smic_enabled(struct snd_soc_component *component, int decimator)
 
 	adc_mux_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG1 +
 			TX_MACRO_ADC_MUX_CFG_OFFSET * decimator;
-	if (snd_soc_component_read(component, adc_mux_reg) & SWR_MIC) {
+	if (snd_soc_component_read32(component, adc_mux_reg) & SWR_MIC) {
 		if (tx_priv->version == BOLERO_VERSION_2_1 ||
 			tx_priv->version == BOLERO_VERSION_2_0)
 			return true;
 		adc_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0 +
 			TX_MACRO_ADC_MUX_CFG_OFFSET * decimator;
-		adc_n = snd_soc_component_read(component, adc_reg) &
+		adc_n = snd_soc_component_read32(component, adc_reg) &
 				TX_MACRO_SWR_MIC_MUX_SEL_MASK;
 		if (adc_n < BOLERO_ADC_MAX)
 			return true;
@@ -548,7 +536,7 @@ static void tx_macro_tx_hpf_corner_freq_callback(struct work_struct *work)
 	if (is_smic_enabled(component, hpf_work->decimator)) {
 		adc_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0 +
 			TX_MACRO_ADC_MUX_CFG_OFFSET * hpf_work->decimator;
-		adc_n = snd_soc_component_read(component, adc_reg) &
+		adc_n = snd_soc_component_read32(component, adc_reg) &
 				TX_MACRO_SWR_MIC_MUX_SEL_MASK;
 		/* analog mic clear TX hold */
 		bolero_clear_amic_tx_hold(component->dev, adc_n);
@@ -703,92 +691,6 @@ static int tx_macro_put_dec_enum(struct snd_kcontrol *kcontrol,
 	return snd_soc_dapm_put_enum_double(kcontrol, ucontrol);
 }
 
-static int tx_macro_put_dec_enum_v2(struct snd_kcontrol *kcontrol,
-			      struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dapm_widget *widget =
-		snd_soc_dapm_kcontrol_widget(kcontrol);
-	struct snd_soc_component *component =
-				snd_soc_dapm_to_component(widget->dapm);
-	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
-	unsigned int val = 0;
-	u16 mic_sel_reg = 0;
-	struct device *tx_dev = NULL;
-	struct tx_macro_priv *tx_priv = NULL;
-
-	if (!tx_macro_get_data(component, &tx_dev, &tx_priv, __func__))
-		return -EINVAL;
-
-	val = ucontrol->value.enumerated.item[0];
-	if (val > e->items - 1)
-		return -EINVAL;
-
-	dev_dbg(component->dev, "%s: wname: %s, val: 0x%x\n", __func__,
-		widget->name, val);
-
-	switch (e->reg) {
-	case BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0:
-		mic_sel_reg = BOLERO_CDC_TX0_TX_PATH_CFG0;
-		break;
-	case BOLERO_CDC_TX_INP_MUX_ADC_MUX1_CFG0:
-		mic_sel_reg = BOLERO_CDC_TX1_TX_PATH_CFG0;
-		break;
-	case BOLERO_CDC_TX_INP_MUX_ADC_MUX2_CFG0:
-		mic_sel_reg = BOLERO_CDC_TX2_TX_PATH_CFG0;
-		break;
-	case BOLERO_CDC_TX_INP_MUX_ADC_MUX3_CFG0:
-		mic_sel_reg = BOLERO_CDC_TX3_TX_PATH_CFG0;
-		break;
-	default:
-		dev_err(component->dev, "%s: e->reg: 0x%x not expected\n",
-			__func__, e->reg);
-		return -EINVAL;
-	}
-
-	if (strnstr(widget->name, "SMIC", strlen(widget->name))) {
-		if (val != 0) {
-			snd_soc_component_update_bits(component,
-					mic_sel_reg,
-					1 << 7, 0x0 << 7);
-		}
-	} else {
-		/* DMIC selected */
-		if (val != 0)
-			snd_soc_component_update_bits(component, mic_sel_reg,
-							1 << 7, 1 << 7);
-	}
-
-	return snd_soc_dapm_put_enum_double(kcontrol, ucontrol);
-}
-
-static int tx_macro_put_pcm_in_enum(struct snd_kcontrol *kcontrol,
-			      struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_dapm_widget *widget =
-		snd_soc_dapm_kcontrol_widget(kcontrol);
-	struct snd_soc_component *component =
-				snd_soc_dapm_to_component(widget->dapm);
-	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
-	unsigned int val = 0;
-	struct device *tx_dev = NULL;
-	struct tx_macro_priv *tx_priv = NULL;
-
-	if (!tx_macro_get_data(component, &tx_dev, &tx_priv, __func__))
-		return -EINVAL;
-
-	val = ucontrol->value.enumerated.item[0];
-	if (val > e->items - 1)
-		return -EINVAL;
-
-	dev_dbg(component->dev, "%s: wname: %s\n", __func__, widget->name);
-
-	snd_soc_component_update_bits(component,
-					BOLERO_CDC_TX_TOP_CSR_I2S_CLK,
-					0x1, val);
-
-	return snd_soc_dapm_put_enum_double(kcontrol, ucontrol);
-}
-
 static int tx_macro_tx_mixer_get(struct snd_kcontrol *kcontrol,
 			     struct snd_ctl_elem_value *ucontrol)
 {
@@ -796,8 +698,8 @@ static int tx_macro_tx_mixer_get(struct snd_kcontrol *kcontrol,
 		snd_soc_dapm_kcontrol_widget(kcontrol);
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
-	struct soc_mixer_control *mixer =
-		((struct soc_mixer_control *)kcontrol->private_value);
+	struct soc_multi_mixer_control *mixer =
+		((struct soc_multi_mixer_control *)kcontrol->private_value);
 	u32 dai_id = widget->shift;
 	u32 dec_id = mixer->shift;
 	struct device *tx_dev = NULL;
@@ -821,8 +723,8 @@ static int tx_macro_tx_mixer_put(struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
 	struct snd_soc_dapm_update *update = NULL;
-	struct soc_mixer_control *mixer =
-		((struct soc_mixer_control *)kcontrol->private_value);
+	struct soc_multi_mixer_control *mixer =
+		((struct soc_multi_mixer_control *)kcontrol->private_value);
 	u32 dai_id = widget->shift;
 	u32 dec_id = mixer->shift;
 	u32 enable = ucontrol->value.integer.value[0];
@@ -1048,12 +950,11 @@ static int tx_macro_get_bcs_ch_sel(struct snd_kcontrol *kcontrol,
 	if (!tx_macro_get_data(component, &tx_dev, &tx_priv, __func__))
 		return -EINVAL;
 
-	if ((tx_priv->version == BOLERO_VERSION_2_1) ||
-	    (tx_priv->version == BOLERO_VERSION_2_2))
-		value = (snd_soc_component_read(component,
+	if (tx_priv->version == BOLERO_VERSION_2_1)
+		value = (snd_soc_component_read32(component,
 			BOLERO_CDC_VA_TOP_CSR_SWR_CTRL)) & 0x0F;
 	else if (tx_priv->version == BOLERO_VERSION_2_0)
-		value = (snd_soc_component_read(component,
+		value = (snd_soc_component_read32(component,
 			BOLERO_CDC_TX_TOP_CSR_SWR_CTRL)) & 0x0F;
 
 	ucontrol->value.integer.value[0] = value;
@@ -1077,8 +978,7 @@ static int tx_macro_put_bcs_ch_sel(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 
 	value = ucontrol->value.integer.value[0];
-	if ((tx_priv->version == BOLERO_VERSION_2_1) ||
-	    (tx_priv->version == BOLERO_VERSION_2_2))
+	if (tx_priv->version == BOLERO_VERSION_2_1)
 		snd_soc_component_update_bits(component,
 			BOLERO_CDC_VA_TOP_CSR_SWR_CTRL, 0x0F, value);
 	else if (tx_priv->version == BOLERO_VERSION_2_0)
@@ -1089,51 +989,26 @@ static int tx_macro_put_bcs_ch_sel(struct snd_kcontrol *kcontrol,
 }
 
 static int tx_macro_enable_dmic(struct snd_soc_dapm_widget *w,
-			struct snd_kcontrol *kcontrol, int event,
-			u16 adc_mux0_cfg1_reg, u16 adc_mux0_cfg0_reg)
+		struct snd_kcontrol *kcontrol, int event, u16 adc_mux0_cfg)
 {
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(w->dapm);
 	unsigned int dmic = 0;
-	u16 adc_n = 0, dmic_clk_reg = 0;
-	struct device *tx_dev = NULL;
-	struct tx_macro_priv *tx_priv = NULL;
 
-	if (!tx_macro_get_data(component, &tx_dev, &tx_priv, __func__)) {
-		dev_err(component->dev,
-				"%s: tx macro enable dmic failed\n",
-				__func__);
-		return -EINVAL;
+	dmic = (snd_soc_component_read32(component, adc_mux0_cfg) >> 4) - 1;
+
+	dev_dbg(component->dev, "%s: event %d DMIC%d\n",
+			__func__, event,  dmic);
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		bolero_dmic_clk_enable(component, dmic, DMIC_TX, true);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		bolero_dmic_clk_enable(component, dmic, DMIC_TX, false);
+		break;
 	}
 
-	if (snd_soc_component_read(component, adc_mux0_cfg1_reg) & SWR_MIC) {
-		adc_n = snd_soc_component_read(component, adc_mux0_cfg0_reg) &
-				TX_MACRO_SWR_MIC_MUX_SEL_MASK;
-		if (adc_n >= BOLERO_ADC_MAX) {
-			dev_dbg(component->dev, "%s: TX SWR DMIC%d, adc_n: %x\n",
-				__func__, (adc_n - BOLERO_ADC_MAX), adc_n);
-			dmic_clk_reg =
-				BOLERO_CDC_TX_TOP_CSR_SWR_DMIC0_CTL +
-				((adc_n - BOLERO_ADC_MAX) / 2) * 4;
-			snd_soc_component_update_bits(component,
-				dmic_clk_reg,
-				0x0E, tx_priv->dmic_clk_div << 0x1);
-		}
-	} else {
-		dmic = (snd_soc_component_read(component, adc_mux0_cfg0_reg) >> 4) - 1;
-
-		dev_dbg(component->dev, "%s: event %d DMIC%d, adc_n: %x\n",
-				__func__, event,  dmic, adc_n);
-
-		switch (event) {
-		case SND_SOC_DAPM_PRE_PMU:
-			bolero_dmic_clk_enable(component, dmic, DMIC_TX, true);
-			break;
-		case SND_SOC_DAPM_POST_PMD:
-			bolero_dmic_clk_enable(component, dmic, DMIC_TX, false);
-			break;
-		}
-	}
 	return 0;
 }
 
@@ -1149,8 +1024,8 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 	u16 tx_gain_ctl_reg = 0;
 	u16 tx_fs_reg = 0;
 	u8 hpf_cut_off_freq = 0;
-	u16 adc_mux0_cfg1_reg = 0;
-	u16 adc_mux0_cfg0_reg = 0;
+	u16 adc_mux_reg = 0;
+	u16 adc_mux0_reg = 0;
 	int hpf_delay = TX_MACRO_DMIC_HPF_DELAY_MS;
 	int unmute_delay = TX_MACRO_DMIC_UNMUTE_DELAY_MS;
 	struct device *tx_dev = NULL;
@@ -1172,18 +1047,17 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 				TX_MACRO_TX_PATH_OFFSET * decimator;
 	tx_gain_ctl_reg = BOLERO_CDC_TX0_TX_VOL_CTL +
 				TX_MACRO_TX_PATH_OFFSET * decimator;
-	adc_mux0_cfg1_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG1 +
+	adc_mux_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG1 +
 			TX_MACRO_ADC_MUX_CFG_OFFSET * decimator;
-	adc_mux0_cfg0_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0 +
+	adc_mux0_reg = BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0 +
 			TX_MACRO_ADC_MUX_CFG_OFFSET * decimator;
 	tx_fs_reg = BOLERO_CDC_TX0_TX_PATH_CTL +
 				TX_MACRO_TX_PATH_OFFSET * decimator;
 
-	tx_priv->pcm_rate[decimator] = (snd_soc_component_read(component,
+	tx_priv->pcm_rate[decimator] = (snd_soc_component_read32(component,
 				     tx_fs_reg) & 0x0F);
 	if(!is_smic_enabled(component, decimator))
-		tx_macro_enable_dmic(w, kcontrol, event,
-			adc_mux0_cfg1_reg, adc_mux0_cfg0_reg);
+		tx_macro_enable_dmic(w, kcontrol, event, adc_mux0_reg);
 
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
@@ -1206,7 +1080,7 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 			usleep_range(1000, 1010);
 		}
 		hpf_cut_off_freq = (
-			snd_soc_component_read(component, dec_cfg_reg) &
+			snd_soc_component_read32(component, dec_cfg_reg) &
 				TX_HPF_CUT_OFF_FREQ_MASK) >> 5;
 
 		tx_priv->tx_hpf_work[decimator].hpf_cut_off_freq =
@@ -1248,11 +1122,10 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 		usleep_range(6000, 6010);
 		/* apply gain after decimator is enabled */
 		snd_soc_component_write(component, tx_gain_ctl_reg,
-			      snd_soc_component_read(component,
+			      snd_soc_component_read32(component,
 					tx_gain_ctl_reg));
 		if (tx_priv->bcs_enable) {
-			if ((tx_priv->version == BOLERO_VERSION_2_1) ||
-			    (tx_priv->version == BOLERO_VERSION_2_2))
+			if (tx_priv->version == BOLERO_VERSION_2_1)
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_VA_TOP_CSR_SWR_CTRL, 0x0F,
 					tx_priv->bcs_ch);
@@ -1270,7 +1143,7 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 					0x40);
 		}
 		if (tx_priv->version == BOLERO_VERSION_2_0) {
-			if (snd_soc_component_read(component, adc_mux0_cfg1_reg)
+			if (snd_soc_component_read32(component, adc_mux_reg)
 							& SWR_MIC) {
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_TX_TOP_CSR_SWR_CTRL,
@@ -1331,7 +1204,7 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 				&tx_priv->tx_mute_dwork[decimator].dwork);
 
 		if (tx_priv->version == BOLERO_VERSION_2_0) {
-			if (snd_soc_component_read(component, adc_mux0_cfg1_reg)
+			if (snd_soc_component_read32(component, adc_mux_reg)
 							& SWR_MIC)
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_TX_TOP_CSR_SWR_CTRL,
@@ -1344,10 +1217,6 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 		snd_soc_component_update_bits(component,
 			dec_cfg_reg, 0x06, 0x00);
 		snd_soc_component_update_bits(component, tx_vol_ctl_reg,
-			0x40, 0x40);
-		snd_soc_component_update_bits(component, tx_vol_ctl_reg,
-			0x40, 0x00);
-		snd_soc_component_update_bits(component, tx_vol_ctl_reg,
 						0x10, 0x00);
 		if (tx_priv->bcs_enable) {
 			snd_soc_component_update_bits(component, dec_cfg_reg,
@@ -1355,8 +1224,7 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 			snd_soc_component_update_bits(component,
 				BOLERO_CDC_TX0_TX_PATH_SEC7, 0x40, 0x00);
 			tx_priv->bcs_clk_en = false;
-			if ((tx_priv->version == BOLERO_VERSION_2_1) ||
-			    (tx_priv->version == BOLERO_VERSION_2_2))
+			if (tx_priv->version == BOLERO_VERSION_2_1)
 				snd_soc_component_update_bits(component,
 					BOLERO_CDC_VA_TOP_CSR_SWR_CTRL, 0x0F,
 					0x00);
@@ -1464,15 +1332,9 @@ static int tx_macro_hw_params(struct snd_pcm_substream *substream,
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static int tx_macro_get_channel_map(const struct snd_soc_dai *dai,
-				unsigned int *tx_num, unsigned int *tx_slot,
-				unsigned int *rx_num, unsigned int *rx_slot)
-#else
 static int tx_macro_get_channel_map(struct snd_soc_dai *dai,
 				unsigned int *tx_num, unsigned int *tx_slot,
 				unsigned int *rx_num, unsigned int *rx_slot)
-#endif
 {
 	struct snd_soc_component *component = dai->component;
 	struct device *tx_dev = NULL;
@@ -1486,7 +1348,7 @@ static int tx_macro_get_channel_map(struct snd_soc_dai *dai,
 	case TX_MACRO_AIF2_CAP:
 	case TX_MACRO_AIF3_CAP:
 		*tx_slot = tx_priv->active_ch_mask[dai->id];
-		*tx_num = hweight_long(tx_priv->active_ch_mask[dai->id]);
+		*tx_num = tx_priv->active_ch_cnt[dai->id];
 		break;
 	default:
 		dev_err(tx_dev, "%s: Invalid AIF\n", __func__);
@@ -1694,38 +1556,6 @@ TX_MACRO_DAPM_ENUM_EXT(tx_smic7_v3, BOLERO_CDC_TX_INP_MUX_ADC_MUX7_CFG0,
 			0, smic_mux_text_v2, snd_soc_dapm_get_enum_double,
 			tx_macro_put_dec_enum);
 
-TX_MACRO_DAPM_ENUM_EXT(tx_smic0_v4, BOLERO_CDC_TX_INP_MUX_ADC_MUX0_CFG0,
-			0, smic_mux_text_v2, snd_soc_dapm_get_enum_double,
-			tx_macro_put_dec_enum_v2);
-
-TX_MACRO_DAPM_ENUM_EXT(tx_smic1_v4, BOLERO_CDC_TX_INP_MUX_ADC_MUX1_CFG0,
-			0, smic_mux_text_v2, snd_soc_dapm_get_enum_double,
-			tx_macro_put_dec_enum_v2);
-
-TX_MACRO_DAPM_ENUM_EXT(tx_smic2_v4, BOLERO_CDC_TX_INP_MUX_ADC_MUX2_CFG0,
-			0, smic_mux_text_v2, snd_soc_dapm_get_enum_double,
-			tx_macro_put_dec_enum_v2);
-
-TX_MACRO_DAPM_ENUM_EXT(tx_smic3_v4, BOLERO_CDC_TX_INP_MUX_ADC_MUX3_CFG0,
-			0, smic_mux_text_v2, snd_soc_dapm_get_enum_double,
-			tx_macro_put_dec_enum_v2);
-
-static const char * const pcm_in0_mux_text[] = {
-	"SWR_MIC", "RX_SWR_TX_PCM_IN0",
-};
-
-static const char * const pcm_in1_mux_text[] = {
-	"SWR_MIC", "RX_SWR_TX_PCM_IN1",
-};
-
-TX_MACRO_DAPM_ENUM_EXT(rx_swr_tx_pcm_in0, SND_SOC_NOPM,
-			0, pcm_in0_mux_text, snd_soc_dapm_get_enum_double,
-			tx_macro_put_pcm_in_enum);
-
-TX_MACRO_DAPM_ENUM_EXT(rx_swr_tx_pcm_in1, SND_SOC_NOPM,
-			0, pcm_in1_mux_text, snd_soc_dapm_get_enum_double,
-			tx_macro_put_pcm_in_enum);
-
 static const char * const dec_mode_mux_text[] = {
 	"ADC_DEFAULT", "ADC_LOW_PWR", "ADC_HIGH_PERF",
 };
@@ -1848,6 +1678,11 @@ static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_common[] = {
 	TX_MACRO_DAPM_MUX("TX DMIC MUX2", 0, tx_dmic2),
 	TX_MACRO_DAPM_MUX("TX DMIC MUX3", 0, tx_dmic3),
 
+	TX_MACRO_DAPM_MUX("TX SMIC MUX0", 0, tx_smic0_v2),
+	TX_MACRO_DAPM_MUX("TX SMIC MUX1", 0, tx_smic1_v2),
+	TX_MACRO_DAPM_MUX("TX SMIC MUX2", 0, tx_smic2_v2),
+	TX_MACRO_DAPM_MUX("TX SMIC MUX3", 0, tx_smic3_v2),
+
 	SND_SOC_DAPM_SUPPLY("TX MIC BIAS1", SND_SOC_NOPM, 0, 0,
 		tx_macro_enable_micbias,
 		SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
@@ -1914,12 +1749,6 @@ static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_v2[] = {
 	SND_SOC_DAPM_MIXER("TX_AIF3_CAP Mixer", SND_SOC_NOPM,
 		TX_MACRO_AIF3_CAP, 0,
 		tx_aif3_cap_mixer_v2, ARRAY_SIZE(tx_aif3_cap_mixer_v2)),
-
-	TX_MACRO_DAPM_MUX("TX SMIC MUX0", 0, tx_smic0_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX1", 0, tx_smic1_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX2", 0, tx_smic2_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX3", 0, tx_smic3_v2),
-
 };
 
 static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_v3[] = {
@@ -1940,10 +1769,6 @@ static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_v3[] = {
 	TX_MACRO_DAPM_MUX("TX DMIC MUX6", 0, tx_dmic6),
 	TX_MACRO_DAPM_MUX("TX DMIC MUX7", 0, tx_dmic7),
 
-	TX_MACRO_DAPM_MUX("TX SMIC MUX0", 0, tx_smic0_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX1", 0, tx_smic1_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX2", 0, tx_smic2_v2),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX3", 0, tx_smic3_v2),
 	TX_MACRO_DAPM_MUX("TX SMIC MUX4", 0, tx_smic4_v3),
 	TX_MACRO_DAPM_MUX("TX SMIC MUX5", 0, tx_smic5_v3),
 	TX_MACRO_DAPM_MUX("TX SMIC MUX6", 0, tx_smic6_v3),
@@ -1980,31 +1805,6 @@ static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_v3[] = {
 	SND_SOC_DAPM_SUPPLY_S("VA_SWR_CLK", -1, SND_SOC_NOPM, 0, 0,
 			tx_macro_va_swr_clk_event,
 			SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
-};
-
-static const struct snd_soc_dapm_widget tx_macro_dapm_widgets_v4[] = {
-	SND_SOC_DAPM_MIXER("TX_AIF1_CAP Mixer", SND_SOC_NOPM,
-		TX_MACRO_AIF1_CAP, 0,
-		tx_aif1_cap_mixer_v2, ARRAY_SIZE(tx_aif1_cap_mixer_v2)),
-
-	SND_SOC_DAPM_MIXER("TX_AIF2_CAP Mixer", SND_SOC_NOPM,
-		TX_MACRO_AIF2_CAP, 0,
-		tx_aif2_cap_mixer_v2, ARRAY_SIZE(tx_aif2_cap_mixer_v2)),
-
-	SND_SOC_DAPM_MIXER("TX_AIF3_CAP Mixer", SND_SOC_NOPM,
-		TX_MACRO_AIF3_CAP, 0,
-		tx_aif3_cap_mixer_v2, ARRAY_SIZE(tx_aif3_cap_mixer_v2)),
-
-	TX_MACRO_DAPM_MUX("TX SMIC MUX0", 0, tx_smic0_v4),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX1", 0, tx_smic1_v4),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX2", 0, tx_smic2_v4),
-	TX_MACRO_DAPM_MUX("TX SMIC MUX3", 0, tx_smic3_v4),
-
-	TX_MACRO_DAPM_MUX("RX SWR TX MUX0", 0, rx_swr_tx_pcm_in0),
-	TX_MACRO_DAPM_MUX("RX SWR TX MUX1", 0, rx_swr_tx_pcm_in1),
-
-	SND_SOC_DAPM_INPUT("RX_SWR_TX_PCM_IN0"),
-	SND_SOC_DAPM_INPUT("RX_SWR_TX_PCM_IN1"),
 };
 
 static const struct snd_soc_dapm_widget tx_macro_dapm_widgets[] = {
@@ -2188,6 +1988,8 @@ static const struct snd_soc_dapm_route tx_audio_map_common[] = {
 	{"TX SMIC MUX0", "SWR_MIC7", "TX SWR_INPUT"},
 	{"TX SMIC MUX0", "SWR_MIC8", "TX SWR_INPUT"},
 	{"TX SMIC MUX0", "SWR_MIC9", "TX SWR_INPUT"},
+	{"TX SMIC MUX0", "SWR_MIC10", "TX SWR_INPUT"},
+	{"TX SMIC MUX0", "SWR_MIC11", "TX SWR_INPUT"},
 
 	{"TX DEC1 MUX", "MSM_DMIC", "TX DMIC MUX1"},
 	{"TX DMIC MUX1", "DMIC0", "TX DMIC0"},
@@ -2210,6 +2012,8 @@ static const struct snd_soc_dapm_route tx_audio_map_common[] = {
 	{"TX SMIC MUX1", "SWR_MIC7", "TX SWR_INPUT"},
 	{"TX SMIC MUX1", "SWR_MIC8", "TX SWR_INPUT"},
 	{"TX SMIC MUX1", "SWR_MIC9", "TX SWR_INPUT"},
+	{"TX SMIC MUX1", "SWR_MIC10", "TX SWR_INPUT"},
+	{"TX SMIC MUX1", "SWR_MIC11", "TX SWR_INPUT"},
 
 	{"TX DEC2 MUX", "MSM_DMIC", "TX DMIC MUX2"},
 	{"TX DMIC MUX2", "DMIC0", "TX DMIC0"},
@@ -2232,6 +2036,8 @@ static const struct snd_soc_dapm_route tx_audio_map_common[] = {
 	{"TX SMIC MUX2", "SWR_MIC7", "TX SWR_INPUT"},
 	{"TX SMIC MUX2", "SWR_MIC8", "TX SWR_INPUT"},
 	{"TX SMIC MUX2", "SWR_MIC9", "TX SWR_INPUT"},
+	{"TX SMIC MUX2", "SWR_MIC10", "TX SWR_INPUT"},
+	{"TX SMIC MUX2", "SWR_MIC11", "TX SWR_INPUT"},
 
 	{"TX DEC3 MUX", "MSM_DMIC", "TX DMIC MUX3"},
 	{"TX DMIC MUX3", "DMIC0", "TX DMIC0"},
@@ -2254,35 +2060,11 @@ static const struct snd_soc_dapm_route tx_audio_map_common[] = {
 	{"TX SMIC MUX3", "SWR_MIC7", "TX SWR_INPUT"},
 	{"TX SMIC MUX3", "SWR_MIC8", "TX SWR_INPUT"},
 	{"TX SMIC MUX3", "SWR_MIC9", "TX SWR_INPUT"},
-};
-
-static const struct snd_soc_dapm_route tx_audio_map_v2[] = {
-	{"TX SMIC MUX0", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX0", "SWR_MIC11", "TX SWR_INPUT"},
-
-	{"TX SMIC MUX1", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX1", "SWR_MIC11", "TX SWR_INPUT"},
-
-	{"TX SMIC MUX2", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX2", "SWR_MIC11", "TX SWR_INPUT"},
-
 	{"TX SMIC MUX3", "SWR_MIC10", "TX SWR_INPUT"},
 	{"TX SMIC MUX3", "SWR_MIC11", "TX SWR_INPUT"},
 };
 
 static const struct snd_soc_dapm_route tx_audio_map_v3[] = {
-	{"TX SMIC MUX0", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX0", "SWR_MIC11", "TX SWR_INPUT"},
-
-	{"TX SMIC MUX1", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX1", "SWR_MIC11", "TX SWR_INPUT"},
-
-	{"TX SMIC MUX2", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX2", "SWR_MIC11", "TX SWR_INPUT"},
-
-	{"TX SMIC MUX3", "SWR_MIC10", "TX SWR_INPUT"},
-	{"TX SMIC MUX3", "SWR_MIC11", "TX SWR_INPUT"},
-
 	{"TX_AIF1_CAP Mixer", "DEC4", "TX DEC4 MUX"},
 	{"TX_AIF1_CAP Mixer", "DEC5", "TX DEC5 MUX"},
 	{"TX_AIF1_CAP Mixer", "DEC6", "TX DEC6 MUX"},
@@ -2420,39 +2202,6 @@ static const struct snd_soc_dapm_route tx_audio_map_v3[] = {
 	{"TX SWR_INPUT", NULL, "TX_SWR_PWR"},
 	{"TX SWR_INPUT", NULL, "TX_SWR_PWR"},
 	{"TX SWR_INPUT", NULL, "TX_SWR_PWR"},
-};
-
-static const struct snd_soc_dapm_route tx_audio_map_v4[] = {
-	{"TX SMIC MUX0", "SWR_MIC10", "RX SWR TX MUX0"},
-	{"RX SWR TX MUX0", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX0", "RX_SWR_TX_PCM_IN0", "RX_SWR_TX_PCM_IN0"},
-	{"TX SMIC MUX0", "SWR_MIC11", "RX SWR TX MUX1"},
-	{"RX SWR TX MUX1", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX1", "RX_SWR_TX_PCM_IN1", "RX_SWR_TX_PCM_IN1"},
-
-	{"TX SMIC MUX1", "SWR_MIC10", "RX SWR TX MUX0"},
-	{"RX SWR TX MUX0", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX0", "RX_SWR_TX_PCM_IN0", "RX_SWR_TX_PCM_IN0"},
-	{"TX SMIC MUX1", "SWR_MIC11", "RX SWR TX MUX1"},
-	{"RX SWR TX MUX1", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX1", "RX_SWR_TX_PCM_IN1", "RX_SWR_TX_PCM_IN1"},
-
-	{"TX SMIC MUX2", "SWR_MIC10", "RX SWR TX MUX0"},
-	{"RX SWR TX MUX0", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX0", "RX_SWR_TX_PCM_IN0", "RX_SWR_TX_PCM_IN0"},
-	{"TX SMIC MUX2", "SWR_MIC11", "RX SWR TX MUX1"},
-	{"RX SWR TX MUX1", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX1", "RX_SWR_TX_PCM_IN1", "RX_SWR_TX_PCM_IN1"},
-
-	{"TX SMIC MUX3", "SWR_MIC10", "RX SWR TX MUX0"},
-	{"RX SWR TX MUX0", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX0", "RX_SWR_TX_PCM_IN0", "RX_SWR_TX_PCM_IN0"},
-	{"TX SMIC MUX3", "SWR_MIC11", "RX SWR TX MUX1"},
-	{"RX SWR TX MUX1", "SWR_MIC", "TX SWR_INPUT"},
-	{"RX SWR TX MUX1", "RX_SWR_TX_PCM_IN1", "RX_SWR_TX_PCM_IN1"},
-
-	{"RX SWR TX MUX0", NULL, "TX_MCLK"},
-	{"RX SWR TX MUX1", NULL, "TX_MCLK"},
 };
 
 static const struct snd_soc_dapm_route tx_audio_map[] = {
@@ -3326,10 +3075,6 @@ static int tx_macro_init(struct snd_soc_component *component)
 			ret = snd_soc_dapm_new_controls(dapm,
 				tx_macro_dapm_widgets_v3,
 				ARRAY_SIZE(tx_macro_dapm_widgets_v3));
-		else if (tx_priv->version == BOLERO_VERSION_2_2)
-			ret = snd_soc_dapm_new_controls(dapm,
-				tx_macro_dapm_widgets_v4,
-				ARRAY_SIZE(tx_macro_dapm_widgets_v4));
 		if (ret < 0) {
 			dev_err(tx_dev, "%s: Failed to add controls\n",
 				__func__);
@@ -3354,18 +3099,10 @@ static int tx_macro_init(struct snd_soc_component *component)
 				__func__);
 			return ret;
 		}
-		if (tx_priv->version == BOLERO_VERSION_2_1)
-			ret = snd_soc_dapm_add_routes(dapm,
-					tx_audio_map_v2,
-					ARRAY_SIZE(tx_audio_map_v2));
 		if (tx_priv->version == BOLERO_VERSION_2_0)
 			ret = snd_soc_dapm_add_routes(dapm,
 					tx_audio_map_v3,
 					ARRAY_SIZE(tx_audio_map_v3));
-		if (tx_priv->version == BOLERO_VERSION_2_2)
-			ret = snd_soc_dapm_add_routes(dapm,
-					tx_audio_map_v4,
-					ARRAY_SIZE(tx_audio_map_v4));
 		if (ret < 0) {
 			dev_err(tx_dev, "%s: Failed to add routes\n",
 				__func__);
@@ -3514,10 +3251,10 @@ static void tx_macro_add_child_devices(struct work_struct *work)
 			tx_swr_master_node = true;
 
 		if (tx_swr_master_node)
-			strscpy(plat_dev_name, "tx_swr_ctrl",
+			strlcpy(plat_dev_name, "tx_swr_ctrl",
 				(TX_MACRO_SWR_STRING_LEN - 1));
 		else
-			strscpy(plat_dev_name, node->name,
+			strlcpy(plat_dev_name, node->name,
 				(TX_MACRO_SWR_STRING_LEN - 1));
 
 		pdev = platform_device_alloc(plat_dev_name, -1);
@@ -3754,22 +3491,16 @@ err_reg_macro:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void tx_macro_remove(struct platform_device *pdev)
-#else
 static int tx_macro_remove(struct platform_device *pdev)
-#endif
 {
-	int rc = 0;
 	struct tx_macro_priv *tx_priv = NULL;
 	u16 count = 0;
 
 	tx_priv = platform_get_drvdata(pdev);
 
-	if (!tx_priv) {
-		rc = -EINVAL;
-		goto exit;
-        }
+	if (!tx_priv)
+		return -EINVAL;
+
 	if (tx_priv->is_used_tx_swr_gpio) {
 		if (tx_priv->swr_ctrl_data)
 			kfree(tx_priv->swr_ctrl_data);
@@ -3785,12 +3516,7 @@ static int tx_macro_remove(struct platform_device *pdev)
 	if (tx_priv->is_used_tx_swr_gpio)
 		mutex_destroy(&tx_priv->swr_clk_lock);
 	bolero_unregister_macro(&pdev->dev, TX_MACRO);
-exit:
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-	return;
-#else
-	return rc;
-#endif
+	return 0;
 }
 
 

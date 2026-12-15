@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CPAS_API_H_
@@ -17,9 +16,6 @@
 
 /* Default AXI Bandwidth vote */
 #define CAM_CPAS_DEFAULT_AXI_BW 1024
-
-/* Default RT AXI Bandwidth vote */
-#define CAM_CPAS_DEFAULT_RT_AXI_BW 2000000000L
 
 #define CAM_CPAS_MAX_PATHS_PER_CLIENT 15
 #define CAM_CPAS_API_PATH_DATA_STD_START 512
@@ -73,8 +69,6 @@ enum cam_cpas_camera_version {
 	CAM_CPAS_CAMERA_VERSION_570  = 0x00050700,
 	CAM_CPAS_CAMERA_VERSION_680  = 0x00060800,
 	CAM_CPAS_CAMERA_VERSION_165  = 0x00010605,
-	CAM_CPAS_CAMERA_VERSION_780  = 0x00070800,
-	CAM_CPAS_CAMERA_VERSION_640  = 0x00060400,
 	CAM_CPAS_CAMERA_VERSION_MAX
 };
 
@@ -89,7 +83,6 @@ enum cam_cpas_version {
 	CAM_CPAS_VERSION_120  = 0x10020000,
 	CAM_CPAS_VERSION_130  = 0x10030000,
 	CAM_CPAS_VERSION_200  = 0x20000000,
-	CAM_CPAS_VERSION_210  = 0x20010000,
 	CAM_CPAS_VERSION_MAX
 };
 
@@ -109,8 +102,6 @@ enum cam_cpas_camera_version_map_id {
 	CAM_CPAS_CAMERA_VERSION_ID_570  = 0x8,
 	CAM_CPAS_CAMERA_VERSION_ID_680  = 0x9,
 	CAM_CPAS_CAMERA_VERSION_ID_165  = 0xA,
-	CAM_CPAS_CAMERA_VERSION_ID_780  = 0xB,
-	CAM_CPAS_CAMERA_VERSION_ID_640  = 0xC,
 	CAM_CPAS_CAMERA_VERSION_ID_MAX
 };
 
@@ -125,7 +116,6 @@ enum cam_cpas_version_map_id {
 	CAM_CPAS_VERSION_ID_120  = 0x3,
 	CAM_CPAS_VERSION_ID_130  = 0x4,
 	CAM_CPAS_VERSION_ID_200  = 0x5,
-	CAM_CPAS_VERSION_ID_210  = 0x6,
 	CAM_CPAS_VERSION_ID_MAX
 };
 
@@ -148,14 +138,11 @@ enum cam_cpas_hw_version {
 	CAM_CPAS_TITAN_580_V100 = 0x580100,
 	CAM_CPAS_TITAN_540_V100 = 0x540100,
 	CAM_CPAS_TITAN_520_V100 = 0x520100,
+	CAM_CPAS_TITAN_520_V110 = 0x520110,
 	CAM_CPAS_TITAN_545_V100 = 0x545100,
-	CAM_CPAS_TITAN_570_V100 = 0x570100,
+	CAM_CPAS_TITAN_545_V110 = 0x545110,
 	CAM_CPAS_TITAN_570_V200 = 0x570200,
 	CAM_CPAS_TITAN_680_V100 = 0x680100,
-	CAM_CPAS_TITAN_680_V110 = 0x680110,
-	CAM_CPAS_TITAN_780_V100 = 0x780100,
-	CAM_CPAS_TITAN_640_V200 = 0x640200,
-	CAM_CPAS_TITAN_640_V210 = 0x640210,
 	CAM_CPAS_TITAN_MAX
 };
 
@@ -223,26 +210,6 @@ enum cam_camnoc_irq_type {
 	CAM_CAMNOC_IRQ_IPE_BPS_UBWC_DECODE_ERROR,
 	CAM_CAMNOC_IRQ_IPE_BPS_UBWC_ENCODE_ERROR,
 	CAM_CAMNOC_IRQ_AHB_TIMEOUT,
-};
-
-
-/**
- * enum cam_sys_cache_config_types - Enum for camera llc's
- */
-enum cam_sys_cache_config_types {
-	CAM_LLCC_SMALL_1 = 0,
-	CAM_LLCC_SMALL_2 = 1,
-	CAM_LLCC_MAX = 2,
-};
-
-/**
- * enum cam_subparts_index - Enum for camera subparts indices
- */
-enum cam_subparts_index {
-	CAM_IFE_HW_IDX,
-	CAM_IFE_LITE_HW_IDX,
-	CAM_SFE_HW_IDX,
-	CAM_CUSTOM_HW_IDX
 };
 
 /**
@@ -498,23 +465,6 @@ struct cam_axi_vote {
 };
 
 /**
- * cam_cpas_prepare_subpart_info()
- *
- * @brief: API to update the number of ifes, ife_lites, sfes and custom
- *         in the struct cam_cpas_private_soc.
- *
- * @idx                   : Camera subpart index
- * @num_subpart_available : Number of available subparts
- * @num_subpart_functional: Number of functional subparts
- *
- * @returns 0 on success & -EINVAL when @subpart_type is invalid.
- *
- */
-int cam_cpas_prepare_subpart_info(
-	enum cam_subparts_index idx, uint32_t num_subpart_available,
-	uint32_t num_subpart_functional);
-
-/**
  * cam_cpas_register_client()
  *
  * @brief: API to register cpas client
@@ -691,6 +641,21 @@ int cam_cpas_get_cpas_hw_version(
 	uint32_t				 *hw_version);
 
 /**
+ * cam_cpas_get_camnoc_fifo_fill_level_info()
+ *
+ * @brief: API to get camera camnoc hw version
+ *
+ * @cpas_version: hw version
+ * @client_handle: cpas client handle
+ *
+ * @return 0 on success.
+ *
+ */
+int cam_cpas_get_camnoc_fifo_fill_level_info(
+	uint32_t                               cpas_version,
+	uint32_t                               client_handle);
+
+/**
  * cam_cpas_is_feature_supported()
  *
  * @brief: API to get camera features
@@ -766,59 +731,23 @@ int cam_cpas_select_qos_settings(uint32_t selection_mask);
  *
  * @identifier_string: Identifier string passed by caller
  * @identifier_value: Identifier value passed by caller
- *
- * @return 0 on success.
- *
  */
 int cam_cpas_notify_event(const char *identifier_string,
 	int32_t identifier_value);
 
-/**
- * cam_cpas_get_scid()
+/*
+ * cam_cpas_hw_get_camnoc_fill_level_info()
  *
- * @brief: API to obtain slice id for the given type
+ * @brief: API to get camnoc info
  *
- * @type: Cache type
+ * @cpas_version: cpas hw version
+ * @client_handle: cpas client handle
  *
- * @return slice id, -1 for invalid id.
- *
- */
-int cam_cpas_get_scid(enum cam_sys_cache_config_types  type);
-
-/**
- * cam_cpas_activate_llcc()
- *
- * @brief: API to activate system cache
- *
- * @type: Cache type
- *
- * @return 0 for success.
+ * @return 0 on success.
  *
  */
-int cam_cpas_activate_llcc(enum cam_sys_cache_config_types type);
-
-/**
- * cam_cpas_deactivate_llcc()
- *
- * @brief: API to de-activate system cache
- *
- * @type: Cache type
- *
- * @return 0 for success.
- *
- */
-int cam_cpas_deactivate_llcc(enum cam_sys_cache_config_types type);
-
-/**
- * cam_cpas_dump_camnoc_buff_fill_info()
- *
- * @brief: API to dump camnoc buffer fill level info
- *
- * @client_handle : Client cpas handle
- *
- * @return 0 on success
- *
- */
-int cam_cpas_dump_camnoc_buff_fill_info(uint32_t client_handle);
+int cam_cpas_hw_get_camnoc_fill_level_info(
+	uint32_t cpas_version,
+	uint32_t client_handle);
 
 #endif /* _CAM_CPAS_API_H_ */

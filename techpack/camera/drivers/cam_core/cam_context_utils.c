@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/debugfs.h>
@@ -19,8 +18,6 @@
 #include "cam_sync_api.h"
 #include "cam_trace.h"
 #include "cam_debug_util.h"
-#include "cam_cpas_api.h"
-#include "cam_packet_util.h"
 
 static uint cam_debug_ctx_req_list;
 module_param(cam_debug_ctx_req_list, uint, 0644);
@@ -32,135 +29,6 @@ static inline int cam_context_validate_thread(void)
 		return -EINVAL;
 	}
 	return 0;
-}
-
-static void cam_context_free_mem_hw_entries(struct cam_context *ctx)
-{
-	int  i;
-
-	if (ctx->out_map_entries) {
-		for (i = 0; i < ctx->req_size; i++) {
-			kfree(ctx->out_map_entries[i]);
-			ctx->out_map_entries[i] = NULL;
-		}
-
-		kfree(ctx->out_map_entries);
-		ctx->out_map_entries = NULL;
-	}
-
-	if (ctx->in_map_entries) {
-		for (i = 0; i < ctx->req_size; i++) {
-			kfree(ctx->in_map_entries[i]);
-			ctx->in_map_entries[i] = NULL;
-		}
-
-		kfree(ctx->in_map_entries);
-		ctx->in_map_entries = NULL;
-	}
-
-	if (ctx->hw_update_entry) {
-		for (i = 0; i < ctx->req_size; i++) {
-			kfree(ctx->hw_update_entry[i]);
-			ctx->hw_update_entry[i] = NULL;
-		}
-
-		kfree(ctx->hw_update_entry);
-		ctx->hw_update_entry = NULL;
-	}
-}
-
-static int cam_context_allocate_mem_hw_entries(struct cam_context *ctx)
-{
-	int rc = 0;
-	unsigned int i;
-	struct cam_ctx_request          *req;
-	struct cam_ctx_request          *temp_req;
-
-	CAM_DBG(CAM_CTXT,
-		"%s[%d] num: max_hw %u in_map %u out_map %u req %u",
-		ctx->dev_name,
-		ctx->ctx_id,
-		ctx->max_hw_update_entries,
-		ctx->max_in_map_entries,
-		ctx->max_out_map_entries,
-		ctx->req_size);
-
-	ctx->hw_update_entry = kcalloc(ctx->req_size,
-		sizeof(struct cam_hw_update_entry *), GFP_KERNEL);
-
-	if (!ctx->hw_update_entry) {
-		CAM_ERR(CAM_CTXT, "%s[%d] no memory for hw_update_entry",
-			ctx->dev_name, ctx->ctx_id);
-		return -ENOMEM;
-	}
-
-	for (i = 0; i < ctx->req_size; i++) {
-		ctx->hw_update_entry[i] = kcalloc(ctx->max_hw_update_entries,
-			sizeof(struct cam_hw_update_entry), GFP_KERNEL);
-
-		if (!ctx->hw_update_entry[i]) {
-			CAM_ERR(CAM_CTXT, "%s[%d] no memory for hw_update_entry: %u",
-				ctx->dev_name, ctx->ctx_id, i);
-			rc = -ENOMEM;
-			goto free_mem;
-		}
-	}
-
-	ctx->in_map_entries = kcalloc(ctx->req_size, sizeof(struct cam_hw_fence_map_entry *),
-		GFP_KERNEL);
-
-	if (!ctx->in_map_entries) {
-		CAM_ERR(CAM_CTXT, "%s[%d] no memory for in_map_entries",
-			ctx->dev_name, ctx->ctx_id);
-		rc = -ENOMEM;
-		goto free_mem;
-	}
-
-	for (i = 0; i < ctx->req_size; i++) {
-		ctx->in_map_entries[i] = kcalloc(ctx->max_in_map_entries,
-			sizeof(struct cam_hw_fence_map_entry), GFP_KERNEL);
-
-		if (!ctx->in_map_entries[i]) {
-			CAM_ERR(CAM_CTXT, "%s[%d] no memory for in_map_entries: %u",
-				ctx->dev_name, ctx->ctx_id, i);
-			rc = -ENOMEM;
-			goto free_mem;
-		}
-	}
-
-	ctx->out_map_entries = kcalloc(ctx->req_size, sizeof(struct cam_hw_fence_map_entry *),
-		GFP_KERNEL);
-
-	if (!ctx->out_map_entries) {
-		CAM_ERR(CAM_CTXT, "%s[%d] no memory for out_map_entries",
-			ctx->dev_name, ctx->ctx_id);
-		rc = -ENOMEM;
-		goto free_mem;
-	}
-
-	for (i = 0; i < ctx->req_size; i++) {
-		ctx->out_map_entries[i] = kcalloc(ctx->max_out_map_entries,
-			sizeof(struct cam_hw_fence_map_entry), GFP_KERNEL);
-
-		if (!ctx->out_map_entries[i]) {
-			CAM_ERR(CAM_CTXT, "%s[%d] no memory for out_map_entries: %u",
-				ctx->dev_name, ctx->ctx_id, i);
-			rc = -ENOMEM;
-			goto free_mem;
-		}
-	}
-
-	list_for_each_entry_safe(req, temp_req, &ctx->free_req_list, list) {
-		req->hw_update_entries = ctx->hw_update_entry[req->index];
-		req->in_map_entries = ctx->in_map_entries[req->index];
-		req->out_map_entries = ctx->out_map_entries[req->index];
-	}
-
-	return rc;
-
-free_mem:
-	cam_context_free_mem_hw_entries(ctx);
-	return rc;
 }
 
 int cam_context_buf_done_from_hw(struct cam_context *ctx,
@@ -228,16 +96,6 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 		ctx->dev_name, ctx->ctx_id, req->request_id, result);
 
 	for (j = 0; j < req->num_out_map_entries; j++) {
-		/* Get buf handles from packet and retrieve them from presil framework */
-		if (cam_presil_mode_enabled()) {
-			rc = cam_presil_retrieve_buffers_from_packet(req->pf_data.packet,
-				ctx->img_iommu_hdl, req->out_map_entries[j].resource_handle);
-			if (rc) {
-				CAM_ERR(CAM_CTXT, "Failed to retrieve image buffers rc:%d", rc);
-				return rc;
-			}
-		}
-
 		CAM_DBG(CAM_REQ, "fence %d signal with %d",
 			req->out_map_entries[j].sync_id, result);
 		cam_sync_signal(req->out_map_entries[j].sync_id, result,
@@ -249,8 +107,6 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 		CAM_INFO(CAM_CTXT,
 			"[%s][%d] : Moving req[%llu] from active_list to free_list",
 			ctx->dev_name, ctx->ctx_id, req->request_id);
-
-	cam_cpas_notify_event(ctx->ctx_id_string, req->request_id);
 
 	/*
 	 * another thread may be adding/removing from free list,
@@ -396,7 +252,6 @@ int32_t cam_context_release_dev_to_hw(struct cam_context *ctx,
 	arg.active_req = false;
 
 	ctx->hw_mgr_intf->hw_release(ctx->hw_mgr_intf->hw_mgr_priv, &arg);
-	cam_context_free_mem_hw_entries(ctx);
 	ctx->ctxt_to_hw_map = NULL;
 
 	ctx->session_hdl = -1;
@@ -461,7 +316,6 @@ int32_t cam_context_config_dev_to_hw(
 		rc = -EFAULT;
 	}
 
-	cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
 	return rc;
 }
 
@@ -471,7 +325,9 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	int rc = 0;
 	struct cam_ctx_request *req = NULL;
 	struct cam_hw_prepare_update_args cfg;
+	uintptr_t packet_addr;
 	struct cam_packet *packet;
+	size_t len = 0;
 	size_t remain_len = 0;
 	int32_t i = 0, j = 0;
 
@@ -503,21 +359,38 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 		return -ENOMEM;
 	}
 
+	memset(req, 0, sizeof(*req));
 	INIT_LIST_HEAD(&req->list);
 	req->ctx = ctx;
-	req->num_hw_update_entries  = 0;
-	req->num_in_map_entries     = 0;
-	req->num_out_map_entries    = 0;
-	req->num_out_acked          = 0;
-	req->flushed                = 0;
-	atomic_set(&req->num_in_acked, 0);
-	memset(&req->pf_data, 0, sizeof(struct cam_hw_mgr_dump_pf_data));
 
-	remain_len = cam_context_parse_config_cmd(ctx, cmd, &packet);
-	if (IS_ERR(packet)) {
-		rc = PTR_ERR(packet);
+	/* for config dev, only memory handle is supported */
+	/* map packet from the memhandle */
+	rc = cam_mem_get_cpu_buf((int32_t) cmd->packet_handle,
+		&packet_addr, &len);
+	if (rc != 0) {
+		CAM_ERR(CAM_CTXT, "[%s][%d] Can not get packet address",
+			ctx->dev_name, ctx->ctx_id);
+		rc = -EINVAL;
 		goto free_req;
 	}
+
+	if ((len < sizeof(struct cam_packet)) ||
+		(cmd->offset >= (len - sizeof(struct cam_packet)))) {
+		CAM_ERR(CAM_CTXT, "Not enough buf");
+		return -EINVAL;
+
+	}
+	remain_len = len;
+	if ((len < sizeof(struct cam_packet)) ||
+		((size_t)cmd->offset >= len - sizeof(struct cam_packet))) {
+		CAM_ERR(CAM_CTXT, "invalid buff length: %zu or offset", len);
+		rc = -EINVAL;
+		goto free_req;
+	}
+
+	remain_len -= (size_t)cmd->offset;
+	packet = (struct cam_packet *) ((uint8_t *)packet_addr +
+		(uint32_t)cmd->offset);
 
 	if (packet->header.request_id <= ctx->last_flush_req) {
 		CAM_ERR(CAM_CORE,
@@ -535,15 +408,14 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	cfg.packet = packet;
 	cfg.remain_len = remain_len;
 	cfg.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
-	cfg.max_hw_update_entries = ctx->max_hw_update_entries;
+	cfg.max_hw_update_entries = CAM_CTX_CFG_MAX;
 	cfg.num_hw_update_entries = req->num_hw_update_entries;
 	cfg.hw_update_entries = req->hw_update_entries;
-	cfg.max_out_map_entries = ctx->max_out_map_entries;
+	cfg.max_out_map_entries = CAM_CTX_CFG_MAX;
 	cfg.out_map_entries = req->out_map_entries;
-	cfg.max_in_map_entries = ctx->max_in_map_entries;
+	cfg.max_in_map_entries = CAM_CTX_CFG_MAX;
 	cfg.in_map_entries = req->in_map_entries;
 	cfg.pf_data = &(req->pf_data);
-	cfg.priv = req->req_priv;
 
 	rc = ctx->hw_mgr_intf->hw_prepare_update(
 		ctx->hw_mgr_intf->hw_mgr_priv, &cfg);
@@ -682,20 +554,9 @@ int32_t cam_context_acquire_dev_to_hw(struct cam_context *ctx,
 
 	/* fill in parameters */
 	param.context_data = ctx;
-	param.ctx_id = ctx->ctx_id;
 	param.event_cb = ctx->irq_cb_intf;
-	param.mini_dump_cb = ctx->mini_dump_cb;
 	param.num_acq = cmd->num_resources;
 	param.acquire_info = cmd->resource_hdl;
-
-	/* Allocate memory for hw and map entries */
-	rc = cam_context_allocate_mem_hw_entries(ctx);
-
-	if (rc != 0) {
-		CAM_ERR(CAM_CTXT, "[%s][%d] Alloc entries failed",
-			ctx->dev_name, ctx->ctx_id);
-		goto end;
-	}
 
 	/* call HW manager to reserve the resource */
 	rc = ctx->hw_mgr_intf->hw_acquire(ctx->hw_mgr_intf->hw_mgr_priv,
@@ -707,13 +568,6 @@ int32_t cam_context_acquire_dev_to_hw(struct cam_context *ctx,
 	}
 
 	ctx->ctxt_to_hw_map = param.ctxt_to_hw_map;
-	ctx->hw_mgr_ctx_id = param.hw_mgr_ctx_id;
-
-	snprintf(ctx->ctx_id_string, sizeof(ctx->ctx_id_string),
-		"%s_ctx[%d]_hwmgrctx[%d]_Done",
-		ctx->dev_name,
-		ctx->ctx_id,
-		ctx->hw_mgr_ctx_id);
 
 	/* if hw resource acquire successful, acquire dev handle */
 	req_hdl_param.session_hdl = cmd->session_handle;
@@ -750,9 +604,8 @@ int32_t cam_context_flush_ctx_to_hw(struct cam_context *ctx)
 {
 	struct cam_hw_flush_args flush_args;
 	struct list_head temp_list;
-	struct list_head *list;
 	struct cam_ctx_request *req;
-	uint32_t i, num_entries = 0;
+	uint32_t i;
 	int rc = 0;
 	bool free_req;
 
@@ -777,30 +630,18 @@ int32_t cam_context_flush_ctx_to_hw(struct cam_context *ctx)
 
 	flush_args.num_req_pending = 0;
 	flush_args.last_flush_req = ctx->last_flush_req;
-	list_for_each(list, &temp_list) {
-		num_entries++;
-	}
-	if (num_entries) {
-		flush_args.flush_req_pending =
-			kcalloc(num_entries, sizeof(void *), GFP_KERNEL);
-		if (!flush_args.flush_req_pending) {
-			CAM_ERR(CAM_CTXT, "[%s][%d] : Flush array memory alloc fail",
-				ctx->dev_name, ctx->ctx_id);
-			mutex_unlock(&ctx->sync_mutex);
-			rc = -ENOMEM;
-			goto end;
-		}
-	}
-
-	while (num_entries) {
-
-		if (list_empty(&temp_list))
+	while (true) {
+		spin_lock(&ctx->lock);
+		if (list_empty(&temp_list)) {
+			spin_unlock(&ctx->lock);
 			break;
+		}
 
 		req = list_first_entry(&temp_list,
 				struct cam_ctx_request, list);
 
 		list_del_init(&req->list);
+		spin_unlock(&ctx->lock);
 		req->flushed = 1;
 
 		flush_args.flush_req_pending[flush_args.num_req_pending++] =
@@ -854,32 +695,14 @@ int32_t cam_context_flush_ctx_to_hw(struct cam_context *ctx)
 	}
 	mutex_unlock(&ctx->sync_mutex);
 
-	INIT_LIST_HEAD(&temp_list);
-	spin_lock(&ctx->lock);
-	list_splice_init(&ctx->active_req_list, &temp_list);
-	spin_unlock(&ctx->lock);
-
 	if (ctx->hw_mgr_intf->hw_flush) {
 		flush_args.num_req_active = 0;
-		num_entries = 0;
-		list_for_each(list, &temp_list) {
-			num_entries++;
+		spin_lock(&ctx->lock);
+		list_for_each_entry(req, &ctx->active_req_list, list) {
+			flush_args.flush_req_active[flush_args.num_req_active++]
+				= req->req_priv;
 		}
-		if (num_entries) {
-			flush_args.flush_req_active =
-				kcalloc(num_entries, sizeof(void *), GFP_KERNEL);
-			if (!flush_args.flush_req_active) {
-				CAM_ERR(CAM_CTXT, "[%s][%d] : Flush array memory alloc fail",
-					ctx->dev_name, ctx->ctx_id);
-				rc = -ENOMEM;
-				goto end;
-			}
-
-			list_for_each_entry(req, &temp_list, list) {
-				flush_args.flush_req_active[flush_args.num_req_active++] =
-					req->req_priv;
-			}
-		}
+		spin_unlock(&ctx->lock);
 
 		if (flush_args.num_req_pending || flush_args.num_req_active) {
 			flush_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
@@ -889,19 +712,27 @@ int32_t cam_context_flush_ctx_to_hw(struct cam_context *ctx)
 		}
 	}
 
+	INIT_LIST_HEAD(&temp_list);
+	spin_lock(&ctx->lock);
+	list_splice_init(&ctx->active_req_list, &temp_list);
+	INIT_LIST_HEAD(&ctx->active_req_list);
+	spin_unlock(&ctx->lock);
+
 	if (cam_debug_ctx_req_list & ctx->dev_id)
 		CAM_INFO(CAM_CTXT,
 			"[%s][%d] : Moving all requests from active_list to temp_list",
 			ctx->dev_name, ctx->ctx_id);
 
-	while (num_entries) {
-
-		if (list_empty(&temp_list))
+	while (true) {
+		spin_lock(&ctx->lock);
+		if (list_empty(&temp_list)) {
+			spin_unlock(&ctx->lock);
 			break;
-
+		}
 		req = list_first_entry(&temp_list,
 			struct cam_ctx_request, list);
 		list_del_init(&req->list);
+		spin_unlock(&ctx->lock);
 
 		for (i = 0; i < req->num_out_map_entries; i++) {
 			if (req->out_map_entries[i].sync_id != -1) {
@@ -932,13 +763,9 @@ int32_t cam_context_flush_ctx_to_hw(struct cam_context *ctx)
 				ctx->dev_name, ctx->ctx_id, req->request_id);
 	}
 
-	rc = 0;
 	CAM_DBG(CAM_CTXT, "[%s] X: NRT flush ctx", ctx->dev_name);
 
-end:
-	kfree(flush_args.flush_req_active);
-	kfree(flush_args.flush_req_pending);
-	return rc;
+	return 0;
 }
 
 int32_t cam_context_flush_req_to_hw(struct cam_context *ctx,
@@ -946,7 +773,7 @@ int32_t cam_context_flush_req_to_hw(struct cam_context *ctx,
 {
 	struct cam_ctx_request *req = NULL;
 	struct cam_hw_flush_args flush_args;
-	uint32_t i = 0;
+	uint32_t i;
 	int32_t sync_id = 0;
 	int rc = 0;
 	bool free_req = false;
@@ -956,13 +783,6 @@ int32_t cam_context_flush_req_to_hw(struct cam_context *ctx,
 	memset(&flush_args, 0, sizeof(flush_args));
 	flush_args.num_req_pending = 0;
 	flush_args.num_req_active = 0;
-	flush_args.flush_req_pending = kzalloc(sizeof(void *), GFP_KERNEL);
-	if (!flush_args.flush_req_pending) {
-		CAM_ERR(CAM_CTXT, "[%s][%d] : Flush array memory alloc fail",
-			ctx->dev_name, ctx->ctx_id);
-		rc = -ENOMEM;
-		goto end;
-	}
 	mutex_lock(&ctx->sync_mutex);
 	spin_lock(&ctx->lock);
 	list_for_each_entry(req, &ctx->pending_req_list, list) {
@@ -986,13 +806,6 @@ int32_t cam_context_flush_req_to_hw(struct cam_context *ctx,
 
 	if (ctx->hw_mgr_intf->hw_flush) {
 		if (!flush_args.num_req_pending) {
-			flush_args.flush_req_active = kzalloc(sizeof(void *), GFP_KERNEL);
-			if (!flush_args.flush_req_active) {
-				CAM_ERR(CAM_CTXT, "[%s][%d] : Flush array memory alloc fail",
-					ctx->dev_name, ctx->ctx_id);
-				rc = -ENOMEM;
-				goto end;
-			}
 			spin_lock(&ctx->lock);
 			list_for_each_entry(req, &ctx->active_req_list, list) {
 				if (req->request_id != cmd->req_id)
@@ -1066,14 +879,9 @@ int32_t cam_context_flush_req_to_hw(struct cam_context *ctx,
 			}
 		}
 	}
-
-	rc = 0;
 	CAM_DBG(CAM_CTXT, "[%s] X: NRT flush req", ctx->dev_name);
 
-end:
-	kfree(flush_args.flush_req_active);
-	kfree(flush_args.flush_req_pending);
-	return rc;
+	return 0;
 }
 
 int32_t cam_context_flush_dev_to_hw(struct cam_context *ctx,
@@ -1301,7 +1109,6 @@ static int cam_context_dump_context(struct cam_context *ctx,
 	if (dump_args->offset >= buf_len) {
 		CAM_WARN(CAM_CTXT, "dump buffer overshoot offset %zu len %zu",
 			dump_args->offset, buf_len);
-		cam_mem_put_cpu_buf(dump_args->buf_handle);
 		return -ENOSPC;
 	}
 
@@ -1313,7 +1120,6 @@ static int cam_context_dump_context(struct cam_context *ctx,
 	if (remain_len < min_len) {
 		CAM_WARN(CAM_CTXT, "dump buffer exhaust remain %zu min %u",
 			remain_len, min_len);
-		cam_mem_put_cpu_buf(dump_args->buf_handle);
 		return -ENOSPC;
 	}
 	dst = (uint8_t *)cpu_addr + dump_args->offset;
@@ -1338,8 +1144,7 @@ static int cam_context_dump_context(struct cam_context *ctx,
 	hdr->size = hdr->word_size * (addr - start);
 	dump_args->offset += hdr->size +
 		sizeof(struct cam_context_dump_header);
-	cam_mem_put_cpu_buf(dump_args->buf_handle);
-	return 0;
+	return rc;
 }
 
 int32_t cam_context_dump_dev_to_hw(struct cam_context *ctx,
@@ -1389,202 +1194,4 @@ int32_t cam_context_dump_dev_to_hw(struct cam_context *ctx,
 		CAM_DBG(CAM_CTXT, "%s hw dump not registered", ctx->dev_name);
 	}
 	return rc;
-}
-
-size_t cam_context_parse_config_cmd(struct cam_context *ctx, struct cam_config_dev_cmd *cmd,
-	struct cam_packet **packet)
-{
-	size_t len;
-	uintptr_t packet_addr;
-	int rc = 0;
-
-	if (!ctx || !cmd || !packet) {
-		CAM_ERR(CAM_CTXT, "invalid args");
-		return  -EINVAL;
-	}
-
-	/* for config dev, only memory handle is supported */
-	/* map packet from the memhandle */
-	rc = cam_mem_get_cpu_buf((int32_t) cmd->packet_handle, &packet_addr, &len);
-	if (rc != 0) {
-		CAM_ERR(CAM_CTXT, "[%s][%d] Can not get packet address for handle:%llx",
-			ctx->dev_name, ctx->ctx_id, cmd->packet_handle);
-		return  -EINVAL;
-	}
-
-	if ((len < sizeof(struct cam_packet)) ||
-		((size_t)cmd->offset >= len - sizeof(struct cam_packet))) {
-		CAM_ERR(CAM_CTXT, "invalid buff length: %zu or offset: %zu", len,
-			(size_t)cmd->offset);
-		rc = -EINVAL;
-		goto err;
-	}
-
-	*packet = (struct cam_packet *) ((uint8_t *)packet_addr + (uint32_t)cmd->offset);
-
-	CAM_DBG(CAM_CTXT,
-		"handle:%llx, addr:0x%zx, offset:%0xllx, len:%zu, req:%llu, size:%u, opcode:0x%x",
-		cmd->packet_handle, packet_addr, cmd->offset, len, (*packet)->header.request_id,
-		(*packet)->header.size, (*packet)->header.op_code);
-
-	cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
-	return (len - (size_t)cmd->offset);
-
-err:
-	if (packet)
-		*packet = ERR_PTR(rc);
-	if (cmd)
-		cam_mem_put_cpu_buf((int32_t) cmd->packet_handle);
-	return 0;
-}
-
-static void __cam_context_req_mini_dump(struct cam_ctx_request *req,
-	uint8_t *start_addr, uint8_t *end_addr,
-	unsigned long *bytes_updated)
-{
-	struct cam_hw_req_mini_dump      *req_md;
-	struct cam_buf_io_cfg            *io_cfg;
-	struct cam_packet                *packet = NULL;
-	unsigned long                     bytes_written = 0;
-	unsigned long                     bytes_required = 0;
-
-	bytes_required = sizeof(*req_md);
-	if (start_addr + bytes_written + bytes_required > end_addr)
-		goto end;
-
-	req_md = (struct cam_hw_req_mini_dump *)start_addr;
-
-	req_md->num_fence_map_in = req->num_in_map_entries;
-	req_md->num_fence_map_out = req->num_out_map_entries;
-	req_md->num_in_acked = atomic_read(&req->num_in_acked);
-	req_md->num_out_acked = req->num_out_acked;
-	req_md->request_id = req->request_id;
-	bytes_written += bytes_required;
-
-	if (req->num_out_map_entries) {
-		bytes_required = sizeof(struct cam_hw_fence_map_entry) *
-					req->num_out_map_entries;
-		if (start_addr + bytes_written + bytes_required > end_addr)
-			goto end;
-
-		req_md->fence_map_out = (struct cam_hw_fence_map_entry *)
-				(start_addr + bytes_written);
-		memcpy(req_md->fence_map_out, req->out_map_entries, bytes_required);
-		req_md->num_fence_map_out = req->num_out_map_entries;
-		bytes_written += bytes_required;
-	}
-
-	if (req->num_in_map_entries) {
-		bytes_required = sizeof(struct cam_hw_fence_map_entry) *
-				    req->num_in_map_entries;
-		if (start_addr + bytes_written + bytes_required > end_addr)
-			goto end;
-
-		req_md->fence_map_in = (struct cam_hw_fence_map_entry *)
-				(start_addr + bytes_written);
-		memcpy(req_md->fence_map_in, req->in_map_entries, bytes_required);
-		req_md->num_fence_map_in = req->num_in_map_entries;
-		bytes_written += bytes_required;
-	}
-
-	packet = (struct cam_packet *)req->pf_data.packet;
-
-	if (packet && packet->num_io_configs) {
-		bytes_required = packet->num_io_configs * sizeof(struct cam_buf_io_cfg);
-		if (start_addr + bytes_written + bytes_required > end_addr)
-			goto end;
-
-		io_cfg = (struct cam_buf_io_cfg *)((uint32_t *)&packet->payload_flex +
-			    packet->io_configs_offset / 4);
-		req_md->io_cfg = (struct cam_buf_io_cfg *)(start_addr + bytes_written);
-		memcpy(req_md->io_cfg, io_cfg, bytes_required);
-		bytes_written += bytes_required;
-		req_md->num_io_cfg = packet->num_io_configs;
-	}
-end:
-	*bytes_updated = bytes_written;
-}
-
-int cam_context_mini_dump(struct cam_context *ctx, void *args)
-{
-	struct cam_hw_mini_dump_info *md;
-	struct cam_ctx_request *req, *req_temp;
-	struct cam_hw_mini_dump_args *md_args;
-	uint8_t                      *start_addr;
-	uint8_t                      *end_addr;
-	unsigned long                 bytes_written = 0;
-	unsigned long                 bytes_updated = 0;
-
-	if (!ctx || !args) {
-		CAM_ERR(CAM_CTXT, "invalid params");
-		return -EINVAL;
-	}
-
-	md_args = (struct cam_hw_mini_dump_args *)args;
-	if (md_args->len < sizeof(*md)) {
-		md_args->bytes_written = 0;
-		CAM_ERR(CAM_CTXT, "Insufficient len %lu, bytes_written %lu", md_args->len,
-			md_args->bytes_written);
-		return 0;
-	}
-
-	start_addr = (uint8_t *)md_args->start_addr;
-	end_addr  = start_addr + md_args->len;
-	md = (struct cam_hw_mini_dump_info *)md_args->start_addr;
-	md->ctx_id = ctx->ctx_id;
-	md->last_flush_req = ctx->last_flush_req;
-	md->hw_mgr_ctx_id = ctx->hw_mgr_ctx_id;
-	md->dev_id = ctx->dev_id;
-	md->link_hdl = ctx->link_hdl;
-	md->state = ctx->state;
-	md->session_hdl = ctx->session_hdl;
-	md->dev_hdl = ctx->dev_hdl;
-	scnprintf(md->name, CAM_HW_MINI_DUMP_DEV_NAME_LEN, ctx->dev_name);
-	bytes_written += sizeof(*md);
-
-	if (!list_empty(&ctx->active_req_list)) {
-		md->active_list = (struct cam_hw_req_mini_dump *)
-			    (start_addr + bytes_written);
-		list_for_each_entry_safe(req, req_temp, &ctx->active_req_list, list) {
-			bytes_updated = 0;
-			__cam_context_req_mini_dump(req,
-				(uint8_t *)&md->active_list[md->active_cnt++],
-				end_addr, &bytes_updated);
-			if ((start_addr + bytes_written + bytes_updated >= end_addr))
-				goto end;
-			bytes_written += bytes_updated;
-		}
-	}
-
-	if (!list_empty(&ctx->wait_req_list)) {
-		md->wait_list = (struct cam_hw_req_mini_dump *)
-			    (start_addr + bytes_written);
-		list_for_each_entry_safe(req, req_temp, &ctx->wait_req_list, list) {
-			bytes_updated = 0;
-			__cam_context_req_mini_dump(req,
-				(uint8_t *)&md->wait_list[md->wait_cnt++],
-				end_addr, &bytes_updated);
-			if ((start_addr + bytes_written + bytes_updated >= end_addr))
-				goto end;
-			bytes_written += bytes_updated;
-		}
-	}
-
-	if (!list_empty(&ctx->pending_req_list)) {
-		md->pending_list = (struct cam_hw_req_mini_dump *)
-			    (start_addr + bytes_written);
-		list_for_each_entry_safe(req, req_temp, &ctx->pending_req_list, list) {
-			bytes_updated = 0;
-			__cam_context_req_mini_dump(req,
-				(uint8_t *)&md->pending_list[md->pending_cnt++],
-				end_addr, &bytes_updated);
-			if ((start_addr + bytes_written + bytes_updated >= end_addr))
-				goto end;
-			bytes_written += bytes_updated;
-		}
-	}
-end:
-	md_args->bytes_written = bytes_written;
-	CAM_INFO(CAM_CTXT, "Ctx %s bytes_written %lu", ctx->dev_name, md_args->bytes_written);
-	return 0;
 }

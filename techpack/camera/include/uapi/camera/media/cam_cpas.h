@@ -1,13 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
- * Copyright (c) 2016-2022, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_CPAS_H__
 #define __UAPI_CAM_CPAS_H__
 
-#include <media/cam_defs.h>
+#include <camera/media/cam_defs.h>
 
 #define CAM_FAMILY_CAMERA_SS     1
 #define CAM_FAMILY_CPAS_SS       2
@@ -41,7 +40,6 @@
 #define CAM_AXI_PATH_DATA_IPE_WR_VID    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 2)
 #define CAM_AXI_PATH_DATA_IPE_WR_DISP   (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 3)
 #define CAM_AXI_PATH_DATA_IPE_WR_REF    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 4)
-#define CAM_AXI_PATH_DATA_IPE_WR_APP    (CAM_AXI_PATH_DATA_IPE_START_OFFSET + 5)
 #define CAM_AXI_PATH_DATA_IPE_MAX_OFFSET \
 	(CAM_AXI_PATH_DATA_IPE_START_OFFSET + 31)
 
@@ -65,17 +63,8 @@
 #define CAM_AXI_PATH_DATA_SFE_MAX_OFFSET \
 	(CAM_AXI_PATH_DATA_SFE_START_OFFSET + 31)
 
-#define CAM_AXI_PATH_DATA_CRE_START_OFFSET    (CAM_AXI_PATH_DATA_SFE_MAX_OFFSET + 1)
-#define CAM_AXI_PATH_DATA_CRE_RD_IN           (CAM_AXI_PATH_DATA_CRE_START_OFFSET + 0)
-#define CAM_AXI_PATH_DATA_CRE_WR_OUT          (CAM_AXI_PATH_DATA_CRE_START_OFFSET + 1)
-#define CAM_AXI_PATH_DATA_CRE_MAX_OFFSET \
-	(CAM_AXI_PATH_DATA_CRE_START_OFFSET + 31)
-
 #define CAM_AXI_PATH_DATA_ALL  256
 #define CAM_CPAS_FUSES_MAX     32
-
-/* sysfs entry of camera subparts info */
-#define CAM_SYSFS_SUBPARTS_INFO_FILENAME "subparts_info"
 
 /**
  * struct cam_cpas_fuse_value - CPAS fuse value

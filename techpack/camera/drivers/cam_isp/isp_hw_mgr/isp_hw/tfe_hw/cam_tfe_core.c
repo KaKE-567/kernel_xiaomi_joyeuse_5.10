@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/delay.h>
@@ -10,7 +9,6 @@
 #include <linux/timer.h>
 #include <linux/ratelimit.h>
 #include <media/cam_tfe.h>
-
 #include "cam_cdm_util.h"
 #include "cam_tasklet_util.h"
 #include "cam_isp_hw_mgr_intf.h"
@@ -19,9 +17,6 @@
 #include "cam_tfe_bus.h"
 #include "cam_debug_util.h"
 #include "cam_cpas_api.h"
-#include "cam_compat.h"
-#include "cam_common_util.h"
-#include "cam_tfe_csid_hw_intf.h"
 
 static const char drv_name[] = "tfe";
 
@@ -53,11 +48,11 @@ struct cam_tfe_top_priv {
 		axi_vote_control[CAM_TFE_TOP_IN_PORT_MAX];
 	uint32_t                          irq_prepared_mask[3];
 	void                            *tasklet_info;
-	struct timespec64                    sof_ts;
-	struct timespec64                    epoch_ts;
-	struct timespec64                    eof_ts;
-	struct timespec64                    error_ts;
-	uint32_t                             top_debug;
+	struct timeval                    sof_ts;
+	struct timeval                    epoch_ts;
+	struct timeval                    eof_ts;
+	struct timeval                    error_ts;
+	uint32_t                          top_debug;
 };
 
 struct cam_tfe_camif_data {
@@ -87,9 +82,6 @@ struct cam_tfe_camif_data {
 	uint32_t                           dual_tfe_sync_sel;
 	uint32_t                           hbi_value;
 	uint32_t                           vbi_value;
-	uint32_t                           qcfa_bin;
-	uint32_t                           bayer_bin;
-	uint32_t                           core_cfg;
 };
 
 struct cam_tfe_rdi_data {
@@ -183,11 +175,11 @@ int cam_tfe_get_hw_caps(void *hw_priv, void *get_hw_cap_args,
 
 void cam_tfe_get_timestamp(struct cam_isp_timestamp *time_stamp)
 {
-	struct timespec64 ts;
+	struct timespec ts;
 
-	ktime_get_boottime_ts64(&ts);
+	ts = ktime_to_timespec(ktime_get_boottime());
 	time_stamp->mono_time.tv_sec    = ts.tv_sec;
-	time_stamp->mono_time.tv_nsec   = ts.tv_nsec;
+	time_stamp->mono_time.tv_usec   = ts.tv_nsec/1000;
 }
 
 int cam_tfe_irq_config(void     *tfe_core_data,
@@ -334,43 +326,50 @@ static void cam_tfe_log_error_irq_status(
 	CAM_INFO(CAM_ISP,
 		"ERROR time %lld:%lld SOF %lld:%lld EPOCH %lld:%lld EOF %lld:%lld",
 		top_priv->error_ts.tv_sec,
-		top_priv->error_ts.tv_nsec/1000,
+		top_priv->error_ts.tv_usec,
 		top_priv->sof_ts.tv_sec,
-		top_priv->sof_ts.tv_nsec/1000,
+		top_priv->sof_ts.tv_usec,
 		top_priv->epoch_ts.tv_sec,
-		top_priv->epoch_ts.tv_nsec/1000,
+		top_priv->epoch_ts.tv_usec,
 		top_priv->eof_ts.tv_sec,
-		top_priv->eof_ts.tv_nsec/1000);
+		top_priv->eof_ts.tv_usec);
+
+	val_0 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->debug_0);
+	val_1 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->debug_1);
+	val_2 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->debug_2);
+	val_3 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->debug_3);
 
 	CAM_INFO(CAM_ISP, "TOP IRQ[0]:0x%x IRQ[1]:0x%x IRQ[2]:0x%x",
 		evt_payload->irq_reg_val[0], evt_payload->irq_reg_val[1],
 		evt_payload->irq_reg_val[2]);
 
-	for (i = 0; i < top_priv->common_data.common_reg->num_debug_reg; i++) {
-		val_0 = cam_io_r(mem_base  +
-			top_priv->common_data.common_reg->debug_reg[i]);
-		CAM_INFO(CAM_ISP, "Top debug [%d]:0x%x", i, val_0);
-	}
+	CAM_INFO(CAM_ISP, "Top debug [0]:0x%x [1]:0x%x [2]:0x%x [3]:0x%x",
+		val_0, val_1, val_2, val_3);
 
-	cam_cpas_dump_camnoc_buff_fill_info(soc_private->cpas_handle);
+	cam_cpas_reg_read(soc_private->cpas_handle,
+		CAM_CPAS_REG_CAMNOC, 0x20, true, &val_0);
+	CAM_INFO(CAM_ISP, "tfe_niu_MaxWr_Low offset 0x20 val 0x%x",
+		val_0);
 
-	for (i = 0; i < top_priv->common_data.common_reg->num_perf_cfg; i++) {
-		val_0 = cam_io_r(mem_base  +
-			top_priv->common_data.common_reg->perf_cfg[i].perf_pixel_count);
+	val_0 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->perf_pixel_count);
 
-		val_1 = cam_io_r(mem_base  +
-			top_priv->common_data.common_reg->perf_cfg[i].perf_line_count);
+	val_1 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->perf_line_count);
 
-		val_2 = cam_io_r(mem_base  +
-			top_priv->common_data.common_reg->perf_cfg[i].perf_stall_count);
+	val_2 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->perf_stall_count);
 
-		val_3 = cam_io_r(mem_base  +
-			top_priv->common_data.common_reg->perf_cfg[i].perf_always_count);
+	val_3 = cam_io_r(mem_base  +
+		top_priv->common_data.common_reg->perf_always_count);
 
-		CAM_INFO(CAM_ISP,
-			"Top perf cnt [%d] pix:0x%x line:0x%x stall:0x%x always:0x%x",
-			i, val_0, val_1, val_2, val_3);
-	}
+	CAM_INFO(CAM_ISP,
+		"Top perf cnt pix:0x%x line:0x%x stall:0x%x always:0x%x",
+		val_0, val_1, val_2, val_3);
 
 	clc_hw_status = hw_info->clc_hw_status_info;
 	for (i = 0; i < hw_info->num_clc; i++) {
@@ -455,7 +454,6 @@ static int cam_tfe_error_irq_bottom_half(
 	cam_hw_mgr_event_cb_func              event_cb,
 	void                                 *event_cb_priv)
 {
-	struct cam_isp_hw_error_event_info   err_evt_info;
 	struct cam_isp_hw_event_info         evt_info;
 	struct cam_tfe_hw_info              *hw_info;
 	uint32_t   error_detected = 0;
@@ -465,22 +463,22 @@ static int cam_tfe_error_irq_bottom_half(
 	evt_info.res_type = CAM_ISP_RESOURCE_TFE_IN;
 
 	if (evt_payload->irq_reg_val[0] & hw_info->error_irq_mask[0]) {
-		err_evt_info.err_type = CAM_TFE_IRQ_STATUS_OVERFLOW;
+		evt_info.err_type = CAM_TFE_IRQ_STATUS_OVERFLOW;
 		error_detected = 1;
 	}
 
 	if ((evt_payload->bus_irq_val[0] & hw_info->bus_error_irq_mask[0]) ||
 		(evt_payload->irq_reg_val[2] & hw_info->error_irq_mask[2])) {
-		err_evt_info.err_type = CAM_TFE_IRQ_STATUS_VIOLATION;
+		evt_info.err_type = CAM_TFE_IRQ_STATUS_VIOLATION;
 		error_detected = 1;
 	}
 
 	if (error_detected) {
-		evt_info.event_data = (void *)&err_evt_info;
+		evt_info.err_type = CAM_TFE_IRQ_STATUS_OVERFLOW;
 		top_priv->error_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->error_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->error_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		cam_tfe_log_error_irq_status(core_info, top_priv, evt_payload);
 		if (event_cb)
@@ -518,8 +516,8 @@ static int cam_tfe_rdi_irq_bottom_half(
 		CAM_DBG(CAM_ISP, "Received EOF");
 		top_priv->eof_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->eof_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->eof_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (rdi_priv->event_cb)
 			rdi_priv->event_cb(rdi_priv->priv,
@@ -531,8 +529,8 @@ static int cam_tfe_rdi_irq_bottom_half(
 		CAM_DBG(CAM_ISP, "Received SOF");
 		top_priv->sof_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->sof_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->sof_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (rdi_priv->event_cb)
 			rdi_priv->event_cb(rdi_priv->priv,
@@ -561,8 +559,8 @@ static int cam_tfe_rdi_irq_bottom_half(
 		CAM_DBG(CAM_ISP, "Received EPOCH0");
 		top_priv->epoch_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->epoch_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->epoch_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (rdi_priv->event_cb)
 			rdi_priv->event_cb(rdi_priv->priv,
@@ -596,8 +594,8 @@ static int cam_tfe_camif_irq_bottom_half(
 
 		top_priv->eof_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->eof_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->eof_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (camif_priv->event_cb)
 			camif_priv->event_cb(camif_priv->priv,
@@ -623,8 +621,8 @@ static int cam_tfe_camif_irq_bottom_half(
 
 		top_priv->sof_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->sof_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->sof_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (camif_priv->event_cb)
 			camif_priv->event_cb(camif_priv->priv,
@@ -654,8 +652,8 @@ static int cam_tfe_camif_irq_bottom_half(
 
 		top_priv->epoch_ts.tv_sec =
 			evt_payload->ts.mono_time.tv_sec;
-		top_priv->epoch_ts.tv_nsec =
-			evt_payload->ts.mono_time.tv_nsec;
+		top_priv->epoch_ts.tv_usec =
+			evt_payload->ts.mono_time.tv_usec;
 
 		if (camif_priv->event_cb)
 			camif_priv->event_cb(camif_priv->priv,
@@ -971,37 +969,58 @@ static int cam_tfe_top_set_hw_clk_rate(
 	return rc;
 }
 
+static int cam_tfe_top_get_hw_clk_rate(
+	struct cam_tfe_top_priv  *top_priv,
+	void                     *cmd_args,
+	uint32_t                  arg_size)
+{
+	struct cam_hw_soc_info   *soc_info;
+	uint32_t                 *curr_clk_rate;
+	int                      src_clk_idx;
+	int rc = 0;
+
+	if (!top_priv) {
+		CAM_ERR(CAM_ISP, "Error top_private NULL");
+		return -EINVAL;
+	}
+
+	soc_info = top_priv->common_data.soc_info;
+	src_clk_idx = soc_info->src_clk_idx;
+
+	curr_clk_rate = (uint32_t *)cmd_args;
+
+	rc = cam_soc_util_get_clk_rate(soc_info->clk[src_clk_idx],
+		soc_info->clk_name[src_clk_idx], curr_clk_rate);
+
+	CAM_DBG(CAM_ISP, "TFE clock rate %llu", *curr_clk_rate);
+
+	return rc;
+}
+
 static int cam_tfe_top_dynamic_clock_update(
 	struct cam_tfe_top_priv  *top_priv,
 	void                     *cmd_args,
 	uint32_t                 arg_size)
 {
 	struct cam_hw_soc_info   *soc_info;
-	unsigned long            *clk_rate;
+	int                      src_clk_idx;
+	uint32_t                 *clk_rate;
 	int rc = 0;
 
 	soc_info = top_priv->common_data.soc_info;
-	clk_rate = (unsigned long *)cmd_args;
-	CAM_DBG(CAM_ISP, "TFE[%u] clock rate requested: %llu curr: %llu",
-		top_priv->common_data.hw_intf->hw_idx, *clk_rate,
-		soc_info->applied_src_clk_rate);
+	src_clk_idx = soc_info->src_clk_idx;
 
-	if (*clk_rate <= top_priv->hw_clk_rate)
-		goto end;
+	clk_rate = (uint32_t *)cmd_args;
+
+	CAM_DBG(CAM_ISP, "TFE clock rate %lld", *clk_rate);
 
 	rc = cam_soc_util_set_src_clk_rate(soc_info, *clk_rate);
-	if (!rc) {
-		top_priv->hw_clk_rate = *clk_rate;
-	} else {
+	if (rc) {
 		CAM_ERR(CAM_ISP,
-			"unable to set clock dynamically rate: %llu",
+			"unable to set clock dynamically rate:%lld",
 			*clk_rate);
 		return rc;
 	}
-end:
-	*clk_rate = soc_info->applied_src_clk_rate;
-	CAM_DBG(CAM_ISP, "TFE[%u] new clock rate %llu",
-		top_priv->common_data.hw_intf->hw_idx, soc_info->applied_src_clk_rate);
 
 	return rc;
 }
@@ -1200,7 +1219,7 @@ static int cam_tfe_top_set_axi_bw_vote(
 	}
 
 free_mem:
-	cam_free_clear((void *)agg_vote);
+	kzfree(agg_vote);
 	agg_vote = NULL;
 	return rc;
 }
@@ -1926,12 +1945,6 @@ int cam_tfe_top_reserve(void *device_priv,
 				camif_data->sync_mode = acquire_args->sync_mode;
 				camif_data->event_cb = args->event_cb;
 				camif_data->priv = args->priv;
-				camif_data->qcfa_bin =
-					acquire_args->in_port->qcfa_bin;
-				camif_data->bayer_bin =
-					acquire_args->in_port->bayer_bin;
-				camif_data->core_cfg =
-					acquire_args->in_port->core_cfg;
 
 				CAM_DBG(CAM_ISP,
 					"TFE:%d pix_pattern:%d dsp_mode=%d",
@@ -2013,8 +2026,6 @@ static int cam_tfe_camif_resource_start(
 	uint32_t                             epoch1_irq_mask;
 	uint32_t                             computed_epoch_line_cfg;
 	uint32_t                             camera_hw_version = 0;
-	struct cam_hw_intf                  *tfe_device;
-	bool                                 pdaf_rdi2_mux_en = false;
 
 	if (!camif_res || !core_info) {
 		CAM_ERR(CAM_ISP, "Error Invalid input arguments");
@@ -2049,30 +2060,11 @@ static int cam_tfe_camif_resource_start(
 			rsrc_data->reg_data->dual_tfe_sync_sel_shift);
 	}
 
-	tfe_device = rsrc_data->hw_intf;
-
-	tfe_device->hw_ops.process_cmd(tfe_device->hw_priv,
-		CAM_ISP_HW_CMD_IS_PDAF_RDI2_MUX_EN,
-		&pdaf_rdi2_mux_en,
-		sizeof(pdaf_rdi2_mux_en));
-
-	if (pdaf_rdi2_mux_en && !rsrc_data->camif_pd_enable)
+	if (!rsrc_data->camif_pd_enable)
 		val |= (1 << rsrc_data->reg_data->camif_pd_rdi2_src_sel_shift);
 
 	/* enables the Delay Line CLC in the pixel pipeline */
 	val |= BIT(rsrc_data->reg_data->delay_line_en_shift);
-
-	if (rsrc_data->common_reg->serializer_supported) {
-		val |= rsrc_data->core_cfg &
-			(1 << rsrc_data->reg_data->ai_c_srl_en_shift);
-
-		val |= rsrc_data->core_cfg &
-			(1 << rsrc_data->reg_data->ds16_c_srl_en_shift);
-
-		val |= rsrc_data->core_cfg &
-			(1 << rsrc_data->reg_data->ds4_c_srl_en_shift);
-	}
-
 
 	cam_io_w_mb(val, rsrc_data->mem_base +
 		rsrc_data->common_reg->core_cfg_0);
@@ -2099,9 +2091,6 @@ static int cam_tfe_camif_resource_start(
 	if (epoch0_irq_mask > (rsrc_data->last_line - rsrc_data->first_line))
 		epoch0_irq_mask = (rsrc_data->last_line -
 					rsrc_data->first_line);
-
-	if (rsrc_data->bayer_bin || rsrc_data->qcfa_bin)
-		epoch0_irq_mask >>= 1;
 
 	epoch1_irq_mask = rsrc_data->reg_data->epoch_line_cfg &
 			0xFFFF;
@@ -2150,8 +2139,7 @@ static int cam_tfe_camif_resource_start(
 		(1 << rsrc_data->reg_data->perf_window_start_shift) |
 		(2 << rsrc_data->reg_data->perf_window_end_shift);
 	cam_io_w_mb(val,
-		rsrc_data->mem_base +
-		rsrc_data->common_reg->perf_cfg[0].perf_cnt_cfg);
+		rsrc_data->mem_base + rsrc_data->common_reg->perf_cnt_cfg);
 	CAM_DBG(CAM_ISP, "TFE:%d perf_cfg val:%d", core_info->core_index,
 		val);
 
@@ -2206,7 +2194,7 @@ int cam_tfe_top_start(struct cam_tfe_hw_core_info *core_info,
 
 	if (in_res->res_id == CAM_ISP_HW_TFE_IN_CAMIF) {
 		cam_tfe_camif_resource_start(core_info, in_res);
-	} else if (in_res->res_id >= CAM_ISP_HW_TFE_IN_RDI0 &&
+	} else if (in_res->res_id >= CAM_ISP_HW_TFE_IN_RDI0 ||
 		in_res->res_id <= CAM_ISP_HW_TFE_IN_RDI2) {
 		rsrc_rdi_data = (struct cam_tfe_rdi_data *) in_res->res_priv;
 		val = (rsrc_rdi_data->pix_pattern <<
@@ -2254,13 +2242,13 @@ int cam_tfe_top_start(struct cam_tfe_hw_core_info *core_info,
 			core_info->tfe_hw_info->error_irq_mask,
 			CAM_TFE_TOP_IRQ_REG_NUM, true);
 		top_priv->error_ts.tv_sec = 0;
-		top_priv->error_ts.tv_nsec = 0;
+		top_priv->error_ts.tv_usec = 0;
 		top_priv->sof_ts.tv_sec = 0;
-		top_priv->sof_ts.tv_nsec = 0;
+		top_priv->sof_ts.tv_usec = 0;
 		top_priv->epoch_ts.tv_sec = 0;
-		top_priv->epoch_ts.tv_nsec = 0;
+		top_priv->epoch_ts.tv_usec = 0;
 		top_priv->eof_ts.tv_sec = 0;
-		top_priv->eof_ts.tv_nsec = 0;
+		top_priv->eof_ts.tv_usec = 0;
 	}
 
 end:
@@ -2583,9 +2571,8 @@ int cam_tfe_reset(void *hw_priv, void *reset_core_args, uint32_t arg_size)
 	CAM_DBG(CAM_ISP, "TFE:%d waiting for tfe reset complete",
 		core_info->core_index);
 	/* Wait for Completion or Timeout of 100ms */
-	rc = cam_common_wait_for_completion_timeout(
-			&core_info->reset_complete,
-			msecs_to_jiffies(100));
+	rc = wait_for_completion_timeout(&core_info->reset_complete,
+		msecs_to_jiffies(100));
 	if (rc <= 0) {
 		CAM_ERR(CAM_ISP, "TFE:%d Error Reset Timeout",
 			core_info->core_index);
@@ -2613,8 +2600,7 @@ int cam_tfe_init_hw(void *hw_priv, void *init_hw_args, uint32_t arg_size)
 	struct cam_tfe_hw_core_info       *core_info = NULL;
 	struct cam_tfe_top_priv           *top_priv;
 	void __iomem                      *mem_base;
-	int i, rc = 0;
-	unsigned long                      max_clk_rate = 0;
+	int rc = 0;
 	uint32_t                           reset_core_args =
 					CAM_TFE_HW_RESET_HW_AND_REG;
 
@@ -2637,14 +2623,9 @@ int cam_tfe_init_hw(void *hw_priv, void *init_hw_args, uint32_t arg_size)
 		return 0;
 	}
 	mutex_unlock(&tfe_hw->hw_mutex);
-	/* read clock value based on clock blob received */
-	for (i = 0; i < CAM_TFE_TOP_IN_PORT_MAX; i++) {
-		if (top_priv->req_clk_rate[i] > max_clk_rate)
-			max_clk_rate = top_priv->req_clk_rate[i];
-	}
 
 	/* Turn ON Regulators, Clocks and other SOC resources */
-	rc = cam_tfe_enable_soc_resources(soc_info, max_clk_rate);
+	rc = cam_tfe_enable_soc_resources(soc_info);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Enable SOC failed");
 		rc = -EFAULT;
@@ -2663,7 +2644,7 @@ int cam_tfe_init_hw(void *hw_priv, void *init_hw_args, uint32_t arg_size)
 		goto disable_soc;
 	}
 
-	top_priv->hw_clk_rate = max_clk_rate;
+	top_priv->hw_clk_rate = 0;
 	core_info->irq_err_config_cnt = 0;
 	core_info->irq_err_config = false;
 	rc = core_info->tfe_bus->hw_ops.init(core_info->tfe_bus->bus_priv,
@@ -2956,6 +2937,10 @@ int cam_tfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 		rc = cam_tfe_set_top_debug(core_info, cmd_args,
 			arg_size);
 		break;
+	case CAM_ISP_HW_CMD_GET_CLOCK_RATE:
+		rc = cam_tfe_top_get_hw_clk_rate(core_info->top_priv, cmd_args,
+			arg_size);
+		break;
 	case CAM_ISP_HW_CMD_DYNAMIC_CLOCK_UPDATE:
 		rc = cam_tfe_top_dynamic_clock_update(core_info->top_priv, cmd_args,
 			arg_size);
@@ -2964,12 +2949,10 @@ int cam_tfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_GET_HFR_UPDATE:
 	case CAM_ISP_HW_CMD_STRIPE_UPDATE:
 	case CAM_ISP_HW_CMD_STOP_BUS_ERR_IRQ:
-	case CAM_ISP_HW_CMD_GET_WM_SECURE_MODE:
+	case CAM_ISP_HW_CMD_GET_SECURE_MODE:
 	case CAM_ISP_HW_CMD_IS_CONSUMED_ADDR_SUPPORT:
 	case CAM_ISP_HW_CMD_GET_RES_FOR_MID:
 	case CAM_ISP_HW_CMD_DUMP_BUS_INFO:
-	case CAM_ISP_HW_CMD_IS_PDAF_RDI2_MUX_EN:
-	case CAM_ISP_HW_CMD_WM_BW_LIMIT_CONFIG:
 		rc = core_info->tfe_bus->hw_ops.process_cmd(
 			core_info->tfe_bus->bus_priv, cmd_type, cmd_args,
 			arg_size);

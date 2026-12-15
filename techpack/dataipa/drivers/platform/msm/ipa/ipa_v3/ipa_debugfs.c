@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- *
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifdef CONFIG_DEBUG_FS
@@ -12,21 +11,15 @@
 #include <linux/stringify.h>
 #include "ipa_i.h"
 #include "ipa_rm_i.h"
-#include "ipahal_reg.h"
 #include "ipahal_nat.h"
 #include "ipa_odl.h"
 #include "ipa_qmi_service.h"
-#if defined(CONFIG_IPA_TSP)
-/* The following line should be removed once TSP feature is POR */
-#include "ipa_test_module_tsp.h"
-#include "ipahal_tsp.h"
-#endif
+
 #define IPA_MAX_ENTRY_STRING_LEN 500
 #define IPA_MAX_MSG_LEN 4096
 #define IPA_DBG_MAX_RULE_IN_TBL 128
 #define IPA_DBG_ACTIVE_CLIENT_BUF_SIZE ((IPA3_ACTIVE_CLIENTS_LOG_LINE_LEN \
 	* IPA3_ACTIVE_CLIENTS_LOG_BUFFER_SIZE_LINES) + IPA_MAX_MSG_LEN)
-#define MAX_UC_BUFF_SIZE (1 * 1024UL * 1024UL)
 
 #define IPA_DUMP_STATUS_FIELD(f) \
 	pr_err(#f "=0x%x\n", status->f)
@@ -109,6 +102,7 @@ const char *ipa3_event_name[IPA_EVENT_MAX_NUM] = {
 	__stringify(IPA_IPPT_SW_FLT_EVENT),
 	__stringify(IPA_MACSEC_ADD_EVENT),
 	__stringify(IPA_MACSEC_DEL_EVENT),
+	__stringify(IPA_DONE_RESTORE_EVENT),
 };
 
 const char *ipa3_hdr_l2_type_name[] = {
@@ -132,10 +126,6 @@ const char *ipa3_hdr_proc_type_name[] = {
 	__stringify(IPA_HDR_PROC_SET_DSCP),
 	__stringify(IPA_HDR_PROC_EoGRE_HEADER_ADD),
 	__stringify(IPA_HDR_PROC_EoGRE_HEADER_REMOVE),
-	__stringify(IPA_HDR_PROC_RTP_METADATA_STREAM0),
-	__stringify(IPA_HDR_PROC_RTP_METADATA_STREAM1),
-	__stringify(IPA_HDR_PROC_RTP_METADATA_STREAM2),
-	__stringify(IPA_HDR_PROC_RTP_METADATA_STREAM3),
 };
 
 static struct dentry *dent;
@@ -145,8 +135,6 @@ static char *active_clients_buf;
 
 static s8 ep_reg_idx;
 static void *ipa_ipc_low_buff;
-static u8 active_streams[MAX_STREAMS];
-static u8 active_flt_cnt;
 
 
 static ssize_t ipa3_read_gen_reg(struct file *file, char __user *ubuf,
@@ -380,8 +368,7 @@ int _ipa_read_ep_reg_v3_0(char *buf, int max_len, int pipe)
 		"IPA_ENDP_INIT_HOL_EN_%u=0x%x\n"
 		"IPA_ENDP_INIT_HOL_TIMER_%u=0x%x\n"
 		"IPA_ENDP_INIT_DEAGGR_%u=0x%x\n"
-		"IPA_ENDP_INIT_CFG_%u=0x%x\n"
-		"IPA_ENDP_INIT_PROD_CFG_%u=0x%x\n",
+		"IPA_ENDP_INIT_CFG_%u=0x%x\n",
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_NAT_n, pipe),
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_HDR_n, pipe),
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_HDR_EXT_n, pipe),
@@ -392,8 +379,7 @@ int _ipa_read_ep_reg_v3_0(char *buf, int max_len, int pipe)
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_HOL_BLOCK_EN_n, pipe),
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_HOL_BLOCK_TIMER_n, pipe),
 		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_DEAGGR_n, pipe),
-		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_CFG_n, pipe),
-		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_PROD_CFG_n, pipe));
+		pipe, ipahal_read_reg_n(IPA_ENDP_INIT_CFG_n, pipe));
 }
 
 /**
@@ -541,24 +527,6 @@ static ssize_t ipa3_write_keep_awake(struct file *file, const char __user *buf,
 
 	return count;
 }
-
-static ssize_t ipa3_disable_proxy_vote(struct file *file, const char __user *buf,
-	size_t count, loff_t *ppos)
-{
-	s8 option = 0;
-	int ret;
-
-	ret = kstrtos8_from_user(buf, count, 0, &option);
-	if (ret)
-		return ret;
-
-	if (option == 1) {
-		ipa3_proxy_clk_unvote();
-	}
-
-	return count;
-}
-
 
 static ssize_t ipa3_read_keep_awake(struct file *file, char __user *ubuf,
 	size_t count, loff_t *ppos)
@@ -1109,7 +1077,6 @@ static ssize_t ipa3_read_rt(struct file *file, char __user *ubuf, size_t count,
 
 	mutex_lock(&ipa3_ctx->lock);
 
-	pr_err("==== Routing Tables Start ====\n");
 	if (ipa3_ctx->rt_tbl_hash_lcl[ip])
 		pr_err("Hashable table resides on local memory\n");
 	else
@@ -1134,7 +1101,7 @@ static ssize_t ipa3_read_rt(struct file *file, char __user *ubuf, size_t count,
 					>> 5;
 				pr_err("rule_idx:%d dst:%d ep:%d S:%u ",
 					i, entry->rule.dst,
-					ipa_get_ep_mapping(entry->rule.dst),
+					ipa3_get_ep_mapping(entry->rule.dst),
 					!ipa3_ctx->hdr_proc_ctx_tbl_lcl);
 				pr_err("proc_ctx[32B]:%u attrib_mask:%08x ",
 					ofst_words,
@@ -1146,7 +1113,7 @@ static ssize_t ipa3_read_rt(struct file *file, char __user *ubuf, size_t count,
 					ofst = 0;
 				pr_err("rule_idx:%d dst:%d ep:%d S:%u ",
 					i, entry->rule.dst,
-					ipa_get_ep_mapping(entry->rule.dst),
+					ipa3_get_ep_mapping(entry->rule.dst),
 					!(entry->hdr && entry->hdr->is_lcl));
 				pr_err("hdr_ofst[words]:%u attrib_mask:%08x ",
 					ofst >> 2,
@@ -1164,14 +1131,11 @@ static ssize_t ipa3_read_rt(struct file *file, char __user *ubuf, size_t count,
 			if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_0)
 				pr_err("close_aggr_irq_mod: %u\n",
 					entry->rule.close_aggr_irq_mod);
-			if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5)
-				pr_err("ttl_update: %u\n", entry->rule.ttl_update);
 
 			ipa3_attrib_dump(&entry->rule.attrib, ip);
 			i++;
 		}
 	}
-	pr_err("==== Routing Tables End ====\n");
 	mutex_unlock(&ipa3_ctx->lock);
 
 	return 0;
@@ -1348,7 +1312,6 @@ static ssize_t ipa3_read_flt(struct file *file, char __user *ubuf, size_t count,
 
 	mutex_lock(&ipa3_ctx->lock);
 
-	pr_err("==== Filtering Tables Start ====\n");
 	if (ipa3_ctx->flt_tbl_hash_lcl[ip])
 		pr_err("Hashable table resides on local memory\n");
 	else
@@ -1416,12 +1379,9 @@ static ssize_t ipa3_read_flt(struct file *file, char __user *ubuf, size_t count,
 				ipa3_attrib_dump(
 					&entry->rule.attrib, ip);
 			i++;
-			if (ipa3_ctx->ipa_hw_type >= IPA_HW_v5_5)
-				pr_err("ttl_update %u ", entry->rule.ttl_update);
 		}
 	}
 bail:
-	pr_err("==== Filtering Tables End ====\n");
 	mutex_unlock(&ipa3_ctx->lock);
 
 	return res;
@@ -1574,17 +1534,13 @@ static ssize_t ipa3_read_stats(struct file *file, char __user *ubuf,
 		"flow_enable=%u\n"
 		"flow_disable=%u\n"
 		"rx_page_drop_cnt=%u\n"
-		"lower_order=%llu\n"
+		"lower_order=%u\n"
 		"rmnet_notifier_enabled=%u\n"
 		"num_buff_above_thresh_for_def_pipe_notified=%u\n"
 		"num_buff_below_thresh_for_def_pipe_notified=%u\n"
 		"num_buff_above_thresh_for_coal_pipe_notified=%u\n"
 		"num_buff_below_thresh_for_coal_pipe_notified=%u\n"
-		"num_buff_above_thresh_for_ll_pipe_notified=%u\n"
-		"num_buff_below_thresh_for_ll_pipe_notified=%u\n"
-		"num_free_page_task_scheduled=%u\n"
-		"pipe_setup_fail_cnt=%u\n"
-		"ttl_count=%u\n",
+		"pipe_setup_fail_cnt=%u\n",
 		ipa3_ctx->stats.tx_sw_pkts,
 		ipa3_ctx->stats.tx_hw_pkts,
 		ipa3_ctx->stats.tx_non_linear,
@@ -1611,11 +1567,7 @@ static ssize_t ipa3_read_stats(struct file *file, char __user *ubuf,
 		atomic_read(&ipa3_ctx->stats.num_buff_below_thresh_for_def_pipe_notified),
 		atomic_read(&ipa3_ctx->stats.num_buff_above_thresh_for_coal_pipe_notified),
 		atomic_read(&ipa3_ctx->stats.num_buff_below_thresh_for_coal_pipe_notified),
-		atomic_read(&ipa3_ctx->stats.num_buff_above_thresh_for_ll_pipe_notified),
-		atomic_read(&ipa3_ctx->stats.num_buff_below_thresh_for_ll_pipe_notified),
-		atomic_read(&ipa3_ctx->stats.num_free_page_task_scheduled),
-		ipa3_ctx->stats.pipe_setup_fail_cnt,
-		ipa3_ctx->stats.ttl_cnt
+		ipa3_ctx->stats.pipe_setup_fail_cnt
 		);
 	cnt += nbytes;
 
@@ -1636,6 +1588,11 @@ static ssize_t ipa3_read_odlstats(struct file *file, char __user *ubuf,
 {
 	int nbytes;
 	int cnt = 0;
+
+	if (!ipa3_odl_ctx) {
+                IPADBG("ODL stats not supported\n");
+                return 0;
+	}
 
 	nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
 			"ODL received pkt =%u\n"
@@ -1659,40 +1616,33 @@ static ssize_t ipa3_read_page_recycle_stats(struct file *file,
 	int nbytes;
 	int cnt = 0, i = 0, k = 0;
 
-	nbytes = scnprintf(
-		dbg_buff, IPA_MAX_MSG_LEN,
-		"COAL   : Total number of packets replenished =%llu\n"
-		"COAL   : Number of page recycled packets  =%llu\n"
-		"COAL   : Number of tmp alloc packets  =%llu\n"
-		"COAL   : Number of times tasklet scheduled  =%llu\n"
-
-		"DEF    : Total number of packets replenished =%llu\n"
-		"DEF    : Number of page recycled packets =%llu\n"
-		"DEF    : Number of tmp alloc packets  =%llu\n"
-		"DEF    : Number of times tasklet scheduled  =%llu\n"
-
-		"COMMON : Number of page recycled in tasklet  =%llu\n"
-		"COMMON : Number of times free pages not found in tasklet =%llu\n",
-
-		ipa3_ctx->stats.page_recycle_stats[0].total_replenished,
-		ipa3_ctx->stats.page_recycle_stats[0].page_recycled,
-		ipa3_ctx->stats.page_recycle_stats[0].tmp_alloc,
-		ipa3_ctx->stats.num_sort_tasklet_sched[0],
-
-		ipa3_ctx->stats.page_recycle_stats[1].total_replenished,
-		ipa3_ctx->stats.page_recycle_stats[1].page_recycled,
-		ipa3_ctx->stats.page_recycle_stats[1].tmp_alloc,
-		ipa3_ctx->stats.num_sort_tasklet_sched[1],
-
-		ipa3_ctx->stats.page_recycle_cnt_in_tasklet,
-		ipa3_ctx->stats.num_of_times_wq_reschd);
+	nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
+			"COAL : Total number of packets replenished =%llu\n"
+			"COAL : Number of page recycled packets  =%llu\n"
+			"COAL : Number of tmp alloc packets  =%llu\n"
+			"COAL  : Number of times tasklet scheduled  =%llu\n"
+			"DEF  : Total number of packets replenished =%llu\n"
+			"DEF  : Number of page recycled packets =%llu\n"
+			"DEF  : Number of tmp alloc packets  =%llu\n"
+			"DEF  : Number of times tasklet scheduled  =%llu\n"
+			"COMMON  : Number of page recycled in tasklet  =%llu\n"
+			"COMMON  : Number of times free pages not found in tasklet =%llu\n",
+			ipa3_ctx->stats.page_recycle_stats[0].total_replenished,
+			ipa3_ctx->stats.page_recycle_stats[0].page_recycled,
+			ipa3_ctx->stats.page_recycle_stats[0].tmp_alloc,
+			ipa3_ctx->stats.num_sort_tasklet_sched[0],
+			ipa3_ctx->stats.page_recycle_stats[1].total_replenished,
+			ipa3_ctx->stats.page_recycle_stats[1].page_recycled,
+			ipa3_ctx->stats.page_recycle_stats[1].tmp_alloc,
+			ipa3_ctx->stats.num_sort_tasklet_sched[1],
+			ipa3_ctx->stats.page_recycle_cnt_in_tasklet,
+			ipa3_ctx->stats.num_of_times_wq_reschd);
 
 	cnt += nbytes;
 
 	for (k = 0; k < 2; k++) {
 		for (i = 0; i < ipa3_ctx->page_poll_threshold; i++) {
-			nbytes = scnprintf(
-				dbg_buff + cnt, IPA_MAX_MSG_LEN,
+			nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN,
 				"COMMON  : Page replenish efficiency[%d][%d]  =%llu\n",
 				k, i, ipa3_ctx->stats.page_recycle_cnt[k][i]);
 			cnt += nbytes;
@@ -1701,111 +1651,6 @@ static ssize_t ipa3_read_page_recycle_stats(struct file *file,
 
 	return simple_read_from_buffer(ubuf, count, ppos, dbg_buff, cnt);
 }
-
-static ssize_t ipa3_read_lan_coal_stats(
-	struct file *file,
-	char __user *ubuf,
-	size_t       count,
-	loff_t      *ppos)
-{
-	int nbytes=0, cnt=0;
-	u32 i;
-	char buf[1024];
-
-	*buf = '\0';
-
-	for ( i = 0;
-		  i < sizeof(ipa3_ctx->stats.coal.coal_veid) /
-			  sizeof(ipa3_ctx->stats.coal.coal_veid[0]);
-		  i++ ) {
-
-		nbytes += scnprintf(
-			buf         + nbytes,
-			sizeof(buf) - nbytes,
-			"(%u/%llu) ",
-			i,
-			ipa3_ctx->stats.coal.coal_veid[i]);
-	}
-
-	nbytes = scnprintf(
-		dbg_buff, IPA_MAX_MSG_LEN,
-		"LAN COAL rx            = %llu\n"
-		"LAN COAL pkts          = %llu\n"
-		"LAN COAL left as is    = %llu\n"
-		"LAN COAL reconstructed = %llu\n"
-		"LAN COAL hdr qmap err  = %llu\n"
-		"LAN COAL hdr nlo err   = %llu\n"
-		"LAN COAL hdr pkt err   = %llu\n"
-		"LAN COAL csum err      = %llu\n"
-
-		"LAN COAL ip invalid    = %llu\n"
-		"LAN COAL trans invalid = %llu\n"
-		"LAN COAL tcp           = %llu\n"
-		"LAN COAL tcp bytes     = %llu\n"
-		"LAN COAL udp           = %llu\n"
-		"LAN COAL udp bytes     = %llu\n"
-		"LAN COAL (veid/cnt)...(veid/cnt) = %s\n",
-
-		ipa3_ctx->stats.coal.coal_rx,
-		ipa3_ctx->stats.coal.coal_pkts,
-		ipa3_ctx->stats.coal.coal_left_as_is,
-		ipa3_ctx->stats.coal.coal_reconstructed,
-		ipa3_ctx->stats.coal.coal_hdr_qmap_err,
-		ipa3_ctx->stats.coal.coal_hdr_nlo_err,
-		ipa3_ctx->stats.coal.coal_hdr_pkt_err,
-		ipa3_ctx->stats.coal.coal_csum_err,
-		ipa3_ctx->stats.coal.coal_ip_invalid,
-		ipa3_ctx->stats.coal.coal_trans_invalid,
-		ipa3_ctx->stats.coal.coal_tcp,
-		ipa3_ctx->stats.coal.coal_tcp_bytes,
-		ipa3_ctx->stats.coal.coal_udp,
-		ipa3_ctx->stats.coal.coal_udp_bytes,
-		buf);
-
-	cnt += nbytes;
-
-	return simple_read_from_buffer(ubuf, count, ppos, dbg_buff, cnt);
-}
-
-static ssize_t ipa3_read_cache_recycle_stats(
-	struct file *file,
-	char __user *ubuf,
-	size_t       count,
-	loff_t      *ppos)
-{
-	int nbytes;
-	int cnt = 0;
-
-	nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
-			"COAL  (cache) : Total number of pkts replenished =%llu\n"
-			"COAL  (cache) : Number of pkts alloced  =%llu\n"
-			"COAL  (cache) : Number of pkts not alloced  =%llu\n"
-
-			"DEF   (cache) : Total number of pkts replenished =%llu\n"
-			"DEF   (cache) : Number of pkts alloced  =%llu\n"
-			"DEF   (cache) : Number of pkts not alloced  =%llu\n"
-
-			"OTHER (cache) : Total number of packets replenished =%llu\n"
-			"OTHER (cache) : Number of pkts alloced  =%llu\n"
-			"OTHER (cache) : Number of pkts not alloced  =%llu\n",
-
-			ipa3_ctx->stats.cache_recycle_stats[0].tot_pkt_replenished,
-			ipa3_ctx->stats.cache_recycle_stats[0].pkt_allocd,
-			ipa3_ctx->stats.cache_recycle_stats[0].pkt_found,
-
-			ipa3_ctx->stats.cache_recycle_stats[1].tot_pkt_replenished,
-			ipa3_ctx->stats.cache_recycle_stats[1].pkt_allocd,
-			ipa3_ctx->stats.cache_recycle_stats[1].pkt_found,
-
-			ipa3_ctx->stats.cache_recycle_stats[2].tot_pkt_replenished,
-			ipa3_ctx->stats.cache_recycle_stats[2].pkt_allocd,
-			ipa3_ctx->stats.cache_recycle_stats[2].pkt_found);
-
-	cnt += nbytes;
-
-	return simple_read_from_buffer(ubuf, count, ppos, dbg_buff, cnt);
-}
-
 static ssize_t ipa3_read_wstats(struct file *file, char __user *ubuf,
 		size_t count, loff_t *ppos)
 {
@@ -1825,7 +1670,7 @@ static ssize_t ipa3_read_wstats(struct file *file, char __user *ubuf,
 			HEAD_FRMT_STR, "Client IPA_CLIENT_WLAN1_PROD Stats:");
 		cnt += nbytes;
 
-		ipa_ep_idx = ipa_get_ep_mapping(client);
+		ipa_ep_idx = ipa3_get_ep_mapping(client);
 		if (ipa_ep_idx == -1) {
 			nbytes = scnprintf(dbg_buff + cnt,
 				IPA_MAX_MSG_LEN - cnt, HEAD_FRMT_STR, "Not up");
@@ -1883,7 +1728,7 @@ static ssize_t ipa3_read_wstats(struct file *file, char __user *ubuf,
 		"Client IPA_CLIENT_WLAN1_CONS Stats:");
 	cnt += nbytes;
 	while (1) {
-		ipa_ep_idx = ipa_get_ep_mapping(client);
+		ipa_ep_idx = ipa3_get_ep_mapping(client);
 		if (ipa_ep_idx == -1) {
 			nbytes = scnprintf(dbg_buff + cnt,
 				IPA_MAX_MSG_LEN - cnt, HEAD_FRMT_STR, "Not up");
@@ -2076,7 +1921,7 @@ static ssize_t ipa3_read_wdi(struct file *file, char __user *ubuf,
 	int cnt = 0;
 	struct IpaHwStatsWDITxInfoData_t *tx_ch_ptr;
 
-	if (!ipa_get_wdi_stats(&stats)) {
+	if (!ipa3_get_wdi_stats(&stats)) {
 		tx_ch_ptr = &stats.tx_ch_stats;
 		nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
 			"TX num_pkts_processed=%u\n"
@@ -2571,7 +2416,7 @@ static ssize_t ipa3_read_nat4(
 
 	bool any_table_active = (nm_ptr->ddr_in_use || nm_ptr->sram_in_use);
 
-	pr_err("==== NAT Tables Start ====\n");
+	pr_err("IPA3 NAT stats\n");
 
 	if (!dev->is_dev_init) {
 		pr_err("NAT hasn't been initialized or not supported\n");
@@ -2658,7 +2503,6 @@ static ssize_t ipa3_read_nat4(
 	}
 
 bail:
-	pr_err("==== NAT Tables End ====\n");
 	mutex_unlock(&dev->lock);
 
 ret:
@@ -2818,42 +2662,94 @@ static ssize_t ipa3_read_wdi3_gsi_stats(struct file *file,
 		goto done;
 	}
 	if (!ipa3_get_wdi3_gsi_stats(&stats)) {
-		nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
-			"TX ringFull=%u\n"
-			"TX ringEmpty=%u\n"
-			"TX ringUsageHigh=%u\n"
-			"TX ringUsageLow=%u\n"
-			"TX RingUtilCount=%u\n",
-			stats.u.ring[1].ringFull,
-			stats.u.ring[1].ringEmpty,
-			stats.u.ring[1].ringUsageHigh,
-			stats.u.ring[1].ringUsageLow,
-			stats.u.ring[1].RingUtilCount);
-		cnt += nbytes;
-		nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
-			"TX1 ringFull=%u\n"
-			"TX1 ringEmpty=%u\n"
-			"TX1 ringUsageHigh=%u\n"
-			"TX1 ringUsageLow=%u\n"
-			"TX1 RingUtilCount=%u\n",
-			stats.u.ring[2].ringFull,
-			stats.u.ring[2].ringEmpty,
-			stats.u.ring[2].ringUsageHigh,
-			stats.u.ring[2].ringUsageLow,
-			stats.u.ring[2].RingUtilCount);
-		cnt += nbytes;
-		nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
-			"RX ringFull=%u\n"
-			"RX ringEmpty=%u\n"
-			"RX ringUsageHigh=%u\n"
-			"RX ringUsageLow=%u\n"
-			"RX RingUtilCount=%u\n",
-			stats.u.ring[0].ringFull,
-			stats.u.ring[0].ringEmpty,
-			stats.u.ring[0].ringUsageHigh,
-			stats.u.ring[0].ringUsageLow,
-			stats.u.ring[0].RingUtilCount);
-		cnt += nbytes;
+		if (ipa3_ctx->is_dual_pine_config) {
+			nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
+				"Pine_5G/6G TX ringFull=%u\n"
+				"Pine_5G/6G TX ringEmpty=%u\n"
+				"Pine_5G/6G TX ringUsageHigh=%u\n"
+				"Pine_5G/6G TX ringUsageLow=%u\n"
+				"Pine_5G/6G TX RingUtilCount=%u\n",
+				stats.u.ring[1].ringFull,
+				stats.u.ring[1].ringEmpty,
+				stats.u.ring[1].ringUsageHigh,
+				stats.u.ring[1].ringUsageLow,
+				stats.u.ring[1].RingUtilCount);
+				cnt += nbytes;
+				nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
+				"Pine_2G TX ringFull=%u\n"
+				"Pine_2G TX ringEmpty=%u\n"
+				"Pine_2G TX ringUsageHigh=%u\n"
+				"Pine_2G TX ringUsageLow=%u\n"
+				"Pine_2G TX RingUtilCount=%u\n",
+				stats.u.ring[2].ringFull,
+				stats.u.ring[2].ringEmpty,
+				stats.u.ring[2].ringUsageHigh,
+				stats.u.ring[2].ringUsageLow,
+				stats.u.ring[2].RingUtilCount);
+			cnt += nbytes;
+			nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
+				"Pine_5G/6G RX ringFull=%u\n"
+				"Pine_5G/6G RX ringEmpty=%u\n"
+				"Pine_5G/6G RX ringUsageHigh=%u\n"
+				"Pine_5G/6G RX ringUsageLow=%u\n"
+				"Pine_5G/6G RX RingUtilCount=%u\n",
+				stats.u.ring[0].ringFull,
+				stats.u.ring[0].ringEmpty,
+				stats.u.ring[0].ringUsageHigh,
+				stats.u.ring[0].ringUsageLow,
+				stats.u.ring[0].RingUtilCount);
+			cnt += nbytes;
+			nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
+				"Pine_2G RX ringFull=%u\n"
+				"Pine_2G RX ringEmpty=%u\n"
+				"Pine_2G RX ringUsageHigh=%u\n"
+				"Pine_2G RX ringUsageLow=%u\n"
+				"Pine_2G RX RingUtilCount=%u\n",
+				stats.u.ring[3].ringFull,
+				stats.u.ring[3].ringEmpty,
+				stats.u.ring[3].ringUsageHigh,
+				stats.u.ring[3].ringUsageLow,
+				stats.u.ring[3].RingUtilCount);
+			cnt += nbytes;
+		}
+		else {
+			nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
+				"TX ringFull=%u\n"
+				"TX ringEmpty=%u\n"
+				"TX ringUsageHigh=%u\n"
+				"TX ringUsageLow=%u\n"
+				"TX RingUtilCount=%u\n",
+				stats.u.ring[1].ringFull,
+				stats.u.ring[1].ringEmpty,
+				stats.u.ring[1].ringUsageHigh,
+				stats.u.ring[1].ringUsageLow,
+				stats.u.ring[1].RingUtilCount);
+			cnt += nbytes;
+			nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
+				"TX1 ringFull=%u\n"
+				"TX1 ringEmpty=%u\n"
+				"TX1 ringUsageHigh=%u\n"
+				"TX1 ringUsageLow=%u\n"
+				"TX1 RingUtilCount=%u\n",
+				stats.u.ring[2].ringFull,
+				stats.u.ring[2].ringEmpty,
+				stats.u.ring[2].ringUsageHigh,
+				stats.u.ring[2].ringUsageLow,
+				stats.u.ring[2].RingUtilCount);
+			cnt += nbytes;
+			nbytes = scnprintf(dbg_buff + cnt, IPA_MAX_MSG_LEN - cnt,
+				"RX ringFull=%u\n"
+				"RX ringEmpty=%u\n"
+				"RX ringUsageHigh=%u\n"
+				"RX ringUsageLow=%u\n"
+				"RX RingUtilCount=%u\n",
+				stats.u.ring[0].ringFull,
+				stats.u.ring[0].ringEmpty,
+				stats.u.ring[0].ringUsageHigh,
+				stats.u.ring[0].ringUsageLow,
+				stats.u.ring[0].RingUtilCount);
+			cnt += nbytes;
+		}
 	} else {
 		nbytes = scnprintf(dbg_buff, IPA_MAX_MSG_LEN,
 				"Fail to read WDI GSI stats\n");
@@ -3095,7 +2991,6 @@ static void ipa_dump_status(struct ipahal_pkt_status *status)
 	IPA_DUMP_STATUS_FIELD(hdr_offset);
 	IPA_DUMP_STATUS_FIELD(frag_hit);
 	IPA_DUMP_STATUS_FIELD(frag_rule);
-	IPA_DUMP_STATUS_FIELD(ttl_dec);
 }
 
 static ssize_t ipa_status_stats_read(struct file *file, char __user *ubuf,
@@ -3344,710 +3239,7 @@ static ssize_t ipa3_write_nat_table_move(struct file *file,
 
 	return count;
 }
-#if defined(CONFIG_IPA_TSP)
-static ssize_t ipa3_read_tsp(struct file *file, char __user *buf, size_t count, loff_t *ppos)
-{
-	int i, nbytes = 0;
-	struct ipahal_ipa_state_tsp state_tsp;
-	u32 qm_non_empty;
-	struct ipa_ioc_tsp_ingress_class_params ingr_tc;
-	struct ipa_ioc_tsp_egress_prod_params egr_ep;
-	struct ipa_ioc_tsp_egress_class_params egr_tc;
 
-	/* Print the global TSP state flags */
-	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-	ipahal_read_reg_fields(IPA_STATE_TSP, &state_tsp);
-	ipahal_read_reg_fields(IPA_STATE_QMNGR_QUEUE_NONEMPTY, &qm_non_empty);
-	IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-
-	if (state_tsp.traffic_shaper_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Traffic-Sahper module IDLE\n");
-	if (state_tsp.traffic_shaper_fifo_empty)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Traffic-Sahper FIFO empty\n");
-	if (state_tsp.queue_mngr_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"QMNGR overall IDLE\n");
-	if (state_tsp.queue_mngr_head_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"QMNGR head module IDLE\n");
-	if (state_tsp.queue_mngr_shared_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"QMNGR shared module IDLE\n");
-	if (state_tsp.queue_mngr_tail_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"QMNGR tail module IDLE\n");
-	if (state_tsp.queue_mngr_block_ctrl_idle)
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Block control module IDLE\n");
-
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"QM non-empty bitmask: 0x%08X\n", qm_non_empty);
-
-	/* Dump Ingress Class, Egress Producer and Egress Class tables */
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Ingress Trafic Class Table:\n");
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"TC Index\tMax Rate\tMax Burst\tInclude L2\n");
-	for (i = 1; i <= ipa3_ctx->tsp.ingr_tc_max; i++) {
-		ipahal_tsp_parse_hw_ingr_tc(ipa3_ctx->tsp.ingr_tc_tbl.base, i, &ingr_tc);
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"%02d:\t\t%u\t\t%u\t\t%u\n",
-			i, ingr_tc.max_rate, ingr_tc.max_burst, ingr_tc.include_l2_len);
-	}
-
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Egress Producer Table:\n");
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"EP Index\tClient\tMax Rate\tMax Burst\n");
-	for (i = 0; i < ipa3_ctx->tsp.egr_ep_max; i++) {
-		ipahal_tsp_parse_hw_egr_ep(ipa3_ctx->tsp.egr_ep_tbl.base, i, &egr_ep);
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"%d:\t\t%d\t%u\t\t%u\n",
-			i, ipa3_ctx->tsp.egr_ep_config[i], egr_ep.max_rate, egr_ep.max_burst);
-	}
-
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"Egress Trafic Class Table:\n");
-	nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"TC Index\tMax Rate\tMax Burst\tG. Rate\tG. Burst\n");
-	for (i = 1; i <= ipa3_ctx->tsp.egr_tc_max; i++) {
-		ipahal_tsp_parse_hw_egr_tc(ipa3_ctx->tsp.egr_tc_tbl.base, i, &egr_tc);
-		nbytes += scnprintf(dbg_buff + nbytes, IPA_MAX_MSG_LEN - nbytes,
-			"%02d:\t\t%u\t\t%u\t\t%u\t%u\n",
-			i, egr_tc.max_rate, egr_tc.max_burst,
-			egr_tc.guaranteed_rate, egr_tc.guaranteed_burst);
-	}
-
-	return simple_read_from_buffer(buf, count, ppos, dbg_buff, nbytes);
-}
-
-static ssize_t ipa3_write_tsp(struct file *file, const char __user *buf,
-			      size_t count, loff_t *ppos) {
-	int ret;
-	u8 option = 0;
-
-	if (count >= sizeof(dbg_buff))
-		return -EFAULT;
-
-	ret = kstrtou8_from_user(buf, count, 0, &option);
-	if(ret)
-		return ret;
-
-	pr_err("TSP write is not implemented.\n");
-
-	return count;
-}
-#endif
-
-static ssize_t ipa3_perform_loopback(struct file *file, char __user *ubuf,
-		size_t count, loff_t *ppos)
-{
-	struct ipa_ioc_add_rt_rule *rt_rule;
-	struct ipa_ioc_add_flt_rule *flt_rule;
-	struct ipa_ioc_get_rt_tbl rt_lookup;
-	int idx;
-	u32 rt4_wan_cons;
-	u32 rt6_wan_cons;
-	struct ipahal_reg_ep_cfg_status ep_status = { 0 };
-
-	IPAERR("Adding rules to perform loopback on IPA\n");
-
-	/* set this flag to false so flt rule dont get skipped for WAN_PROD */
-	ipa3_ctx->modem_cfg_emb_pipe_flt = false;
-
-	idx = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_PROD);
-	if (idx == IPA_EP_NOT_ALLOCATED) {
-		IPAERR("failed to get idx");
-		return idx;
-	}
-
-	ipa3_ctx->ep[idx].cfg.hdr.hdr_ofst_metadata = 1;
-	ipa3_cfg_ep_hdr(idx, &ipa3_ctx->ep[idx].cfg.hdr);
-
-	ipa3_cfg_ep_status(idx, &ep_status);
-
-	rt_rule = kzalloc(sizeof(*rt_rule) + 1 * sizeof(struct ipa_rt_rule_add),
-		GFP_KERNEL);
-	if (!rt_rule) {
-		IPAERR("no mem\n");
-		return 0;
-	}
-
-	flt_rule = kzalloc(sizeof(*flt_rule) +
-		1 * sizeof(struct ipa_flt_rule_add), GFP_KERNEL);
-	if (!flt_rule) {
-		IPAERR("no mem\n");
-		goto free_rt;
-	}
-
-	rt_rule->commit = 1;
-	rt_rule->ip = IPA_IP_v4;
-	rt_lookup.ip = rt_rule->ip;
-	strscpy(rt_rule->rt_tbl_name, "V4_RT_TO_APPS_WAN_CONS",
-		IPA_RESOURCE_NAME_MAX);
-	strscpy(rt_lookup.name, rt_rule->rt_tbl_name, IPA_RESOURCE_NAME_MAX);
-	rt_rule->num_rules = 1;
-	rt_rule->rules[0].rule.dst = IPA_CLIENT_APPS_WAN_CONS;
-	rt_rule->rules[0].rule.hashable = true;
-	#ifdef IPA_RT_SUPPORT_COAL
-		rt_rule->rules[0].rule.coalesce = true;
-	#endif
-	if (ipa_add_rt_rule(rt_rule) || rt_rule->rules[0].status) {
-		IPAERR("failed to install V4 rules\n");
-		goto free_flt;
-	}
-	if (ipa3_get_rt_tbl(&rt_lookup)) {
-		IPAERR("failed to query V4 rules\n");
-		goto free_flt;
-	}
-	rt4_wan_cons = rt_lookup.hdl;
-
-	memset(rt_rule, 0, sizeof(*rt_rule));
-	rt_rule->commit = 1;
-	rt_rule->ip = IPA_IP_v6;
-	rt_lookup.ip = rt_rule->ip;
-	strscpy(rt_rule->rt_tbl_name, "V6_RT_TO_APPS_WAN_CONS",
-		IPA_RESOURCE_NAME_MAX);
-	strscpy(rt_lookup.name, rt_rule->rt_tbl_name, IPA_RESOURCE_NAME_MAX);
-	rt_rule->num_rules = 1;
-	rt_rule->rules[0].rule.dst = IPA_CLIENT_APPS_WAN_CONS;
-	rt_rule->rules[0].rule.hashable = true;
-	#ifdef IPA_RT_SUPPORT_COAL
-		rt_rule->rules[0].rule.coalesce = true;
-	#endif
-	if (ipa_add_rt_rule(rt_rule) || rt_rule->rules[0].status) {
-		IPAERR("failed to install V6 rules\n");
-		goto free_flt;
-	}
-	if (ipa3_get_rt_tbl(&rt_lookup)) {
-		IPAERR("failed to query V6 rules\n");
-		goto free_flt;
-	}
-	rt6_wan_cons = rt_lookup.hdl;
-
-	memset(flt_rule, 0, sizeof(*flt_rule));
-	flt_rule->commit = 1;
-	flt_rule->ip = IPA_IP_v4;
-	flt_rule->ep = IPA_CLIENT_APPS_WAN_PROD;
-	flt_rule->num_rules = 1;
-	flt_rule->rules[0].at_rear = 1;
-	flt_rule->rules[0].rule.action = IPA_PASS_TO_ROUTING;
-	flt_rule->rules[0].rule.rt_tbl_hdl = rt4_wan_cons;
-	flt_rule->rules[0].rule.hashable = 1;
-	if (ipa3_add_flt_rule(flt_rule) || flt_rule->rules[0].status) {
-		IPAERR("failed to install V4 rules\n");
-		goto free_flt;
-	}
-
-	memset(flt_rule, 0, sizeof(*flt_rule));
-	flt_rule->commit = 1;
-	flt_rule->ip = IPA_IP_v6;
-	flt_rule->ep = IPA_CLIENT_APPS_WAN_PROD;
-	flt_rule->num_rules = 1;
-	flt_rule->rules[0].at_rear = 1;
-	flt_rule->rules[0].rule.action = IPA_PASS_TO_ROUTING;
-	flt_rule->rules[0].rule.rt_tbl_hdl = rt6_wan_cons;
-	flt_rule->rules[0].rule.hashable = 1;
-	if (ipa3_add_flt_rule(flt_rule) || flt_rule->rules[0].status) {
-		IPAERR("failed to install V6 rules\n");
-		goto free_flt;
-	}
-
-
-free_flt:
-	kfree(flt_rule);
-free_rt:
-	kfree(rt_rule);
-	return 0;
-}
-
-static inline u32 ip_to_int(u8 a, u8 b, u8 c, u8 d)
-{
-	// IP to int is first octet * 256^3 + second octet * 256^2 + third octet * 256 + fourth oct
-	// Bit shifting is quicker than multiplication
-	// 2^24 = 256^3, 2^16 = 256^2, 256 = 2^8
-	return (a << 24) + (b << 16) + (c << 8) + d;
-}
-
-static u32 string_ip_to_integer_ip(char *str_ip)
-{
-	u8 a = 0, b = 0, c = 0, d = 0;
-	char *found = NULL;
-	u32 ip = 0;
-
-	if (!str_ip)
-		return ip;
-
-	found = strsep(&str_ip, ".");
-	if (!found || kstrtou8(found, 0, &a))
-		goto err;
-
-	found = strsep(&str_ip, ".");
-	if (!found || kstrtou8(found, 0, &b))
-		goto err;
-
-	found = strsep(&str_ip, ".");
-	if (!found || kstrtou8(found, 0, &c))
-		goto err;
-
-	found = strsep(&str_ip, ".");
-	if (!found || kstrtou8(found, 0, &d))
-		goto err;
-
-	pr_info("IP ADDR -> %d.%d.%d.%d\n", a, b, c, d);
-	ip = ip_to_int(a, b, c, d);
-
-err:
-	return ip;
-}
-
-static ssize_t ipa_xr_add_flt_to_wlan(struct file *file,
-		const char __user *buf, size_t count, loff_t *ppos)
-{
-	u32 src_ip[MAX_STREAMS] = {0};
-	u32 dst_ip[MAX_STREAMS] = {0};
-	u16 src_port[MAX_STREAMS] = {0};
-	u16 dst_port[MAX_STREAMS] = {0};
-	u8 prot[MAX_STREAMS] = {0};
-	u8 num_filters = 0;
-	ssize_t missing = 0;
-	char *sptr = NULL;
-	char *token = NULL;
-	struct ipa_wdi_opt_dpath_flt_add_cb_params flt_add_req;
-	int result = 0;
-	u8 i = 0, j = 0, stream_id = 0;
-
-	if (count >= sizeof(dbg_buff))
-		return -EFAULT;
-
-	memset(dbg_buff, 0, sizeof(dbg_buff));
-	missing = copy_from_user(dbg_buff, buf, count);
-	if (missing)
-		return -EFAULT;
-
-	dbg_buff[count] = '\0';
-	sptr = dbg_buff;
-
-	/* Getting the number of filters configured by user */
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou8(token, 0, &num_filters))
-		return -EINVAL;
-
-	IPADBG("Number of filters %d\n", num_filters);
-
-	if (num_filters > MAX_STREAMS || num_filters == 0) {
-		IPAERR("Number of filters is zero or more than max_streams, so it is invalid\n");
-		return -EINVAL;
-	}
-
-	if (!atomic_read(&ipa3_ctx->ipa_xr_wdi_flt_rsv_status)) {
-		memset(active_streams, 0, sizeof(active_streams));
-		active_flt_cnt = 0;
-	}
-
-	if (active_flt_cnt + num_filters > MAX_STREAMS) {
-		IPAERR("Active filter count of %u exceeded maximum streams of %u\n",
-				active_flt_cnt, MAX_STREAMS);
-		return -EFAULT;
-	}
-
-	for (i = 0; i < num_filters; i++) {
-		token = strsep(&sptr, " ");
-		if (!token)
-			return -EINVAL;
-		src_ip[i] = string_ip_to_integer_ip(token);
-		if (!src_ip[i])
-			return -EINVAL;
-
-		token = strsep(&sptr, " ");
-		if (!token)
-			return -EINVAL;
-		dst_ip[i] = string_ip_to_integer_ip(token);
-		if (!dst_ip[i])
-			return -EINVAL;
-
-		token = strsep(&sptr, " ");
-		if (!token)
-			return -EINVAL;
-		/* Range detection will be done by this API */
-		if (kstrtou16(token, 0, &src_port[i]) || src_port[i] == 0)
-			return -EINVAL;
-
-		token = strsep(&sptr, " ");
-		if (!token)
-			return -EINVAL;
-		/* Range detection will be done by this API */
-		if (kstrtou16(token, 0, &dst_port[i]) || dst_port[i] == 0)
-			return -EINVAL;
-
-		token = strsep(&sptr, " ");
-		if (!token)
-			return -EINVAL;
-		if (kstrtou8(token, 0, &prot[i]) ||
-				!(prot[i] == IPPROTO_UDP || prot[i] == IPPROTO_TCP))
-			return -EINVAL;
-	}
-
-	if (!atomic_read(&ipa3_ctx->ipa_xr_wdi_flt_rsv_status)) {
-		result = ipa_xr_wdi_opt_dpath_rsrv_filter_req();
-		if (result) {
-			IPAERR("Filter reservation failed at WLAN %d\n", result);
-			return result;
-		}
-	}
-
-	for (i = 0; i < num_filters; i++) {
-		for (j = 0; j < MAX_STREAMS; j++) {
-			if (active_streams[j] == 0) {
-				stream_id = j;
-				break;
-			}
-		}
-
-		IPADBG("Available stream id %u\n", stream_id);
-		memset(&flt_add_req, 0, sizeof(struct ipa_wdi_opt_dpath_flt_add_cb_params));
-		flt_add_req.num_tuples = 1;
-		flt_add_req.flt_info[0].version = 0;
-		flt_add_req.flt_info[0].ipv4_addr.ipv4_saddr = src_ip[i];
-		flt_add_req.flt_info[0].ipv4_addr.ipv4_daddr = dst_ip[i];
-		flt_add_req.flt_info[0].sport = src_port[i];
-		flt_add_req.flt_info[0].dport = dst_port[i];
-		flt_add_req.flt_info[0].protocol = prot[i];
-
-		IPADBG("IPv4 saddr:%u, daddr:%u IPv4 sport:%u, dport:%u protocol:%u\n",
-				flt_add_req.flt_info[0].ipv4_addr.ipv4_saddr,
-				flt_add_req.flt_info[0].ipv4_addr.ipv4_daddr,
-				flt_add_req.flt_info[0].sport,
-				flt_add_req.flt_info[0].dport,
-				flt_add_req.flt_info[0].protocol);
-
-		result = ipa_xr_wdi_opt_dpath_add_filter_req(&flt_add_req, stream_id);
-		if (result) {
-			IPAERR("Failed to add filters at wlan\n");
-			return -EPERM;
-		}
-		active_streams[stream_id] = 1;
-		active_flt_cnt++;
-	}
-
-	return count;
-}
-
-static ssize_t ipa_xr_remove_flt_to_wlan(struct file *file,
-		const char __user *buf, size_t count, loff_t *ppos)
-{
-	char *sptr = NULL, *token = NULL;
-	u8 flt_opt = 0;
-	int result = 0;
-	ssize_t missing = 0;
-
-	if (active_flt_cnt == 0) {
-		IPAERR("No active filters to delete\n");
-		return -EFAULT;
-	}
-
-	if (count >= sizeof(dbg_buff))
-		return -EFAULT;
-
-	memset(dbg_buff, 0, sizeof(dbg_buff));
-	missing = copy_from_user(dbg_buff, buf, count);
-	if (missing)
-		return -EFAULT;
-
-	dbg_buff[count] = '\0';
-	sptr = dbg_buff;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou8(token, 0, &flt_opt))
-		return -EINVAL;
-
-	if (flt_opt > MAX_STREAMS) {
-		IPAERR("Flt_opt is more than max_streams, so it is invalid\n");
-		return -EINVAL;
-	}
-
-	if (!atomic_read(&ipa3_ctx->ipa_xr_wdi_flt_rsv_status)) {
-		IPAERR("No existing filters at wlan\n");
-		memset(active_streams, 0, sizeof(active_streams));
-		active_flt_cnt = 0;
-		return -EPERM;
-	}
-
-	/* flt_opt == 0, will remove all streams filters from wlan */
-	if (!flt_opt) {
-		result = ipa_xr_wdi_opt_dpath_remove_all_filter_req();
-		if (result) {
-			IPAERR("Failed to remove all streams filters from wlan\n");
-			return -EPERM;
-		}
-		active_flt_cnt = 0;
-		memset(active_streams, 0, sizeof(active_streams));
-		IPADBG("Removed all streams existing filters\n");
-		return count;
-	}
-
-	if (active_streams[flt_opt-1] == 0) {
-		IPADBG("Stream_ID: %d filter is already deleted at WLAN\n", flt_opt);
-		return -EPERM;
-	}
-
-	/* Based on stream ID removing filters from wlan */
-	result = ipa_xr_wdi_opt_dpath_remove_filter_req(flt_opt - 1);
-	if (result) {
-		IPAERR("Failed to remove stream-id: %d filter from wlan\n", flt_opt);
-		return -EPERM;
-	}
-	IPADBG("Removed stream-id: %d filter from wlan\n", flt_opt);
-	active_flt_cnt--;
-	active_streams[flt_opt - 1] = 0;
-	return count;
-}
-
-#ifdef CONFIG_IPA_RTP
-static ssize_t ipa_xr_add_flt_to_ipa_wlan(struct file *file,
-		const char __user *buf, size_t count, loff_t *ppos)
-{
-	struct traffic_tuple_info tuple_info;
-	u32 src_ip = 0;
-	u32 dst_ip = 0;
-	u16 src_port = 0;
-	u16 dst_port = 0;
-	u8 prot = 0;
-	ssize_t missing = 0;
-	char *sptr = NULL, *token = NULL;
-	int result = 0;
-	u32 bs_buff_size = 0;
-	u8 stream_id = 0;
-
-	struct bitstream_buffers_to_uc data;
-	dma_addr_t bs_phys_base[MAX_BUFF], mb_phys_base[MAX_BUFF];
-	void *bs_va[MAX_BUFF] = {NULL}, *mb_va[MAX_BUFF] = {NULL};
-	int i = 0, j = 0;
-
-	if (!atomic_read(&ipa3_ctx->ipa_xr_wdi_flt_rsv_status)) {
-		memset(active_streams, 0, sizeof(active_streams));
-		active_flt_cnt = 0;
-	}
-
-	if (active_flt_cnt >= MAX_STREAMS) {
-		IPAERR("Maximum filters already installed: %u\n", active_flt_cnt);
-		return -EFAULT;
-	}
-
-	if (count >= sizeof(dbg_buff))
-		return -EFAULT;
-
-	memset(dbg_buff, 0, sizeof(dbg_buff));
-	missing = copy_from_user(dbg_buff, buf, count);
-	if (missing)
-		return -EFAULT;
-
-	dbg_buff[count] = '\0';
-	sptr = dbg_buff;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	src_ip = string_ip_to_integer_ip(token);
-	if (!src_ip)
-		return -EINVAL;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	dst_ip = string_ip_to_integer_ip(token);
-	if (!dst_ip)
-		return -EINVAL;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou16(token, 0, &src_port) || src_port == 0)
-		return -EINVAL;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou16(token, 0, &dst_port) || dst_port == 0)
-		return -EINVAL;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou8(token, 0, &prot) || prot != IPPROTO_UDP)
-		return -EINVAL;
-
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou32(token, 0, &bs_buff_size) || bs_buff_size > MAX_UC_BUFF_SIZE)
-		return -EINVAL;
-
-	for (j = 0; j < MAX_STREAMS; j++) {
-		if (active_streams[j] == 0) {
-			stream_id = j;
-			break;
-		}
-	}
-
-	IPADBG("Available stream id %u\n", stream_id);
-	IPADBG("Framing bitstream & Metadata buffer of size :%u\n", bs_buff_size);
-
-	data.buff_cnt = MAX_BUFF;
-	data.cookie = 0x1234;
-	for (i = 0; i < data.buff_cnt; i++) {
-		data.bs_info[i].stream_id = stream_id;
-		data.bs_info[i].fence_id = i;
-		bs_va[i] = dma_alloc_coherent(ipa3_ctx->rtp_pdev, bs_buff_size,
-			&bs_phys_base[i], GFP_KERNEL);
-		if (!bs_va[i]) {
-			IPADBG("Failed to allocate bitstream buffers of size: %u\n",
-							bs_buff_size);
-			goto free_bs_mb_buff;
-		}
-
-		IPADBG("Bit stream buffer va is 0x%p\n", bs_va[i]);
-		IPADBG("Bit stream buffer iova is 0x%llx\n", bs_phys_base[i]);
-		data.bs_info[i].buff_addr = bs_phys_base[i];
-		data.bs_info[i].buff_fd = 0;
-		data.bs_info[i].buff_size = bs_buff_size;
-		mb_va[i] = dma_alloc_coherent(ipa3_ctx->rtp_pdev, IPA_MAX_MSG_LEN,
-			&mb_phys_base[i], GFP_KERNEL);
-		if (!mb_va[i]) {
-			IPADBG("Failed to allocate metadata buffers of size: %u\n",
-							IPA_MAX_MSG_LEN);
-			dma_free_coherent(ipa3_ctx->rtp_pdev, bs_buff_size,
-					bs_va[i], bs_phys_base[i]);
-			goto free_bs_mb_buff;
-		}
-
-		IPADBG("Metadata buffer va is 0x%p\n", mb_va[i]);
-		IPADBG("Metadata buffer iova is 0x%llx\n", mb_phys_base[i]);
-		data.bs_info[i].meta_buff_addr = mb_phys_base[i];
-		data.bs_info[i].meta_buff_fd = 0;
-		data.bs_info[i].meta_buff_size = IPA_MAX_MSG_LEN;
-	}
-
-	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-
-	result = ipa3_uc_send_add_bitstream_buffers_cmd(&data);
-	if (result) {
-		IPAERR("Failed to send bitstream buffers to uC\n");
-		IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-		goto free_bs_mb_buff;
-	}
-
-	tuple_info.ts_info.no_of_openframe = 3;
-	tuple_info.ts_info.max_pkt_frame = 256;
-	tuple_info.ts_info.stream_type = 0;
-	tuple_info.ts_info.reorder_timeout = 100;
-	tuple_info.ts_info.num_slices_per_frame = 0;
-
-	tuple_info.ip_type = 0;
-	tuple_info.ip_info.ipv4.src_port_number = src_port;
-	tuple_info.ip_info.ipv4.dst_port_number = dst_port;
-	tuple_info.ip_info.ipv4.src_ip = src_ip;
-	tuple_info.ip_info.ipv4.dst_ip = dst_ip;
-	tuple_info.ip_info.ipv4.protocol = prot;
-
-	IPADBG("IPv4 saddr:0x%x, daddr:0x%x\n",
-			 tuple_info.ip_info.ipv4.src_ip,
-			 tuple_info.ip_info.ipv4.dst_ip);
-	IPADBG("IPv4 sport:%u, dport:%u\n",
-			 tuple_info.ip_info.ipv4.src_port_number,
-			 tuple_info.ip_info.ipv4.dst_port_number);
-
-	if (ipa3_install_rtp_hdr_proc_rt_flt_rules(&tuple_info, stream_id) ||
-		ipa3_tuple_info_cmd_to_wlan_uc(&tuple_info, stream_id)) {
-		IPAERR("Failed to install rtp hdr proc and flt rules or filters at WLAN\n");
-		ipa3_delete_rtp_hdr_proc_rt_flt_rules(stream_id);
-		IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-		goto free_bs_mb_buff;
-	}
-	active_flt_cnt++;
-	active_streams[stream_id] = 1;
-	IPADBG("Sent bitstream and metadata buffer, filter info to uC or WLAN\n");
-	IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-
-	return count;
-
-free_bs_mb_buff:
-	/* ith bs_buff is already freed above */
-	for (j = i-1; j >= 0; j--) {
-		if (bs_va[j])
-			dma_free_coherent(ipa3_ctx->rtp_pdev, bs_buff_size,
-				bs_va[j], bs_phys_base[j]);
-		if (mb_va[j])
-			dma_free_coherent(ipa3_ctx->rtp_pdev, IPA_MAX_MSG_LEN,
-				mb_va[j], mb_phys_base[j]);
-	}
-	return -ENOMEM;
-}
-
-static ssize_t ipa_xr_remove_flt_to_ipa_wlan(struct file *file,
-		const char __user *buf, size_t count, loff_t *ppos)
-{
-	char *sptr = NULL, *token = NULL;
-	u8 stream_id = 0;
-	ssize_t missing = 0;
-	struct remove_bitstream_buffers rmv_sid_req;
-
-	if (active_flt_cnt == 0) {
-		IPAERR("No active filters to delete\n");
-		return -EFAULT;
-	}
-
-	if (!atomic_read(&ipa3_ctx->ipa_xr_wdi_flt_rsv_status)) {
-		IPAERR("No existing filters at wlan\n");
-		memset(active_streams, 0, sizeof(active_streams));
-		active_flt_cnt = 0;
-		return -EPERM;
-	}
-
-	if (count >= sizeof(dbg_buff))
-		return -EFAULT;
-
-	memset(dbg_buff, 0, sizeof(dbg_buff));
-	missing = copy_from_user(dbg_buff, buf, count);
-	if (missing)
-		return -EFAULT;
-
-	dbg_buff[count] = '\0';
-	sptr = dbg_buff;
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou8(token, 0, &stream_id))
-		return -EINVAL;
-
-	if (stream_id > MAX_STREAMS || stream_id == 0) {
-		IPAERR("Stream_id is zero or more than %u. Exit\n", MAX_STREAMS);
-		return -EINVAL;
-	}
-
-	IPA_ACTIVE_CLIENTS_INC_SIMPLE();
-
-	rmv_sid_req.stream_id = stream_id;
-	if (ipa3_uc_send_remove_stream_cmd(&rmv_sid_req) ||
-		ipa3_delete_rtp_hdr_proc_rt_flt_rules(stream_id - 1)) {
-		IPADBG("Failed to remove stream id: %d filters from IPA and WLAN\n", stream_id);
-		IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-		return -EPERM;
-	}
-
-	active_streams[stream_id - 1] = 0;
-	active_flt_cnt--;
-	IPA_ACTIVE_CLIENTS_DEC_SIMPLE();
-	IPADBG("Removed stream id: %d filters from IPA and WLAN\n", stream_id);
-	return count;
-}
-#endif
 
 static const struct ipa3_debugfs_file debugfs_files[] = {
 	{
@@ -4174,14 +3366,6 @@ static const struct ipa3_debugfs_file debugfs_files[] = {
 			.read = ipa3_read_page_recycle_stats,
 		}
 	}, {
-		"lan_coal_stats", IPA_READ_ONLY_MODE, NULL, {
-			.read = ipa3_read_lan_coal_stats,
-		}
-	}, {
-		"cache_recycle_stats", IPA_READ_ONLY_MODE, NULL, {
-			.read = ipa3_read_cache_recycle_stats,
-		}
-	}, {
 		"wdi", IPA_READ_ONLY_MODE, NULL, {
 			.read = ipa3_read_wdi,
 		}
@@ -4273,40 +3457,7 @@ static const struct ipa3_debugfs_file debugfs_files[] = {
 			.read = ipa3_read_ipa_max_napi_sort_page_thrshld,
 			.write = ipa3_write_ipa_max_napi_sort_page_thrshld,
 		}
-#if defined(CONFIG_IPA_TSP)
-	}, {
-		"tsp", IPA_READ_WRITE_MODE, NULL, {
-			.read = ipa3_read_tsp,
-			.write = ipa3_write_tsp,
-		}
-#endif
-	},	{
-		"ipa_loopback_on_ipa", IPA_READ_ONLY_MODE, NULL, {
-			.read = ipa3_perform_loopback,
-		}
-	},  {
-		"disable_proxy_vote", IPA_WRITE_ONLY_MODE, NULL, {
-			.write = ipa3_disable_proxy_vote,
-		}
-	}, {
-		"xr_wlan_add_flt", IPA_WRITE_ONLY_MODE, NULL, {
-			.write = ipa_xr_add_flt_to_wlan
-		}
-	},  {
-		"xr_wlan_rmv_flt", IPA_WRITE_ONLY_MODE, NULL, {
-			.write = ipa_xr_remove_flt_to_wlan,
-		}
-#if defined(CONFIG_IPA_RTP)
-	}, {
-		"xr_ipa_wlan_add_flt", IPA_WRITE_ONLY_MODE, NULL, {
-			.write = ipa_xr_add_flt_to_ipa_wlan,
-		}
-	}, {
-		"xr_ipa_wlan_rmv_flt", IPA_WRITE_ONLY_MODE, NULL, {
-			.write = ipa_xr_remove_flt_to_ipa_wlan,
-		}
-#endif
-	}
+	},
 };
 
 void ipa3_debugfs_init(void)
@@ -4318,7 +3469,7 @@ void ipa3_debugfs_init(void)
 
 	dent = debugfs_create_dir("ipa", NULL);
 	if (IS_ERR(dent)) {
-		IPAERR_BOOTUP("fail to create folder in debug_fs.\n");
+		IPAERR("fail to create folder in debug_fs.\n");
 		return;
 	}
 
@@ -4331,7 +3482,7 @@ void ipa3_debugfs_init(void)
 		file = debugfs_create_file(curr->name, curr->mode, dent,
 			curr->data, &curr->fops);
 		if (!file || IS_ERR(file)) {
-			IPAERR_BOOTUP("fail to create file for debug_fs %s\n",
+			IPAERR("fail to create file for debug_fs %s\n",
 				curr->name);
 			goto fail;
 		}
@@ -4446,18 +3597,18 @@ void ipa3_eth_debugfs_init(void)
 	struct dentry *file;
 
 	if (IS_ERR_OR_NULL(dent)) {
-		IPAERR_BOOTUP("debugs root not created\n");
+		IPAERR("debugs root not created\n");
 		return;
 	}
 	dent_eth = debugfs_create_dir("eth", dent);
 	if (IS_ERR(dent)) {
-		IPAERR_BOOTUP("fail to create folder in debug_fs.\n");
+		IPAERR("fail to create folder in debug_fs.\n");
 		return;
 	}
 	file = debugfs_create_file("status", IPA_READ_ONLY_MODE,
 		dent_eth, NULL, &fops_ipa_eth_status);
 	if (!file) {
-		IPAERR_BOOTUP("could not create status\n");
+		IPAERR("could not create status\n");
 		goto fail;
 	}
 	return;
@@ -4702,14 +3853,11 @@ static ssize_t ipa3_eth_read_err_status(struct file *file,
 
 	switch (client->client_type) {
 	case IPA_ETH_CLIENT_AQC107:
-		fallthrough;
 	case IPA_ETH_CLIENT_AQC113:
 		tx_ep = IPA_CLIENT_AQC_ETHERNET_CONS;
 		rx_ep = IPA_CLIENT_AQC_ETHERNET_PROD;
 		scratch_num = 7;
-		fallthrough;
 	case IPA_ETH_CLIENT_RTK8111K:
-		fallthrough;
 	case IPA_ETH_CLIENT_RTK8125B:
 		tx_ep = IPA_CLIENT_RTK_ETHERNET_CONS;
 		rx_ep = IPA_CLIENT_RTK_ETHERNET_PROD;
@@ -4735,7 +3883,6 @@ static ssize_t ipa3_eth_read_err_status(struct file *file,
 		__ipa_ntn3_client_stats_read(&cnt, &ntn3_stats, str_client_tx, str_client_rx);
 		goto done;
 #endif
-		fallthrough;
 	default:
 		IPAERR("Not supported\n");
 		return 0;

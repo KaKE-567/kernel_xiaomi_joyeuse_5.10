@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2020, The Linux Foundation. All rights reserved.
  */
 
 #include <linux/slab.h>
@@ -73,16 +72,34 @@ int cam_sfe_init_hw(void *hw_priv, void *init_hw_args, uint32_t arg_size)
 
 	CAM_DBG(CAM_SFE, "SFE SOC resource enabled");
 
-	/*
-	 * Async Reset as part of power ON
-	 * Any register write in bus_wr_init/bus_rd_init
-	 * will be cleared by sync reset in CSID.
-	 *
-	 */
+	/* Async Reset as part of power ON */
+	/* Sync Reset in CSID */
+
+	/* INIT SFE BUS WR */
+	rc = core_info->sfe_bus_wr->hw_ops.init(
+		core_info->sfe_bus_wr->bus_priv, NULL, 0);
+	if (rc) {
+		CAM_ERR(CAM_SFE,
+			"SFE bus wr init failed rc: %d", rc);
+		goto disable_soc;
+	}
+
+	/* INIT SFE BUS RD */
+	rc = core_info->sfe_bus_rd->hw_ops.init(
+		core_info->sfe_bus_rd->bus_priv, NULL, 0);
+	if (rc) {
+		CAM_ERR(CAM_SFE, "SFE bus rd init failed rc: %d", rc);
+		goto deinit_bus_wr;
+	}
 
 	sfe_hw->hw_state = CAM_HW_STATE_POWER_UP;
 	return rc;
 
+deinit_bus_wr:
+	core_info->sfe_bus_wr->hw_ops.deinit(
+		core_info->sfe_bus_wr->bus_priv, NULL, 0);
+disable_soc:
+	cam_sfe_disable_soc_resources(soc_info);
 decrement_open_cnt:
 	mutex_lock(&sfe_hw->hw_mutex);
 	sfe_hw->open_count--;
@@ -94,6 +111,7 @@ int cam_sfe_deinit_hw(void *hw_priv, void *deinit_hw_args, uint32_t arg_size)
 {
 	struct cam_hw_info                *sfe_hw = hw_priv;
 	struct cam_hw_soc_info            *soc_info = NULL;
+	struct cam_sfe_hw_core_info       *core_info = NULL;
 	int rc = 0;
 
 	if (!hw_priv) {
@@ -118,6 +136,19 @@ int cam_sfe_deinit_hw(void *hw_priv, void *deinit_hw_args, uint32_t arg_size)
 	mutex_unlock(&sfe_hw->hw_mutex);
 
 	soc_info = &sfe_hw->soc_info;
+	core_info = (struct cam_sfe_hw_core_info *)sfe_hw->core_info;
+
+	rc = core_info->sfe_bus_wr->hw_ops.deinit(
+		core_info->sfe_bus_wr->bus_priv, NULL, 0);
+	if (rc)
+		CAM_ERR(CAM_SFE, "SFE bus wr deinit failed rc: %d",
+			rc);
+
+	rc = core_info->sfe_bus_rd->hw_ops.deinit(
+		core_info->sfe_bus_rd->bus_priv, NULL, 0);
+	if (rc)
+		CAM_ERR(CAM_SFE, "SFE bus rd deinit failed rc: %d",
+			rc);
 
 	/* Turn OFF Regulators, Clocks and other SOC resources */
 	CAM_DBG(CAM_SFE, "Disable SFE SOC resource");
@@ -323,60 +354,28 @@ int cam_sfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_BW_UPDATE_V2:
 	case CAM_ISP_HW_CMD_BW_CONTROL:
 	case CAM_ISP_HW_CMD_CORE_CONFIG:
-	case CAM_ISP_HW_NOTIFY_OVERFLOW:
-	case CAM_ISP_HW_CMD_APPLY_CLK_BW_UPDATE:
 		rc = core_info->sfe_top->hw_ops.process_cmd(
 			core_info->sfe_top->top_priv, cmd_type,
 			cmd_args, arg_size);
 		break;
 	case CAM_ISP_HW_CMD_GET_BUF_UPDATE:
-	case CAM_ISP_HW_CMD_BUF_UPDATE:
 	case CAM_ISP_HW_CMD_GET_HFR_UPDATE:
 	case CAM_ISP_HW_CMD_STRIPE_UPDATE:
 	case CAM_ISP_HW_CMD_WM_CONFIG_UPDATE:
-	case CAM_ISP_HW_CMD_GET_WM_SECURE_MODE:
-	case CAM_ISP_HW_CMD_QUERY_BUS_CAP:
-	case CAM_ISP_HW_SFE_SYS_CACHE_WM_CONFIG:
-	case CAM_ISP_HW_CMD_WM_BW_LIMIT_CONFIG:
-	case CAM_ISP_HW_USER_DUMP:
+	case CAM_ISP_HW_CMD_GET_SECURE_MODE:
 		rc = core_info->sfe_bus_wr->hw_ops.process_cmd(
 			core_info->sfe_bus_wr->bus_priv, cmd_type,
 			cmd_args, arg_size);
 		break;
 	case CAM_ISP_HW_CMD_GET_HFR_UPDATE_RM:
 	case CAM_ISP_HW_CMD_GET_BUF_UPDATE_RM:
-	case CAM_ISP_HW_CMD_BUF_UPDATE_RM:
 	case CAM_ISP_HW_CMD_FE_UPDATE_BUS_RD:
-	case CAM_ISP_HW_SFE_SYS_CACHE_RM_CONFIG:
-	case CAM_ISP_HW_CMD_RM_ENABLE_DISABLE:
-	case CAM_ISP_HW_CMD_GET_RM_SECURE_MODE:
 		rc = core_info->sfe_bus_rd->hw_ops.process_cmd(
 			core_info->sfe_bus_rd->bus_priv, cmd_type,
 			cmd_args, arg_size);
 		break;
 	case  CAM_ISP_HW_CMD_UNMASK_BUS_WR_IRQ:
 		/* Needs to be handled based on hw_mgr change */
-		break;
-	case CAM_ISP_HW_CMD_SET_SFE_DEBUG_CFG:
-		/* propagate to SFE top */
-		core_info->sfe_top->hw_ops.process_cmd(
-			core_info->sfe_top->top_priv, cmd_type,
-			cmd_args, arg_size);
-		fallthrough;
-	case CAM_ISP_HW_CMD_GET_RES_FOR_MID:
-		/* propagate to SFE bus wr */
-		core_info->sfe_bus_wr->hw_ops.process_cmd(
-			core_info->sfe_bus_wr->bus_priv, cmd_type,
-			cmd_args, arg_size);
-
-		/* propagate to SFE bus rd */
-		core_info->sfe_bus_rd->hw_ops.process_cmd(
-			core_info->sfe_bus_rd->bus_priv, cmd_type,
-			cmd_args, arg_size);
-		break;
-	case CAM_ISP_HW_CMD_QUERY_REGSPACE_DATA:
-		*((struct cam_hw_soc_info **)cmd_args) = soc_info;
-		rc = 0;
 		break;
 	default:
 		CAM_ERR(CAM_SFE, "Invalid cmd type: %d", cmd_type);
@@ -399,7 +398,7 @@ irqreturn_t cam_sfe_irq(int irq_num, void *data)
 	core_info = (struct cam_sfe_hw_core_info *)sfe_hw->core_info;
 
 	return cam_irq_controller_handle_irq(irq_num,
-		core_info->sfe_irq_controller, CAM_IRQ_EVT_GROUP_0);
+		core_info->sfe_irq_controller);
 }
 
 int cam_sfe_core_init(
@@ -412,7 +411,8 @@ int cam_sfe_core_init(
 
 	rc = cam_irq_controller_init(drv_name,
 		CAM_SOC_GET_REG_MAP_START(soc_info, SFE_CORE_BASE_IDX),
-		sfe_hw_info->irq_reg_info, &core_info->sfe_irq_controller);
+		sfe_hw_info->irq_reg_info, &core_info->sfe_irq_controller,
+		true);
 	if (rc) {
 		CAM_ERR(CAM_SFE, "SFE irq controller init failed");
 		return rc;

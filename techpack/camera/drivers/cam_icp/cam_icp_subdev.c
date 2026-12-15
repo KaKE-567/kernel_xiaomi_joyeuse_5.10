@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -67,19 +66,6 @@ static void cam_icp_dev_iommu_fault_handler(struct cam_smmu_pf_info *pf_info)
 		cam_context_dump_pf_info(&(node->ctx_list[i]), pf_info);
 }
 
-static void cam_icp_dev_mini_dump_cb(void *priv, void *args)
-{
-	struct cam_context *ctx = NULL;
-
-	if (!priv || !args) {
-		CAM_ERR(CAM_ICP, "Invalid param priv: %pK args %pK", priv, args);
-		return;
-	}
-
-	ctx = (struct cam_context *)priv;
-	cam_context_mini_dump_from_hw(ctx, args);
-}
-
 static int cam_icp_subdev_open(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
@@ -115,7 +101,7 @@ end:
 	return rc;
 }
 
-static int cam_icp_subdev_close_internal(struct v4l2_subdev *sd,
+int cam_icp_subdev_close_internal(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
 	int rc = 0;
@@ -155,7 +141,7 @@ end:
 static int cam_icp_subdev_close(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
-	bool crm_active = cam_req_mgr_is_open();
+	bool crm_active = cam_req_mgr_is_open(CAM_ICP);
 
 	if (crm_active) {
 		CAM_DBG(CAM_ICP, "CRM is ACTIVE, close should be from CRM");
@@ -204,7 +190,7 @@ static int cam_icp_component_bind(struct device *dev,
 	}
 
 	rc = cam_icp_hw_mgr_init(pdev->dev.of_node, (uint64_t *)hw_mgr_intf,
-		&iommu_hdl, cam_icp_dev_mini_dump_cb);
+		&iommu_hdl);
 	if (rc) {
 		CAM_ERR(CAM_ICP, "ICP HW manager init failed: %d", rc);
 		goto hw_init_fail;
@@ -213,7 +199,7 @@ static int cam_icp_component_bind(struct device *dev,
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
 		g_icp_dev.ctx_icp[i].base = &g_icp_dev.ctx[i];
 		rc = cam_icp_context_init(&g_icp_dev.ctx_icp[i],
-					hw_mgr_intf, i, iommu_hdl);
+					hw_mgr_intf, i);
 		if (rc) {
 			CAM_ERR(CAM_ICP, "ICP context init failed");
 			goto ctx_fail;
@@ -227,7 +213,6 @@ static int cam_icp_component_bind(struct device *dev,
 		goto ctx_fail;
 	}
 
-	node->sd_handler = cam_icp_subdev_close_internal;
 	cam_smmu_set_client_page_fault_handler(iommu_hdl,
 		cam_icp_dev_iommu_fault_handler, node);
 
@@ -293,9 +278,10 @@ static int cam_icp_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static void cam_icp_remove(struct platform_device *pdev)
+static int cam_icp_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_icp_component_ops);
+	return 0;
 }
 
 struct platform_driver cam_icp_driver = {

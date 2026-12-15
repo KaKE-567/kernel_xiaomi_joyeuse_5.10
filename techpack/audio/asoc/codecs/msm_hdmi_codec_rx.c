@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
-#include <linux/of_platform.h>
 #include <linux/err.h>
-#include <linux/version.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/soc.h>
-#include <msm_ext_display.h>
+#include <linux/msm_ext_display.h>
 
 #define DRV_NAME "HDMI_codec"
 
@@ -34,9 +31,8 @@
 	codec_info.stream_id = codec_data->stream[dai_id]; \
 
 enum {
-	DP_CONTROLLER0 = 0,
-	HDMI_CONTROLLER,
-	DP_CONTROLLER_MAX,
+        DP_CONTROLLER0 = 0,
+        DP_CONTROLLER_MAX,
 };
 
 enum {
@@ -78,33 +74,6 @@ struct msm_ext_disp_audio_codec_rx_data {
 	int ctl[DP_DAI_MAX];
 };
 
-struct msm_ext_disp_device_mxr_ctl {
-	unsigned int dai_idx;
-	struct soc_bytes_ext bytes_ext;
-};
-
-#define MSM_EXT_DISP_DEVICE_CTRL_VALS_SIZE (sizeof(long) * 2)
-
-#define MSM_EXT_DISP_SOC_MULTI_EXT(xname, xdai_id) \
-{   .iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
-    .info = msm_ext_disp_device_ctl_info, \
-    .get = msm_ext_disp_audio_device_get, \
-    .put = msm_ext_disp_audio_device_set, \
-    .private_value = (unsigned long)&(struct msm_ext_disp_device_mxr_ctl) { \
-        .dai_idx = xdai_id, \
-        .bytes_ext = {.max = MSM_EXT_DISP_DEVICE_CTRL_VALS_SIZE, }, \
-    } \
-}
-
-#define SOC_SINGLE_MULTI_EXT(xname, xreg, xshift, xmax, xinvert, xcount,\
-        xhandler_get, xhandler_put) \
-{       .iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
-        .info = msm_ext_disp_device_ctl_info, \
-        .get = xhandler_get, .put = xhandler_put, \
-        .private_value = (unsigned long)&(struct soc_mixer_control) \
-                {.reg = xreg, .shift = xshift, .rshift = xshift, .max = xcount, \
-                /*.count = xcount,*/ .platform_max = xmax, .invert = xinvert} }
-
 static int msm_ext_disp_edid_ctl_info(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_info *uinfo)
 {
@@ -127,7 +96,7 @@ static int msm_ext_disp_edid_ctl_info(struct snd_kcontrol *kcontrol,
 		codec_data->ctl[dai_id], codec_data->stream[dai_id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai_id == HDMI_DAI)
+	if (dai_id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -179,7 +148,7 @@ static int msm_ext_disp_edid_get(struct snd_kcontrol *kcontrol,
 		codec_data->ctl[dai_id], codec_data->stream[dai_id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai_id == HDMI_DAI)
+	if (dai_id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -245,7 +214,7 @@ static int msm_ext_disp_audio_type_get(struct snd_kcontrol *kcontrol,
 		codec_data->ctl[dai_id], codec_data->stream[dai_id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai_id == HDMI_DAI)
+	if (dai_id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -337,7 +306,7 @@ static int msm_ext_disp_audio_ack_set(struct snd_kcontrol *kcontrol,
 		codec_data->ctl[dai_id], codec_data->stream[dai_id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai_id == HDMI_DAI)
+	if (dai_id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -387,15 +356,6 @@ err:
 	return rc;
 }
 
-static int msm_ext_disp_device_ctl_info(struct snd_kcontrol *kcontrol,
-			struct snd_ctl_elem_info *ucontrol)
-{
-	ucontrol->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
-	ucontrol->count = 2;
-
-	return 0;
-}
-
 static int msm_ext_disp_audio_device_get(struct snd_kcontrol *kcontrol,
 				      struct snd_ctl_elem_value *ucontrol)
 {
@@ -403,10 +363,10 @@ static int msm_ext_disp_audio_device_get(struct snd_kcontrol *kcontrol,
 			snd_soc_kcontrol_component(kcontrol);
 	struct msm_ext_disp_audio_codec_rx_data *codec_data;
 	int rc = 0;
-	int dai_id = ((struct soc_mixer_control *)
+	int dai_id = ((struct soc_multi_mixer_control *)
 				kcontrol->private_value)->shift;
 
-	if (dai_id < 0 || dai_id >= DP_DAI_MAX) {
+	if (dai_id < 0 || dai_id > DP_DAI2) {
 		dev_err(component->dev,
 			"%s: invalid dai id: %d\n", __func__, dai_id);
 		rc = -EINVAL;
@@ -435,10 +395,10 @@ static int msm_ext_disp_audio_device_set(struct snd_kcontrol *kcontrol,
 			snd_soc_kcontrol_component(kcontrol);
 	struct msm_ext_disp_audio_codec_rx_data *codec_data;
 	int rc = 0;
-	int dai_id = ((struct soc_mixer_control *)
+	int dai_id = ((struct soc_multi_mixer_control *)
 				kcontrol->private_value)->shift;
 
-	if (dai_id < 0 || dai_id >= DP_DAI_MAX) {
+	if (dai_id < 0 || dai_id > DP_DAI2) {
 		dev_err(component->dev,
 			"%s: invalid dai id: %d\n", __func__, dai_id);
 		rc = -EINVAL;
@@ -538,10 +498,11 @@ static const struct snd_kcontrol_new msm_ext_disp_codec_rx_controls[] = {
 			SND_SOC_NOPM, DP_DAI2, DP_STREAM_MAX - 1, 0, 2,
 			msm_ext_disp_audio_device_get,
 			msm_ext_disp_audio_device_set),
-	SOC_SINGLE_MULTI_EXT("External HDMI Audio Device",
-			SND_SOC_NOPM, HDMI_DAI, DP_STREAM_MAX - 1, 0, 2,
+	SOC_SINGLE_MULTI_EXT("External HDMI Device",
+			SND_SOC_NOPM, HDMI_MS_DAI, DP_STREAM_MAX - 1, 0, 2,
 			msm_ext_disp_audio_device_get,
 			msm_ext_disp_audio_device_set),
+
 };
 
 static int msm_ext_disp_audio_codec_rx_dai_startup(
@@ -565,7 +526,7 @@ static int msm_ext_disp_audio_codec_rx_dai_startup(
 		codec_data->ctl[dai->id], codec_data->stream[dai->id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai->id == HDMI_DAI)
+	if (dai->id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -626,7 +587,7 @@ static int msm_ext_disp_audio_codec_rx_dai_hw_params(
 		codec_data->ctl[dai->id], codec_data->stream[dai->id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai->id == HDMI_DAI)
+	if (dai->id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -700,10 +661,6 @@ static int msm_ext_disp_audio_codec_rx_dai_hw_params(
 	audio_setup_params.down_mix = down_mix;
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai->id == HDMI_DAI)
-		type = EXT_DISPLAY_TYPE_HDMI;
-	else
-		type = EXT_DISPLAY_TYPE_DP;
 	SWITCH_DP_CODEC(codec_info, codec_data, dai->id, type);
 	rc = msm_ext_disp_select_audio_codec(codec_data->ext_disp_core_pdev,
 						 &codec_info);
@@ -744,7 +701,7 @@ static void msm_ext_disp_audio_codec_rx_dai_shutdown(
 		codec_data->ctl[dai->id], codec_data->stream[dai->id]);
 
 	mutex_lock(&codec_data->dp_ops_lock);
-	if (dai->id == HDMI_DAI)
+	if (dai->id == HDMI_MS_DAI)
 		type = EXT_DISPLAY_TYPE_HDMI;
 	else
 		type = EXT_DISPLAY_TYPE_DP;
@@ -924,18 +881,11 @@ static int msm_ext_disp_audio_codec_rx_plat_probe(
 		ARRAY_SIZE(msm_ext_disp_audio_codec_rx_dais));
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void msm_ext_disp_audio_codec_rx_plat_remove(
-			struct platform_device *pdev)
-#else
 static int msm_ext_disp_audio_codec_rx_plat_remove(
-			struct platform_device *pdev)
-#endif
+		struct platform_device *pdev)
 {
 	snd_soc_unregister_component(&pdev->dev);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 static const struct of_device_id msm_ext_disp_audio_codec_rx_dt_match[] = {
 	{ .compatible = "qcom,msm-ext-disp-audio-codec-rx", },

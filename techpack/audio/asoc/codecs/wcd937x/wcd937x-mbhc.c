@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/module.h>
 #include <linux/init.h>
@@ -201,7 +200,7 @@ static void wcd937x_mbhc_clk_setup(struct snd_soc_component *component,
 
 static int wcd937x_mbhc_btn_to_num(struct snd_soc_component *component)
 {
-	return snd_soc_component_read(component, WCD937X_ANA_MBHC_RESULT_3) &
+	return snd_soc_component_read32(component, WCD937X_ANA_MBHC_RESULT_3) &
 				0x7;
 }
 
@@ -269,7 +268,7 @@ static bool wcd937x_mbhc_micb_en_status(struct wcd_mbhc *mbhc, int micb_num)
 	u8 val = 0;
 
 	if (micb_num == MIC_BIAS_2) {
-		val = ((snd_soc_component_read(mbhc->component,
+		val = ((snd_soc_component_read32(mbhc->component,
 				WCD937X_ANA_MICB2) & 0xC0)
 			>> 6);
 		if (val == 0x01)
@@ -280,7 +279,7 @@ static bool wcd937x_mbhc_micb_en_status(struct wcd_mbhc *mbhc, int micb_num)
 
 static bool wcd937x_mbhc_hph_pa_on_status(struct snd_soc_component *component)
 {
-	return (snd_soc_component_read(component, WCD937X_ANA_HPH) & 0xC0) ?
+	return (snd_soc_component_read32(component, WCD937X_ANA_HPH) & 0xC0) ?
 			true : false;
 }
 
@@ -486,10 +485,10 @@ static inline void wcd937x_wcd_mbhc_qfuse_cal(
 	int q1_cal;
 
 	if (*z_val < (WCD937X_ZDET_VAL_400/1000))
-		q1 = snd_soc_component_read(component,
+		q1 = snd_soc_component_read32(component,
 			WCD937X_DIGITAL_EFUSE_REG_23 + (2 * flag_l_r));
 	else
-		q1 = snd_soc_component_read(component,
+		q1 = snd_soc_component_read32(component,
 			WCD937X_DIGITAL_EFUSE_REG_24 + (2 * flag_l_r));
 	if (q1 & 0x80)
 		q1_cal = (10000 - ((q1 & 0x7F) * 25));
@@ -525,14 +524,14 @@ static void wcd937x_wcd_mbhc_calc_impedance(struct wcd_mbhc *mbhc, uint32_t *zl,
 
 	WCD_MBHC_RSC_ASSERT_LOCKED(mbhc);
 
-	reg0 = snd_soc_component_read(component, WCD937X_ANA_MBHC_BTN5);
-	reg1 = snd_soc_component_read(component, WCD937X_ANA_MBHC_BTN6);
-	reg2 = snd_soc_component_read(component, WCD937X_ANA_MBHC_BTN7);
-	reg3 = snd_soc_component_read(component, WCD937X_MBHC_CTL_CLK);
-	reg4 = snd_soc_component_read(component,
+	reg0 = snd_soc_component_read32(component, WCD937X_ANA_MBHC_BTN5);
+	reg1 = snd_soc_component_read32(component, WCD937X_ANA_MBHC_BTN6);
+	reg2 = snd_soc_component_read32(component, WCD937X_ANA_MBHC_BTN7);
+	reg3 = snd_soc_component_read32(component, WCD937X_MBHC_CTL_CLK);
+	reg4 = snd_soc_component_read32(component,
 			WCD937X_MBHC_NEW_ZDET_ANA_CTL);
 
-	if (snd_soc_component_read(component, WCD937X_ANA_MBHC_ELECT) &
+	if (snd_soc_component_read32(component, WCD937X_ANA_MBHC_ELECT) &
 			0x80) {
 		is_fsm_disable = true;
 		regmap_update_bits(wcd937x->regmap,
@@ -787,13 +786,13 @@ static bool wcd937x_mbhc_get_moisture_status(struct wcd_mbhc *mbhc)
 	/* If moisture_en is already enabled, then skip to plug type
 	 * detection.
 	 */
-	if ((snd_soc_component_read(component, WCD937X_MBHC_NEW_CTL_2) &
+	if ((snd_soc_component_read32(component, WCD937X_MBHC_NEW_CTL_2) &
 			0x0C))
 		goto done;
 
 	wcd937x_mbhc_moisture_detect_en(mbhc, true);
 	/* Read moisture comparator status */
-	ret = ((snd_soc_component_read(component, WCD937X_MBHC_NEW_FSM_STATUS)
+	ret = ((snd_soc_component_read32(component, WCD937X_MBHC_NEW_FSM_STATUS)
 				& 0x20) ? 0 : 1);
 
 done:
@@ -875,7 +874,7 @@ static int wcd937x_hph_impedance_get(struct snd_kcontrol *kcontrol,
 {
 	uint32_t zl, zr;
 	bool hphr;
-	struct soc_mixer_control *mc;
+	struct soc_multi_mixer_control *mc;
 	struct snd_soc_component *component =
 			snd_soc_kcontrol_component(kcontrol);
 	struct wcd937x_mbhc *wcd937x_mbhc = wcd937x_soc_get_mbhc(component);
@@ -886,7 +885,7 @@ static int wcd937x_hph_impedance_get(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 	}
 
-	mc = (struct soc_mixer_control *)(kcontrol->private_value);
+	mc = (struct soc_multi_mixer_control *)(kcontrol->private_value);
 	hphr = mc->shift;
 	wcd_mbhc_get_impedance(&wcd937x_mbhc->wcd_mbhc, &zl, &zr);
 	dev_dbg(component->dev, "%s: zl=%u(ohms), zr=%u(ohms)\n", __func__,

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2013-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for
  * any purpose with or without fee is hereby granted, provided that the
@@ -382,8 +382,6 @@ static void wma_set_default_tgt_config(tp_wma_handle wma_handle,
 
 	cfg_nan_get_max_ndi(wma_handle->psoc,
 			    &tgt_cfg->max_ndi);
-	tgt_cfg->apfv6_offload_disabled = cfg_get(wma_handle->psoc,
-						  CFG_OFFLOAD_APFV6_MODE);
 
 	if (cds_get_conparam() == QDF_GLOBAL_MONITOR_MODE)
 		tgt_cfg->rx_decap_mode = CFG_TGT_RX_DECAP_MODE_RAW;
@@ -2043,17 +2041,12 @@ static int wma_legacy_service_ready_event_handler(uint32_t event_id,
  * wma_process_cal_fail_info() - Process cal failure event and
  *                               send it to userspace
  * @wmi_event:  Cal failure event data
- * @len:        Length of the event buffer pointed to by @wmi_event
  */
-static void wma_process_cal_fail_info(uint8_t *wmi_event, uint32_t len)
+static void wma_process_cal_fail_info(uint8_t *wmi_event)
 {
 	struct mac_context *mac = cds_get_context(QDF_MODULE_ID_PE);
 	uint8_t *buf_ptr;
 	wmi_debug_mesg_fw_cal_failure_param *cal_failure_event;
-	uint32_t hdr_len = sizeof(wmi_debug_mesg_flush_complete_fixed_param) +
-			   WMI_TLV_HDR_SIZE +
-			   sizeof(wmi_debug_mesg_fw_data_stall_param) +
-			   WMI_TLV_HDR_SIZE;
 
 	if (!mac) {
 		wma_err("Invalid mac context");
@@ -2065,13 +2058,10 @@ static void wma_process_cal_fail_info(uint8_t *wmi_event, uint32_t len)
 		return;
 	}
 
-	if (len < hdr_len + sizeof(*cal_failure_event)) {
-		wma_err("Invalid cal failure event len %d", len);
-		return;
-	}
-
 	buf_ptr = wmi_event;
-	buf_ptr = buf_ptr + hdr_len;
+	buf_ptr = buf_ptr + sizeof(wmi_debug_mesg_flush_complete_fixed_param) +
+		  WMI_TLV_HDR_SIZE +
+		  sizeof(wmi_debug_mesg_fw_data_stall_param) + WMI_TLV_HDR_SIZE;
 
 	cal_failure_event = (wmi_debug_mesg_fw_cal_failure_param *)buf_ptr;
 
@@ -2092,7 +2082,7 @@ static void wma_process_cal_fail_info(uint8_t *wmi_event, uint32_t len)
 	}
 }
 #else
-static inline void wma_process_cal_fail_info(uint8_t *wmi_event, uint32_t len)
+static inline void wma_process_cal_fail_info(uint8_t *wmi_event)
 {
 }
 #endif
@@ -2129,12 +2119,6 @@ static int wma_flush_complete_evt_handler(void *handle,
 	wma_debug("Received reason code %d from FW", reason_code);
 
 	if (reason_code == WMI_DIAG_TRIGGER_DATA_STALL) {
-		if (len < sizeof(wmi_debug_mesg_flush_complete_fixed_param) +
-			  WMI_TLV_HDR_SIZE + sizeof(*data_stall_event)) {
-			wma_err("Invalid data stall event len %d", len);
-			return QDF_STATUS_E_FAILURE;
-		}
-
 		buf_ptr = (uint8_t *)wmi_event;
 		buf_ptr = buf_ptr +
 			  sizeof(wmi_debug_mesg_flush_complete_fixed_param) +
@@ -2194,7 +2178,7 @@ static int wma_flush_complete_evt_handler(void *handle,
 	}
 
 	if (reason_code == WMI_DIAG_TRIGGER_CAL_FAILURE) {
-		wma_process_cal_fail_info((uint8_t *)wmi_event, len);
+		wma_process_cal_fail_info((uint8_t *)wmi_event);
 		return QDF_STATUS_SUCCESS;
 	}
 
@@ -5787,10 +5771,6 @@ static void wma_set_pmo_caps(struct wlan_objmgr_psoc *psoc)
 		wmi_service_enabled(wma->wmi_handle,
 				    wmi_service_listen_interval_offload_support
 				    );
-	caps.apf_offload_enabled =
-		wmi_service_enabled(wma->wmi_handle,
-				    wmi_service_apf_data_offload_support_enabled
-				    );
 
 	status = ucfg_pmo_psoc_set_caps(psoc, &caps);
 	if (QDF_IS_STATUS_ERROR(status))
@@ -6724,6 +6704,7 @@ static void wma_update_hw_mode_config(tp_wma_handle wma_handle,
 				      struct target_psoc_info *tgt_hdl)
 {
 	uint32_t conc_scan_config_bits, fw_config_bits;
+	uint8_t sta_sap_scc_on_dfs_chnl;
 
 	fw_config_bits = target_if_get_fw_config_bits(tgt_hdl);
 	conc_scan_config_bits = target_if_get_conc_scan_config_bits(tgt_hdl);
@@ -6740,6 +6721,18 @@ static void wma_update_hw_mode_config(tp_wma_handle wma_handle,
 	}
 	wma_init_scan_fw_mode_config(wma_handle->psoc, conc_scan_config_bits,
 				     fw_config_bits);
+
+	policy_mgr_get_sta_sap_scc_on_dfs_chnl(wma_handle->psoc,
+					       &sta_sap_scc_on_dfs_chnl);
+
+	/*
+	 * For non-dbs HW, disallow sta+sap on DFS channel as if SAP comes
+	 * on DFS master mode enable (sta_sap_scc_on_dfs_chnl = 2), scan will
+	 * be disabled and STA cannot connect to any other channel
+	 */
+	if (!policy_mgr_is_hw_dbs_capable(wma_handle->psoc) &&
+	    sta_sap_scc_on_dfs_chnl == 2)
+		policy_mgr_set_sta_sap_scc_on_dfs_chnl(wma_handle->psoc, 1);
 }
 
 int wma_rx_service_ready_ext2_event(void *handle, uint8_t *ev, uint32_t len)

@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
- *
- * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/msm_ipa.h>
 #include "../ipa_common_i.h"
 #include "../ipa_v3/ipa_pm.h"
 #include "../ipa_v3/ipa_i.h"
-#include "ipa_eth.h"
+#include <linux/ipa_eth.h>
 
 #define OFFLOAD_DRV_NAME "ipa_eth"
 #define IPA_ETH_DBG(fmt, args...) \
@@ -215,7 +213,7 @@ static void ipa_eth_ready_notify_work(struct work_struct *work)
 	mutex_unlock(&ipa_eth_ctx->lock);
 }
 
-int ipa_eth_register_ready_cb(struct ipa_eth_ready *ready_info)
+static int ipa_eth_register_ready_cb_internal(struct ipa_eth_ready *ready_info)
 {
 	int rc;
 	struct ipa_eth_ready_cb_wrapper *ready_cb;
@@ -280,9 +278,8 @@ err_uc:
 	ipa_eth_cleanup_internal();
 	return rc;
 }
-EXPORT_SYMBOL(ipa_eth_register_ready_cb);
 
-int ipa_eth_unregister_ready_cb(struct ipa_eth_ready *ready_info)
+static int ipa_eth_unregister_ready_cb_internal(struct ipa_eth_ready *ready_info)
 {
 	struct ipa_eth_ready_cb_wrapper *entry;
 	bool find_ready_info = false;
@@ -325,7 +322,6 @@ int ipa_eth_unregister_ready_cb(struct ipa_eth_ready *ready_info)
 	mutex_unlock(&ipa_eth_ctx->lock);
 	return 0;
 }
-EXPORT_SYMBOL(ipa_eth_unregister_ready_cb);
 
 static u32 ipa_eth_pipe_hdl_alloc(void *ptr)
 {
@@ -552,7 +548,7 @@ static int ipa_eth_commit_partial_hdr(
 		hdr->hdr[i].eth2_ofst = hdr_info[i].dst_mac_addr_offset;
 	}
 
-	if (ipa_add_hdr(hdr)) {
+	if (ipa3_add_hdr(hdr)) {
 		IPA_ETH_ERR("fail to add partial headers\n");
 		return -EFAULT;
 	}
@@ -658,7 +654,7 @@ static int ipa_eth_pm_deregister(struct ipa_eth_client *client)
 	return 0;
 }
 
-int ipa_eth_client_conn_pipes(struct ipa_eth_client *client)
+static int ipa_eth_client_conn_pipes_internal(struct ipa_eth_client *client)
 {
 	struct ipa_eth_client_pipe_info *pipe;
 	int rc;
@@ -706,9 +702,8 @@ int ipa_eth_client_conn_pipes(struct ipa_eth_client *client)
 	mutex_unlock(&ipa_eth_ctx->lock);
 	return 0;
 }
-EXPORT_SYMBOL(ipa_eth_client_conn_pipes);
 
-int ipa_eth_client_disconn_pipes(struct ipa_eth_client *client)
+static int ipa_eth_client_disconn_pipes_internal(struct ipa_eth_client *client)
 {
 	int rc;
 	struct ipa_eth_client_pipe_info *pipe;
@@ -765,14 +760,13 @@ int ipa_eth_client_disconn_pipes(struct ipa_eth_client *client)
 	mutex_unlock(&ipa_eth_ctx->lock);
 	return 0;
 }
-EXPORT_SYMBOL(ipa_eth_client_disconn_pipes);
 
 static void ipa_eth_msg_free_cb(void *buff, u32 len, u32 type)
 {
 	kfree(buff);
 }
 
-int ipa_eth_client_conn_evt(struct ipa_ecm_msg *msg)
+static int ipa_eth_client_conn_evt_internal(struct ipa_ecm_msg *msg)
 {
 	struct ipa_msg_meta msg_meta;
 	struct ipa_ecm_msg *eth_msg;
@@ -795,9 +789,8 @@ int ipa_eth_client_conn_evt(struct ipa_ecm_msg *msg)
 
 	return ret;
 }
-EXPORT_SYMBOL(ipa_eth_client_conn_evt);
 
-int ipa_eth_client_disconn_evt(struct ipa_ecm_msg *msg)
+static int ipa_eth_client_disconn_evt_internal(struct ipa_ecm_msg *msg)
 {
 	struct ipa_msg_meta msg_meta;
 	struct ipa_ecm_msg *eth_msg;
@@ -820,9 +813,8 @@ int ipa_eth_client_disconn_evt(struct ipa_ecm_msg *msg)
 
 	return ret;
 }
-EXPORT_SYMBOL(ipa_eth_client_disconn_evt);
 
-int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
+static int ipa_eth_client_reg_intf_internal(struct ipa_eth_intf_info *intf)
 {
 	struct ipa_eth_intf *new_intf;
 	struct ipa_eth_intf *entry;
@@ -867,19 +859,19 @@ int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
 	IPA_ETH_DBG("register interface for netdev %s\n", intf->net_dev->name);
 	/* multiple attach support */
 	if (strnstr(intf->net_dev->name, STR_ETH0_IFACE, strlen(intf->net_dev->name))) {
-		ret = ipa_is_vlan_mode(IPA_VLAN_IF_ETH0, &vlan_mode);
+		ret = ipa3_is_vlan_mode(IPA_VLAN_IF_ETH0, &vlan_mode);
 		if (ret) {
 			IPA_ETH_ERR("Could not determine IPA VLAN mode\n");
 			return ret;
 		}
 	} else if (strnstr(intf->net_dev->name, STR_ETH1_IFACE, strlen(intf->net_dev->name))) {
-		ret = ipa_is_vlan_mode(IPA_VLAN_IF_ETH1, &vlan_mode);
+		ret = ipa3_is_vlan_mode(IPA_VLAN_IF_ETH1, &vlan_mode);
 		if (ret) {
 			IPA_ETH_ERR("Could not determine IPA VLAN mode\n");
 			return ret;
 		}
 	} else {
-		ret = ipa_is_vlan_mode(IPA_VLAN_IF_ETH, &vlan_mode);
+		ret = ipa3_is_vlan_mode(IPA_VLAN_IF_ETH, &vlan_mode);
 		if (ret) {
 			IPA_ETH_ERR("Could not determine IPA VLAN mode\n");
 			return ret;
@@ -946,10 +938,10 @@ int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
 	}
 	INIT_LIST_HEAD(&new_intf->link);
 #if IPA_ETH_API_VER >= 2
-	strscpy(new_intf->netdev_name, intf->net_dev->name, sizeof(new_intf->netdev_name));
+	strlcpy(new_intf->netdev_name, intf->net_dev->name, sizeof(new_intf->netdev_name));
 	new_intf->hdr_len = intf_hdr[0].hdr_len;
 #else
-	strscpy(new_intf->netdev_name, intf->netdev_name,
+	strlcpy(new_intf->netdev_name, intf->netdev_name,
 		sizeof(new_intf->netdev_name));
 	new_intf->hdr_len = intf->hdr[0].hdr_len;
 #endif
@@ -1016,7 +1008,7 @@ int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
 #else
 			tx_prop[i].hdr_l2_type = intf->hdr[0].hdr_type;
 #endif
-			strscpy(tx_prop[i].hdr_name, hdr->hdr[IPA_IP_v4].name,
+			strlcpy(tx_prop[i].hdr_name, hdr->hdr[IPA_IP_v4].name,
 				sizeof(tx_prop[i].hdr_name));
 
 			tx_prop[i+1].ip = IPA_IP_v6;
@@ -1026,7 +1018,7 @@ int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
 #else
 			tx_prop[i+1].hdr_l2_type = intf->hdr[1].hdr_type;
 #endif
-			strscpy(tx_prop[i+1].hdr_name, hdr->hdr[IPA_IP_v6].name,
+			strlcpy(tx_prop[i+1].hdr_name, hdr->hdr[IPA_IP_v6].name,
 				sizeof(tx_prop[i+1].hdr_name));
 		}
 	}
@@ -1081,7 +1073,7 @@ int ipa_eth_client_reg_intf(struct ipa_eth_intf_info *intf)
 
 #if IPA_ETH_API_VER >= 2
 	if (intf->is_conn_evt) {
-		strscpy(msg.name, intf->net_dev->name, sizeof(msg.name));
+		strlcpy(msg.name, intf->net_dev->name, sizeof(msg.name));
 		msg.ifindex = intf->net_dev->ifindex;
 		ipa_eth_client_conn_evt_internal(&msg);
 	}
@@ -1096,9 +1088,8 @@ fail_alloc_hdr:
 	mutex_unlock(&ipa_eth_ctx->lock);
 	return ret;
 }
-EXPORT_SYMBOL(ipa_eth_client_reg_intf);
 
-int ipa_eth_client_unreg_intf(struct ipa_eth_intf_info *intf)
+static int ipa_eth_client_unreg_intf_internal(struct ipa_eth_intf_info *intf)
 {
 	int len, ret = 0;
 	struct ipa_ioc_del_hdr *hdr = NULL;
@@ -1150,13 +1141,13 @@ int ipa_eth_client_unreg_intf(struct ipa_eth_intf_info *intf)
 			IPA_ETH_DBG("IPv4 hdr hdl: %d IPv6 hdr hdl: %d\n",
 				hdr->hdl[0].hdl, hdr->hdl[1].hdl);
 
-			if (ipa_del_hdr(hdr)) {
+			if (ipa3_del_hdr(hdr)) {
 				IPA_ETH_ERR("fail to delete partial header\n");
 				ret = -EFAULT;
 				goto fail;
 			}
 
-			if (ipa_deregister_intf(entry->netdev_name)) {
+			if (ipa3_deregister_intf(entry->netdev_name)) {
 				IPA_ETH_ERR("fail to del interface props\n");
 				ret = -EFAULT;
 				goto fail;
@@ -1172,7 +1163,7 @@ fail:
 	mutex_unlock(&ipa_eth_ctx->lock);
 #if IPA_ETH_API_VER >= 2
 	if (intf->is_conn_evt) {
-		strscpy(msg.name, intf->net_dev->name, sizeof(msg.name));
+		strlcpy(msg.name, intf->net_dev->name, sizeof(msg.name));
 		msg.ifindex = intf->net_dev->ifindex;
 		ipa_eth_client_disconn_evt_internal(&msg);
 	}
@@ -1180,9 +1171,8 @@ fail:
 	return ret;
 
 }
-EXPORT_SYMBOL(ipa_eth_client_unreg_intf);
 
-int ipa_eth_client_set_perf_profile(struct ipa_eth_client *client,
+static int ipa_eth_client_set_perf_profile_internal(struct ipa_eth_client *client,
 	struct ipa_eth_perf_profile *profile)
 {
 	int client_type, inst_id;
@@ -1204,9 +1194,8 @@ int ipa_eth_client_set_perf_profile(struct ipa_eth_client *client,
 
 	return 0;
 }
-EXPORT_SYMBOL(ipa_eth_client_set_perf_profile);
 
-enum ipa_client_type ipa_eth_get_ipa_client_type_from_eth_type(
+enum ipa_client_type ipa_eth_get_ipa_client_type_from_eth_type_internal(
 	enum ipa_eth_client_type eth_client_type, enum ipa_eth_pipe_direction dir)
 {
 	int ipa_client_type = IPA_CLIENT_MAX;
@@ -1251,12 +1240,36 @@ enum ipa_client_type ipa_eth_get_ipa_client_type_from_eth_type(
 	}
 	return ipa_client_type;
 }
-EXPORT_SYMBOL(ipa_eth_get_ipa_client_type_from_eth_type);
 
-bool ipa_eth_client_exist(enum ipa_eth_client_type eth_client_type, int inst_id)
+bool ipa_eth_client_exist_internal(enum ipa_eth_client_type eth_client_type, int inst_id)
 {
 	if (ipa_eth_ctx)
 		return ipa_eth_ctx->client[eth_client_type][inst_id].existed;
 	else return false;
 }
-EXPORT_SYMBOL(ipa_eth_client_exist);
+
+void ipa_eth_register(void)
+{
+	struct ipa_eth_data funcs;
+
+	funcs.ipa_eth_register_ready_cb = ipa_eth_register_ready_cb_internal;
+	funcs.ipa_eth_unregister_ready_cb =
+		ipa_eth_unregister_ready_cb_internal;
+	funcs.ipa_eth_client_conn_pipes = ipa_eth_client_conn_pipes_internal;
+	funcs.ipa_eth_client_disconn_pipes =
+		ipa_eth_client_disconn_pipes_internal;
+	funcs.ipa_eth_client_reg_intf = ipa_eth_client_reg_intf_internal;
+	funcs.ipa_eth_client_unreg_intf = ipa_eth_client_unreg_intf_internal;
+	funcs.ipa_eth_client_set_perf_profile =
+		ipa_eth_client_set_perf_profile_internal;
+#if IPA_ETH_API_VER < 2
+	funcs.ipa_eth_client_conn_evt = ipa_eth_client_conn_evt_internal;
+	funcs.ipa_eth_client_disconn_evt = ipa_eth_client_disconn_evt_internal;
+#endif
+	funcs.ipa_eth_get_ipa_client_type_from_eth_type =
+		ipa_eth_get_ipa_client_type_from_eth_type_internal;
+	funcs.ipa_eth_client_exist = ipa_eth_client_exist_internal;
+
+	if (ipa_fmwk_register_ipa_eth(&funcs))
+		pr_err("failed to register ipa_eth APIs\n");
+}

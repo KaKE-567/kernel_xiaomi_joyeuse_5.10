@@ -1,7 +1,5 @@
-
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/init.h>
@@ -11,7 +9,6 @@
 #include <linux/bitops.h>
 #include <linux/slab.h>
 #include <linux/of_device.h>
-#include <linux/version.h>
 #include <sound/core.h>
 #include <sound/pcm.h>
 #include <sound/soc.h>
@@ -22,19 +19,9 @@
 
 #define HDMI_RX_CA_MAX 0x32
 
-#define SOC_SINGLE_MULTI_EXT(xname, xreg, xshift, xmax, xinvert, xcount,\
- 	xhandler_get, xhandler_put) \
-{	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname, \
-	.info = snd_soc_info_volsw, \
- 	.get = xhandler_get, .put = xhandler_put, \
- 	.private_value = (unsigned long)&(struct soc_mixer_control) \
- 		{.reg = xreg, .shift = xshift, .rshift = xshift, .max = xcount, \
- 		/*.count = xcount,*/ .platform_max = xmax, .invert = xinvert} }
-
 enum {
 	DP_CONTROLLER0 = 0,
 	DP_CONTROLLER1,
-	HDMI_CONTROLLER,
 	DP_CONTROLLER_MAX,
 };
 
@@ -128,21 +115,6 @@ static int msm_dai_q6_ext_disp_device_idx_put(struct snd_kcontrol *kcontrol,
 
 	dai_data->ctl_idx = ucontrol->value.integer.value[0];
 	dai_data->stream_idx = ucontrol->value.integer.value[1];
-	/*
-	 * Clamp stream_idx to a valid range rather than hard-failing.
-	 * The HAL passes an int[2] array but tinyalsa copies it using
-	 * sizeof(long) per element, so value[1] can contain stack garbage
-	 * when sizeof(int) != sizeof(long).  A single-stream DP port always
-	 * uses stream 0, so defaulting out-of-range values to 0 is safe.
-	 */
-	if (ucontrol->value.integer.value[1] < 0 ||
-	    ucontrol->value.integer.value[1] > (DP_STREAM_MAX - 1)) {
-		pr_info("%s out-of-range ! Fall-back to single-stream DP \n",__func__);
-		dai_data->stream_idx = 0;
-	}
-	else
-		dai_data->stream_idx = ucontrol->value.integer.value[1];
-
 	pr_debug("%s: DP ctl id %d stream id %d\n", __func__,
 		 dai_data->ctl_idx, dai_data->stream_idx);
 
@@ -175,18 +147,6 @@ static int msm_dai_q6_ext_disp_ca_put(struct snd_kcontrol *kcontrol,
 	if (!dai_data) {
 		pr_err("%s: dai_data is NULL\n", __func__);
 		return -EINVAL;
-	}
-
-	/*
-	 * Ignore ca=0 writes after a hotplug race: the reconnect path does not
-	 * always re-push the EDID-derived CA value before prepare, so a stale
-	 * write of 0 would override the default 2-ch allocation and cause the
-	 * DISPLAY_PORT widget power-up to fail, leaving DPCM with no active BE.
-	 */
-	if (ucontrol->value.integer.value[0] == 0 && dai_data->ca.set_ca) {
-		pr_warn("%s: ignoring ca=0, retaining cached ca=%d\n",
-			__func__, dai_data->ca.ca);
-		return 0;
 	}
 
 	dai_data->ca.ca = ucontrol->value.integer.value[0];
@@ -317,32 +277,6 @@ static const struct snd_kcontrol_new display_port_config_controls[] = {
 		.get	= msm_dai_q6_ext_disp_drift_get,
 	},
 };
-struct msm_dai_stream_aif_name {
-	const char *stream_name;
-	const char *aif_name;
-};
-
-
-static struct msm_dai_stream_aif_name msm_dai_q6_hdmi_dai_stream_aif_names[] = {
-	{"HDMI Playback","HDMI"},
-	{"HDMI MS Playback","HDMI_MS"},
-	{"Display Port Playback","DISPLAY_PORT"},
-	{"Display Port1 Playback","DISPLAY_PORT1"},
-};
-
-
-static const char *  msm_dai_q6_hdmi_get_aifname(const char *stream_name)
-{
-	int i=0,N=ARRAY_SIZE(msm_dai_q6_hdmi_dai_stream_aif_names);
-
-	for(i=0; i<N; i++){
-	if(msm_dai_q6_hdmi_dai_stream_aif_names[i].stream_name &&
-		!strcmp(stream_name,msm_dai_q6_hdmi_dai_stream_aif_names[i].stream_name))
-		return msm_dai_q6_hdmi_dai_stream_aif_names[i].aif_name ;
-	}
-
-	return 0;
-}
 
 /* Current implementation assumes hw_param is called once
  * This may not be the case but what to do when ADM and AFE
@@ -485,7 +419,6 @@ static int msm_dai_q6_hdmi_dai_probe(struct snd_soc_dai *dai)
 	int rc = 0;
 	struct snd_soc_dapm_route intercon;
 	struct snd_soc_dapm_context *dapm;
-	const char *aif_name;
 
 	if (!dai || !dai->driver) {
 		pr_err("%s: dai or dai->driver is NULL\n", __func__);
@@ -554,36 +487,29 @@ static int msm_dai_q6_hdmi_dai_probe(struct snd_soc_dai *dai)
 		dev_set_drvdata(dai->dev, NULL);
 		return -EINVAL;
 	}
+
 	dapm = snd_soc_component_get_dapm(dai->component);
-
 	memset(&intercon, 0, sizeof(intercon));
-	if (!rc && dai && dai->driver) {
-		if (dai->driver->playback.stream_name) {
-			dev_dbg(dai->dev, "%s: add route for widget %s",
-				__func__, dai->driver->playback.stream_name);
-			aif_name = msm_dai_q6_hdmi_get_aifname(dai->driver->playback.stream_name);
-			if(aif_name){
-				intercon.source = aif_name;
-				intercon.sink = dai->driver->playback.stream_name;
-				dev_dbg(dai->dev, "%s src %s sink %s\n",
-					__func__, intercon.source, intercon.sink);
-				snd_soc_dapm_add_routes(dapm, &intercon, 1);
-				snd_soc_dapm_ignore_suspend(dapm, intercon.source);
-			}
+	if (!rc) {
+		if (dai->driver->playback.stream_name &&
+			dai->driver->playback.aif_name) {
+			dev_dbg(dai->dev, "%s add route for widget %s",
+				   __func__, dai->driver->playback.stream_name);
+			intercon.source = dai->driver->playback.aif_name;
+			intercon.sink = dai->driver->playback.stream_name;
+			dev_dbg(dai->dev, "%s src %s sink %s\n",
+				   __func__, intercon.source, intercon.sink);
+			snd_soc_dapm_add_routes(dapm, &intercon, 1);
 		}
-		if (dai->driver->capture.stream_name) {
-			dev_dbg(dai->dev, "%s: add route for widget %s",
-				__func__, dai->driver->capture.stream_name);
-			aif_name = msm_dai_q6_hdmi_get_aifname(dai->driver->capture.stream_name);
-			if(aif_name){
-				intercon.sink = aif_name;
-				intercon.source = dai->driver->capture.stream_name;
-				dev_dbg(dai->dev, "%s src %s sink %s\n",
-					__func__, intercon.source, intercon.sink);
-				snd_soc_dapm_add_routes(dapm, &intercon, 1);
-				snd_soc_dapm_ignore_suspend(dapm, intercon.sink);
-			}
-
+		if (dai->driver->capture.stream_name &&
+		   dai->driver->capture.aif_name) {
+			dev_dbg(dai->dev, "%s add route for widget %s",
+				   __func__, dai->driver->capture.stream_name);
+			intercon.sink = dai->driver->capture.aif_name;
+			intercon.source = dai->driver->capture.stream_name;
+			dev_dbg(dai->dev, "%s src %s sink %s\n",
+				   __func__, intercon.source, intercon.sink);
+			snd_soc_dapm_add_routes(dapm, &intercon, 1);
 		}
 	}
 	return rc;
@@ -613,13 +539,12 @@ static struct snd_soc_dai_ops msm_dai_q6_hdmi_ops = {
 	.prepare	= msm_dai_q6_hdmi_prepare,
 	.hw_params	= msm_dai_q6_hdmi_hw_params,
 	.shutdown	= msm_dai_q6_hdmi_shutdown,
-	.probe		= msm_dai_q6_hdmi_dai_probe,
-	.remove		= msm_dai_q6_hdmi_dai_remove,
 };
 
 static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_rx_dai = {
 	.playback = {
 		.stream_name = "HDMI Playback",
+		.aif_name = "HDMI",
 		.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 			 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 			 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -634,11 +559,14 @@ static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_rx_dai = {
 	},
 	.ops = &msm_dai_q6_hdmi_ops,
 	.id = HDMI_RX,
+	.probe = msm_dai_q6_hdmi_dai_probe,
+	.remove = msm_dai_q6_hdmi_dai_remove,
 };
 
 static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_ms_rx_dai = {
 	.playback = {
 		.stream_name = "HDMI MS Playback",
+		.aif_name = "HDMI_MS",
 		.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 			 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 			 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -653,12 +581,15 @@ static struct snd_soc_dai_driver msm_dai_q6_hdmi_hdmi_ms_rx_dai = {
 	},
 	.ops = &msm_dai_q6_hdmi_ops,
 	.id = HDMI_RX_MS,
+	.probe = msm_dai_q6_hdmi_dai_probe,
+	.remove = msm_dai_q6_hdmi_dai_remove,
 };
 
 static struct snd_soc_dai_driver msm_dai_q6_display_port_rx_dai[] = {
 	{
 		.playback = {
 			.stream_name = "Display Port Playback",
+			.aif_name = "DISPLAY_PORT",
 			.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 				 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 				 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -673,10 +604,13 @@ static struct snd_soc_dai_driver msm_dai_q6_display_port_rx_dai[] = {
 		},
 		.ops = &msm_dai_q6_hdmi_ops,
 		.id = MSM_DISPLAY_PORT,
+		.probe = msm_dai_q6_hdmi_dai_probe,
+		.remove = msm_dai_q6_hdmi_dai_remove,
 	},
 	{
 		.playback = {
 			.stream_name = "Display Port1 Playback",
+			.aif_name = "DISPLAY_PORT1",
 			.rates = SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
 				 SNDRV_PCM_RATE_48000 | SNDRV_PCM_RATE_88200 |
 				 SNDRV_PCM_RATE_96000 | SNDRV_PCM_RATE_176400 |
@@ -691,12 +625,13 @@ static struct snd_soc_dai_driver msm_dai_q6_display_port_rx_dai[] = {
 		},
 		.ops = &msm_dai_q6_hdmi_ops,
 		.id = MSM_DISPLAY_PORT1,
+		.probe = msm_dai_q6_hdmi_dai_probe,
+		.remove = msm_dai_q6_hdmi_dai_remove,
 	},
 };
 
 static const struct snd_soc_component_driver msm_dai_hdmi_q6_component = {
 	.name		= "msm-dai-q6-hdmi",
-	.legacy_dai_naming	= 1,
 };
 
 /* To do: change to register DAIs as batch */
@@ -747,17 +682,10 @@ static int msm_dai_q6_hdmi_dev_probe(struct platform_device *pdev)
 	return rc;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-static void msm_dai_q6_hdmi_dev_remove(struct platform_device *pdev)
-#else
 static int msm_dai_q6_hdmi_dev_remove(struct platform_device *pdev)
-#endif
 {
 	snd_soc_unregister_component(&pdev->dev);
-
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;
-#endif
 }
 
 static const struct of_device_id msm_dai_q6_hdmi_dt_match[] = {

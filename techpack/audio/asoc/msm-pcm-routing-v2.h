@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+ * Add support for 24 and 32bit format for ASM loopback and playback session.
+ */
+
 #ifndef _MSM_PCM_ROUTING_H
 #define _MSM_PCM_ROUTING_H
 #include <dsp/apr_audio-v2.h>
@@ -12,12 +16,6 @@
  * made to the string names or the max name length corresponding
  * changes need to be made in the HAL to ensure they still match.
  */
-
-/* Max wait time for pcm availability in sec */
-#define MSM_PCM_CAPTURE_MAX_WAIT        4
-#define MSM_PCM_PLAYBACK_MAX_WAIT       4
-
-
 #define LPASS_BE_NAME_MAX_LENGTH 24
 #define LPASS_BE_PRI_I2S_RX "PRIMARY_I2S_RX"
 #define LPASS_BE_PRI_I2S_TX "PRIMARY_I2S_TX"
@@ -349,8 +347,6 @@ enum {
 	MSM_FRONTEND_DAI_MULTIMEDIA32,
 	MSM_FRONTEND_DAI_MULTIMEDIA33,
 	MSM_FRONTEND_DAI_MULTIMEDIA34,
-	MSM_FRONTEND_DAI_MULTIMEDIA35,
-	MSM_FRONTEND_DAI_MULTIMEDIA36,
 	MSM_FRONTEND_DAI_VOIP,
 	MSM_FRONTEND_DAI_AFE_RX,
 	MSM_FRONTEND_DAI_AFE_TX,
@@ -369,8 +365,6 @@ enum {
 	MSM_FRONTEND_DAI_VOICE2_STUB,
 	MSM_FRONTEND_DAI_VOICEMMODE1,
 	MSM_FRONTEND_DAI_VOICEMMODE2,
-	MSM_FRONTEND_DAI_CS_VOICE,
-	MSM_FRONTEND_DAI_VOLTE,
 	MSM_FRONTEND_DAI_MAX,
 };
 
@@ -698,6 +692,7 @@ enum {
 
 #define STREAM_TYPE_ASM 0
 #define STREAM_TYPE_LSM 1
+#define MT_MX_MAX_PORTS 64
 
 #define PP_PERF_MODE_FLAG_MASK                0x10000
 #define PP_PERF_MODE_VALUE_MASK               0xF
@@ -759,6 +754,14 @@ struct msm_pcm_stream_app_type_cfg {
 	int copp_perf_mode;
 };
 
+struct msm_pcm_channel_mixer_v2 {
+	struct msm_pcm_channel_mixer mixer_cfg;
+	int fedai_id;
+	int session_type;
+	int be_id;
+	bool is_used;
+};
+
 struct msm_asm_config {
 	u8 fe_id;
 	u8 mode; /* playback=0, capture=1,loopback=2 */
@@ -815,21 +818,15 @@ int msm_pcm_routing_set_channel_mixer_cfg(
 	int fe_id, int session_type,
 	struct msm_pcm_channel_mixer *params);
 
-#ifdef CONFIG_AUTO_AUDIO
-int msm_pcm_routing_set_channel_mixer_runtime(
-	int fe_id, int be_id, int session_id,
-	int session_type,
-	struct msm_pcm_channel_mixer *params);
-#else
 int msm_pcm_routing_set_channel_mixer_runtime(
 	int be_id, int session_id,
 	int session_type,
 	struct msm_pcm_channel_mixer *params);
-#endif
 
 int msm_pcm_routing_set_stream_ec_ref_chmix_cfg(
 	int fedai_id, struct msm_pcm_channel_mixer *cfg_data);
 int msm_pcm_asm_cfg_get(int fe_id, int mode);
+
 
 /* array element of usr elem */
 struct snd_pcm_soft_vol_usr_elem {
@@ -875,18 +872,6 @@ int snd_pcm_add_volume_ctls(struct snd_pcm *pcm, int stream,
 
 #endif
 
-struct snd_pcm_va_info
-{
-	struct snd_pcm *pcm;
-	struct snd_kcontrol *kctl;
-	int stream;
-};
-
-int snd_pcm_add_va_ctls(struct snd_pcm *pcm, int stream,
-			   unsigned long private_value,
-			   struct snd_pcm_va_info **info_ret,
-			   struct snd_kcontrol_new *knew);
-
 #ifndef SND_PCM_ADD_USR_CTL
 /*
  * PCM User control API	1450
@@ -907,12 +892,9 @@ struct snd_pcm_usr {
 };
 
 int snd_pcm_add_usr_ctls(struct snd_pcm *pcm, int stream,
-	const struct snd_pcm_usr_elem *usr,
-	int max_length, char *kctl_name,
-	unsigned long private_value,
-	struct snd_pcm_usr **info_ret);
+    const struct snd_pcm_usr_elem *usr,
+    int max_length, int max_control_str_len,
+    unsigned long private_value,
+    struct snd_pcm_usr **info_ret);
 #endif
-
-bool msm_pcm_routing_get_portid_copp_idx(int fe_id,
-	int session_type, int *port_id, int *copp_idx);
 #endif /*_MSM_PCM_H*/

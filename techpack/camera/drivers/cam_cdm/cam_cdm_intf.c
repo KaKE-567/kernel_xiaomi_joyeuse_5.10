@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -719,9 +718,10 @@ static int cam_cdm_intf_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static void cam_cdm_intf_remove(struct platform_device *pdev)
+static int cam_cdm_intf_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_cdm_intf_component_ops);
+	return 0;
 }
 
 struct platform_driver cam_cdm_intf_driver = {

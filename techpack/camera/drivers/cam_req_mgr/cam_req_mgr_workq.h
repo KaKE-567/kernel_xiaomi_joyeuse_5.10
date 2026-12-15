@@ -14,6 +14,8 @@
 #include <linux/slab.h>
 #include <linux/timer.h>
 
+#include "cam_req_mgr_core.h"
+
 /* Threshold for scheduling delay in ms */
 #define CAM_WORKQ_SCHEDULE_TIME_THRESHOLD   5
 
@@ -73,8 +75,6 @@ struct crm_workq_task {
  * @job         : workqueue internal job struct
  * @lock_bh     : lock for task structs
  * @in_irq      : set true if workque can be used in irq context
- * @flush       : used to track if flush has been called on workqueue
- * @work_q_name : name of the workq
  * @workq_scheduled_ts: enqueue time of workq
  * task -
  * @lock        : Current task's lock handle
@@ -92,8 +92,6 @@ struct cam_req_mgr_core_workq {
 	spinlock_t                 lock_bh;
 	uint32_t                   in_irq;
 	ktime_t                    workq_scheduled_ts;
-	atomic_t                   flush;
-	char                       workq_name[128];
 
 	/* tasks */
 	struct {
@@ -108,23 +106,6 @@ struct cam_req_mgr_core_workq {
 	} task;
 };
 
-/**
- * struct cam_req_mgr_core_workq_mini_dump
- * @workq_scheduled_ts: scheduled ts
- * task -
- * @pending_cnt : # of tasks left in queue
- * @free_cnt    : # of free/available tasks
- * @num_task    : size of tasks pool
- */
-struct cam_req_mgr_core_workq_mini_dump {
-	ktime_t                    workq_scheduled_ts;
-	/* tasks */
-	struct {
-		uint32_t               pending_cnt;
-		uint32_t               free_cnt;
-		uint32_t               num_task;
-	} task;
-};
 /**
  * cam_req_mgr_process_workq() - main loop handling
  * @w: workqueue task pointer
@@ -176,12 +157,5 @@ int cam_req_mgr_workq_enqueue_task(struct crm_workq_task *task,
  */
 struct crm_workq_task *cam_req_mgr_workq_get_task(
 	struct cam_req_mgr_core_workq *workq);
-
-/**
- * cam_req_mgr_workq_flush()
- * @brief: Flushes the work queue. Function will sleep until any active task is complete.
- * @workq: pointer to worker data struct
- */
-void cam_req_mgr_workq_flush(struct cam_req_mgr_core_workq *workq);
 
 #endif

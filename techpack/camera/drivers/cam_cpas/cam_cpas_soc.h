@@ -1,18 +1,16 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _CAM_CPAS_SOC_H_
 #define _CAM_CPAS_SOC_H_
 
-#include <linux/soc/qcom/llcc-qcom.h>
 #include "cam_soc_util.h"
 #include "cam_cpas_hw.h"
 
 #define CAM_REGULATOR_LEVEL_MAX 16
-#define CAM_CPAS_MAX_TREE_NODES 61
+#define CAM_CPAS_MAX_TREE_NODES 50
 #define CAM_CPAS_MAX_FUSE_FEATURE 10
 
 /**
@@ -25,15 +23,6 @@
 struct cam_cpas_vdd_ahb_mapping {
 	unsigned int vdd_corner;
 	enum cam_vote_level ahb_level;
-};
-
-/**
- * enum cam_cpas_num_subparts_types - Enum for types of number of camera subparts
- */
-enum cam_cpas_num_subparts_types {
-	CAM_CPAS_AVAILABLE_NUM_SUBPARTS,
-	CAM_CPAS_FUNCTIONAL_NUM_SUBPARTS,
-	CAM_CPAS_NUM_SUBPARTS_MAX_TYPES,
 };
 
 /**
@@ -60,16 +49,11 @@ enum cam_cpas_num_subparts_types {
  * @tree_dev_node: Device node from devicetree for current tree node
  * @parent_node: Pointer to node one or more level above the current level
  *     (starting from end node of cpas client)
- * @pri_lut_low_offset: Register offset value for priority lut low.
- *                           Valid only for level1 nodes (representing NIUs)
- * @niu_size: Size of NIU that this node represents. Size in KB
- * @curr_priority: New calculated priority
- * @applied_priority: Currently applied priority
  *
  */
 struct cam_cpas_tree_node {
 	uint32_t cell_idx;
-	int level_idx;
+	uint32_t level_idx;
 	int axi_port_idx;
 	int camnoc_axi_port_idx;
 	const char *node_name;
@@ -86,10 +70,6 @@ struct cam_cpas_tree_node {
 	bool constituent_paths[CAM_CPAS_PATH_DATA_MAX];
 	struct device_node *tree_dev_node;
 	struct cam_cpas_tree_node *parent_node;
-	uint32_t pri_lut_low_offset;
-	uint32_t niu_size;
-	uint32_t curr_priority;
-	uint32_t applied_priority;
 };
 
 /**
@@ -110,67 +90,11 @@ struct cam_cpas_feature_info {
 };
 
 /**
- * struct cam_sys_cache_info : Last level camera cache info
- *
- * @ref_cnt:   Ref cnt activate/deactivate cache
- * @type:      cache type small/large etc.
- * @uid:       Client user ID
- * @size:      Cache size
- * @scid:      Slice ID
- * @slic_desc: Slice descriptor
- */
-struct cam_sys_cache_info {
-	uint32_t                         ref_cnt;
-	enum cam_sys_cache_config_types  type;
-	uint32_t                         uid;
-	size_t                           size;
-	int32_t                          scid;
-	const char                      *name;
-	struct llcc_slice_desc          *slic_desc;
-};
-
-
-/**
- * struct cam_cpas_smart_qos_info : Smart QOS info
- *
- * @rt_wr_priority_min:   Minimum priority value for rt write nius
- * @rt_wr_priority_max:   Maximum priority value for rt write nius
- * @num_rt_wr_nius:       Number of RT Wr NIUs
- * @rt_wr_niu_node:       List of level1 nodes representing RT Wr NIUs
- */
-struct cam_cpas_smart_qos_info {
-	uint8_t rt_wr_priority_min;
-	uint8_t rt_wr_priority_max;
-	uint8_t num_rt_wr_nius;
-	struct cam_cpas_tree_node *rt_wr_niu_node[CAM_CPAS_MAX_RT_WR_NIU_NODES];
-};
-
-
-/**
- * struct cam_cpas_sysfs_info - cpas sysfs info
- *
- * @kobj:          Kobj for camera directory
- * @num_ifes:      Number of available and functional IFEs
- * @num_ife_lites: Number of available and functional IFE-LITEs
- * @num_sfes:      Number of available and functional SFEs
- * @num_custom:    Number of available and functional CUSTOM
- */
-struct cam_cpas_sysfs_info {
-	struct kobject *kobj;
-	uint32_t        num_ifes[CAM_CPAS_NUM_SUBPARTS_MAX_TYPES];
-	uint32_t        num_ife_lites[CAM_CPAS_NUM_SUBPARTS_MAX_TYPES];
-	uint32_t        num_sfes[CAM_CPAS_NUM_SUBPARTS_MAX_TYPES];
-	uint32_t        num_custom[CAM_CPAS_NUM_SUBPARTS_MAX_TYPES];
-};
-
-/**
  * struct cam_cpas_private_soc : CPAS private DT info
  *
  * @arch_compat: ARCH compatible string
  * @client_id_based: Whether clients are id based
  * @bus_icc_based: Interconnect based bus interaction
- * @use_cam_icc_path_str: Indicates if AXI path from interconnect is taken based on
- *                       cam specified property
  * @num_clients: Number of clients supported
  * @client_name: Client names
  * @tree_node: Array of pointers to all tree nodes required to calculate
@@ -185,21 +109,14 @@ struct cam_cpas_sysfs_info {
  *      camnoc axi clock
  * @camnoc_axi_min_ib_bw: Min camnoc BW which varies based on target
  * @fuse_info: fuse information
- * @sysfs_info: Camera subparts sysfs information
  * @rpmh_info: RPMH BCM info
  * @num_feature_info: number of feature_info entries
  * @feature_info: Structure for storing feature information
- * @num_caches: Number of last level caches
- * @part_info: Camera Hw subpart info
- * @llcc_info: Cache info
- * @enable_smart_qos: Whether to enable Smart QoS mechanism on current chipset
- * @smart_qos_info: Pointer to smart qos info
  */
 struct cam_cpas_private_soc {
 	const char *arch_compat;
 	bool client_id_based;
 	bool bus_icc_based;
-	bool use_cam_icc_path_str;
 	uint32_t num_clients;
 	const char *client_name[CAM_CPAS_MAX_CLIENTS];
 	struct cam_cpas_tree_node *tree_node[CAM_CPAS_MAX_TREE_NODES];
@@ -212,15 +129,9 @@ struct cam_cpas_private_soc {
 	uint32_t camnoc_axi_clk_bw_margin;
 	uint64_t camnoc_axi_min_ib_bw;
 	struct cam_cpas_fuse_info fuse_info;
-	struct cam_cpas_sysfs_info sysfs_info;
 	uint32_t rpmh_info[CAM_RPMH_BCM_INFO_MAX];
 	uint32_t num_feature_info;
 	struct cam_cpas_feature_info  feature_info[CAM_CPAS_MAX_FUSE_FEATURE];
-	uint32_t num_caches;
-	uint32_t part_info;
-	struct cam_sys_cache_info *llcc_info;
-	bool enable_smart_qos;
-	struct cam_cpas_smart_qos_info *smart_qos_info;
 };
 
 void cam_cpas_util_debug_parse_data(struct cam_cpas_private_soc *soc_private);

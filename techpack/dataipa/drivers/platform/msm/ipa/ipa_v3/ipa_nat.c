@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- *
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/device.h>
@@ -193,7 +192,7 @@ static int ipa3_nat_ipv6ct_mmap(
 			if (dev->phys_mem_size == 0 ||
 				dev->phys_mem_size > vsize) {
 				IPAERR_RL(
-				 "%s err vsize(0x%lX) phys_mem_size(0x%X)\n",
+				 "%s err vsize(0x%X) phys_mem_size(0x%X)\n",
 				 dev->name, vsize, dev->phys_mem_size);
 				result = -EINVAL;
 				goto unlock;
@@ -207,7 +206,7 @@ static int ipa3_nat_ipv6ct_mmap(
 
 		if (nmi == IPA_NAT_MEM_IN_DDR) {
 
-			IPADBG("map sz=0x%zx -> vma size=0x%08lx\n",
+			IPADBG("map sz=0x%zx -> vma size=0x%08x\n",
 				   mld_ptr->table_alloc_size,
 				   vsize);
 
@@ -230,7 +229,7 @@ static int ipa3_nat_ipv6ct_mmap(
 
 		} else { /* nmi == IPA_NAT_MEM_IN_SRAM */
 
-			IPADBG("map phys_mem_size(0x%08X) -> vma sz(0x%08lX)\n",
+			IPADBG("map phys_mem_size(0x%08X) -> vma sz(0x%08X)\n",
 				   dev->phys_mem_size, vsize);
 
 			vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
@@ -271,7 +270,7 @@ static int ipa3_nat_ipv6ct_mmap(
 		IPADBG("Mapping V6 CT: %s\n",
 			   ipa3_nat_mem_in_as_str(IPA_NAT_MEM_IN_DDR));
 
-		IPADBG("map sz=0x%zx -> vma size=0x%08lx\n",
+		IPADBG("map sz=0x%zx -> vma size=0x%08x\n",
 			   dev->table_alloc_size,
 			   vsize);
 
@@ -318,7 +317,7 @@ static struct ipa3_nat_ipv6ct_tmp_mem *ipa3_nat_ipv6ct_allocate_tmp_memory(void)
 	struct ipa3_nat_ipv6ct_tmp_mem *tmp_mem;
 	gfp_t gfp_flags = GFP_KERNEL | __GFP_ZERO;
 
-	IPADBG_BOOTUP("\n");
+	IPADBG("\n");
 
 	tmp_mem = kzalloc(sizeof(*tmp_mem), GFP_KERNEL);
 	if (tmp_mem == NULL)
@@ -330,7 +329,7 @@ static struct ipa3_nat_ipv6ct_tmp_mem *ipa3_nat_ipv6ct_allocate_tmp_memory(void)
 	if (tmp_mem->vaddr == NULL)
 		goto bail_tmp_mem;
 
-	IPADBG_BOOTUP("IPA successfully allocated temp memory\n");
+	IPADBG("IPA successfully allocated temp memory\n");
 	return tmp_mem;
 
 bail_tmp_mem:
@@ -347,7 +346,7 @@ static int ipa3_nat_ipv6ct_init_device(
 {
 	int result = 0;
 
-	IPADBG_BOOTUP("In: Init of %s\n", name);
+	IPADBG("In: Init of %s\n", name);
 
 	mutex_init(&dev->lock);
 
@@ -355,17 +354,17 @@ static int ipa3_nat_ipv6ct_init_device(
 	dev->is_ipv6ct_mem = IS_IPV6CT_MEM_DEV(dev);
 
 	if (strnlen(name, IPA_DEV_NAME_MAX_LEN) == IPA_DEV_NAME_MAX_LEN) {
-		IPAERR_BOOTUP("device name is too long\n");
+		IPAERR("device name is too long\n");
 		result = -ENODEV;
 		goto bail;
 	}
 
-	strscpy(dev->name, name, IPA_DEV_NAME_MAX_LEN);
+	strlcpy(dev->name, name, IPA_DEV_NAME_MAX_LEN);
 
-	dev->class = class_create(name);
+	dev->class = class_create(THIS_MODULE, name);
 
 	if (IS_ERR(dev->class)) {
-		IPAERR_BOOTUP("unable to create the class for %s\n", name);
+		IPAERR("unable to create the class for %s\n", name);
 		result = -ENODEV;
 		goto bail;
 	}
@@ -373,7 +372,7 @@ static int ipa3_nat_ipv6ct_init_device(
 	result = alloc_chrdev_region(&dev->dev_num, 0, 1, name);
 
 	if (result) {
-		IPAERR_BOOTUP("alloc_chrdev_region err. for %s\n", name);
+		IPAERR("alloc_chrdev_region err. for %s\n", name);
 		result = -ENODEV;
 		goto alloc_chrdev_region_fail;
 	}
@@ -381,7 +380,7 @@ static int ipa3_nat_ipv6ct_init_device(
 	dev->dev = device_create(dev->class, NULL, dev->dev_num, NULL, name);
 
 	if (IS_ERR(dev->dev)) {
-		IPAERR_BOOTUP("device_create err:%ld\n", PTR_ERR(dev->dev));
+		IPAERR("device_create err:%ld\n", PTR_ERR(dev->dev));
 		result = -ENODEV;
 		goto device_create_fail;
 	}
@@ -395,7 +394,7 @@ static int ipa3_nat_ipv6ct_init_device(
 	result = cdev_add(&dev->cdev, dev->dev_num, 1);
 
 	if (result) {
-		IPAERR_BOOTUP("cdev_add err=%d\n", -result);
+		IPAERR("cdev_add err=%d\n", -result);
 		goto cdev_add_fail;
 	}
 
@@ -406,7 +405,7 @@ static int ipa3_nat_ipv6ct_init_device(
 
 	mutex_unlock(&dev->lock);
 
-	IPADBG_BOOTUP("ipa dev %s added successfully. major:%d minor:%d\n", name,
+	IPADBG("ipa dev %s added successfully. major:%d minor:%d\n", name,
 			  MAJOR(dev->dev_num), MINOR(dev->dev_num));
 
 	result = 0;
@@ -424,7 +423,7 @@ alloc_chrdev_region_fail:
 	class_destroy(dev->class);
 
 bail:
-	IPADBG_BOOTUP("Out\n");
+	IPADBG("Out\n");
 
 	return result;
 }
@@ -475,7 +474,7 @@ int ipa3_nat_ipv6ct_init_devices(void)
 	struct ipa3_nat_ipv6ct_tmp_mem *tmp_mem;
 	int result;
 
-	IPADBG_BOOTUP("\n");
+	IPADBG("\n");
 
 	/*
 	 * Allocate NAT/IPv6CT temporary memory. The memory is never deleted,
@@ -484,7 +483,7 @@ int ipa3_nat_ipv6ct_init_devices(void)
 	tmp_mem = ipa3_nat_ipv6ct_allocate_tmp_memory();
 
 	if (tmp_mem == NULL) {
-		IPAERR_BOOTUP("unable to allocate tmp_mem\n");
+		IPAERR("unable to allocate tmp_mem\n");
 		return -ENOMEM;
 	}
 	ipa3_ctx->nat_mem.is_tmp_mem_allocated = true;
@@ -495,7 +494,7 @@ int ipa3_nat_ipv6ct_init_devices(void)
 		IPA_NAT_PHYS_MEM_SIZE,
 		IPA_NAT_PHYS_MEM_OFFSET,
 		tmp_mem)) {
-		IPAERR_BOOTUP("unable to create nat device\n");
+		IPAERR("unable to create nat device\n");
 		result = -ENODEV;
 		goto fail_init_nat_dev;
 	}
@@ -507,7 +506,7 @@ int ipa3_nat_ipv6ct_init_devices(void)
 			IPA_IPV6CT_PHYS_MEM_SIZE,
 			IPA_IPV6CT_PHYS_MEM_OFFSET,
 			tmp_mem)) {
-		IPAERR_BOOTUP("unable to create IPv6CT device\n");
+		IPAERR("unable to create IPv6CT device\n");
 		result = -ENODEV;
 		goto fail_init_ipv6ct_dev;
 	}
@@ -596,7 +595,7 @@ static int ipa3_nat_ipv6ct_allocate_mem(
 			 * CAN fit in SRAM, hence we'll use SRAM...
 			 * And SRAM allowed
 			 */
-			IPADBG("V4 NAT with size 0x%08lX will reside in: %s\n",
+			IPADBG("V4 NAT with size 0x%08X will reside in: %s\n",
 				   table_alloc->size,
 				   ipa3_nat_mem_in_as_str(IPA_NAT_MEM_IN_SRAM));
 
@@ -639,7 +638,7 @@ static int ipa3_nat_ipv6ct_allocate_mem(
 			/*
 			 * CAN NOT fit in SRAM OR SRAM not allowed, hence we'll allocate DDR...
 			 */
-			IPADBG("V4 NAT with size 0x%08lX will reside in: %s\n",
+			IPADBG("V4 NAT with size 0x%08X will reside in: %s\n",
 				   table_alloc->size,
 				   ipa3_nat_mem_in_as_str(IPA_NAT_MEM_IN_DDR));
 
@@ -672,7 +671,7 @@ static int ipa3_nat_ipv6ct_allocate_mem(
 	} else {
 		if (nat_type == IPAHAL_NAT_IPV6CT) {
 
-			IPADBG("V6 CT with size 0x%08lX will reside in: %s\n",
+			IPADBG("V6 CT with size 0x%08X will reside in: %s\n",
 				   table_alloc->size,
 				   ipa3_nat_mem_in_as_str(IPA_NAT_MEM_IN_DDR));
 
@@ -743,7 +742,7 @@ int ipa3_allocate_nat_table(
 
 	int result;
 
-	IPADBG("table size:%lu offset:%lu\n",
+	IPADBG("table size:%u offset:%u\n",
 		   table_alloc->size, table_alloc->offset);
 
 	mutex_lock(&nm_ptr->dev.lock);
@@ -988,7 +987,7 @@ static inline bool chk_sram_offset_alignment(
 	u32       mask)
 {
 	if (addr & (uintptr_t) mask) {
-		IPAERR("sram addr(%luK) is not properly aligned\n", addr);
+		IPAERR("sram addr(%pK) is not properly aligned\n", addr);
 		return false;
 	}
 	return true;
@@ -1217,11 +1216,11 @@ static int ipa3_nat_send_init_cmd(struct ipahal_imm_cmd_ip_v4_nat_init *cmd,
 	memset(cmd_pyld, 0, sizeof(cmd_pyld));
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
 		&& !ipa3_ctx->ulso_wa) {
 		u32 offset = 0;
 
-		i = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+		i = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		reg_write_coal_close.skip_pipeline_clear = false;
 		reg_write_coal_close.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
@@ -1328,10 +1327,10 @@ static int ipa3_ipv6ct_send_init_cmd(struct ipahal_imm_cmd_ip_v6_ct_init *cmd)
 	memset(cmd_pyld, 0, sizeof(cmd_pyld));
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
 		&& !ipa3_ctx->ulso_wa) {
 		u32 offset = 0;
-		i = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+		i = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		reg_write_coal_close.skip_pipeline_clear = false;
 		reg_write_coal_close.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
@@ -1618,11 +1617,10 @@ int ipa3_ipv6ct_init_cmd(
 		return -EPERM;
 	}
 
-        if (init->table_entries == 0 ||
-            init->table_entries == U16_MAX) {
-                IPAERR_RL("Table entries is %d\n", init->table_entries);
-                return -EPERM;
-        }
+	if (init->table_entries == 0) {
+		IPAERR_RL("Table entries is zero\n");
+		return -EPERM;
+	}
 
 	if (!dev->is_mapped) {
 		IPAERR_RL("attempt to init %s before mmap\n",
@@ -1987,7 +1985,7 @@ int ipa3_table_dma_cmd(
 	 * IPA_MAX_NUM_OF_TABLE_DMA_CMD_DESC - 1 to overcome
 	 * buffer overflow of ipa3_desc array.
 	 */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1)
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1)
 		max_dma_table_cmds -= 1;
 
 	if (!dma->entries || dma->entries > (max_dma_table_cmds - 1)) {
@@ -2010,11 +2008,11 @@ int ipa3_table_dma_cmd(
 	}
 
 	/* IC to close the coal frame before HPS Clear if coal is enabled */
-	if (ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
+	if (ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS) != -1
 		&& !ipa3_ctx->ulso_wa) {
 		u32 offset = 0;
 
-		i = ipa_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
+		i = ipa3_get_ep_mapping(IPA_CLIENT_APPS_WAN_COAL_CONS);
 		reg_write_coal_close.skip_pipeline_clear = false;
 		reg_write_coal_close.pipeline_clear_options = IPAHAL_HPS_CLEAR;
 		if (ipa3_ctx->ipa_hw_type < IPA_HW_v5_0)
@@ -2336,6 +2334,53 @@ int ipa3_nat_del_cmd(struct ipa_ioc_v4_nat_del *del)
 	tmp.table_index = del->table_index;
 
 	return ipa3_del_nat_table(&tmp);
+}
+
+/**
+ * ipa3_nat_cleanup_cmd() - Delete a NAT table
+ *
+ * Called by NAT client driver to delete the nat table
+ * as part of cleanup if IPACM restart
+ *
+ * Returns:     0 on success, negative on failure
+ */
+
+int ipa3_nat_cleanup_cmd(void)
+{
+	struct ipa3_nat_ipv6ct_common_mem *dev = &ipa3_ctx->nat_mem.dev;
+	struct ipa3_nat_mem *nm_ptr;
+	struct ipa_ioc_nat_ipv6ct_table_del del;
+
+	int result = 0;
+
+	IPADBG("In\n");
+
+	if (!dev->is_dev_init) {
+		IPAERR("NAT hasn't been initialized\n");
+		result = -EPERM;
+		goto bail;
+	}
+	if (dev->is_nat_mem) {
+		nm_ptr = (struct ipa3_nat_mem *) dev;
+		if (nm_ptr->sram_in_use) {
+			memset(&del, 0, sizeof(del));
+			del.mem_type = IPA_NAT_MEM_IN_SRAM;
+			ipa3_del_nat_table(&del);
+		}
+		if (nm_ptr->ddr_in_use) {
+			memset(&del, 0, sizeof(del));
+			del.mem_type = IPA_NAT_MEM_IN_DDR;
+			ipa3_del_nat_table(&del);
+		}
+	}
+	if (dev->is_ipv6ct_mem) {
+		memset(&del, 0, sizeof(del));
+		ipa3_del_nat_table(&del);
+	}
+
+bail:
+	IPADBG("Out\n");
+	return result;
 }
 
 /**

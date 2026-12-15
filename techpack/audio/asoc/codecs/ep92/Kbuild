@@ -11,7 +11,15 @@ endif
 ifeq ($(KERNEL_BUILD), 1)
 	# These are configurable via Kconfig for kernel-based builds
 	# Need to explicitly configure for Android-based builds
+	AUDIO_BLD_DIR := $(srctree)
 	AUDIO_ROOT := $(srctree)/techpack/audio
+endif
+
+ifeq ($(CONFIG_SC_GCC_7180), y)
+	include $(AUDIO_ROOT)/config/atollauto.conf
+	export
+	INCS += -include $(AUDIO_ROOT)/config/atollautoconf.h
+	ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
 
 ifeq ($(KERNEL_BUILD), 0)
@@ -39,7 +47,7 @@ endif
 # config.
 
 ############ UAPI ############
-UAPI_DIR :=	uapi
+UAPI_DIR :=	uapi/audio
 UAPI_INC :=	-I$(AUDIO_ROOT)/include/$(UAPI_DIR)
 
 ############ COMMON ############
@@ -51,12 +59,6 @@ COMMON_INC :=	-I$(AUDIO_ROOT)/$(COMMON_DIR)
 # for EP92 Codec
 ifdef CONFIG_SND_SOC_EP92
 	EP92_OBJS += ep92.o
-endif
-
-ifeq ($(CONFIG_SC_GCC_7180), y)
-	include $(AUDIO_ROOT)/config/atollauto.conf
-	LINUX_INC += -include $(AUDIO_ROOT)/config/atollautoconf.h
-	ccflags-y += -Wno-error -Wno-strict-prototypes
 endif
 
 LINUX_INC +=	-Iinclude/linux
@@ -75,7 +77,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
 		-DANI_OS_TYPE_ANDROID=6 \
 		-DPTT_SOCK_SVC_ENABLE \
 		-Wall\
-		
+		-Werror\
 		-D__linux__
 
 KBUILD_CPPFLAGS += $(CDEFINES)

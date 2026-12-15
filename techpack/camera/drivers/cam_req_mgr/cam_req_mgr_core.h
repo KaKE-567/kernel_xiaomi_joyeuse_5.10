@@ -6,10 +6,9 @@
 #ifndef _CAM_REQ_MGR_CORE_H_
 #define _CAM_REQ_MGR_CORE_H_
 
-#include <linux/spinlock_types.h>
+#include <linux/spinlock.h>
 #include "cam_req_mgr_interface.h"
 #include "cam_req_mgr_core_defs.h"
-#include "cam_req_mgr_workq.h"
 #include "cam_req_mgr_timer.h"
 
 #define CAM_REQ_MGR_MAX_LINKED_DEV     16
@@ -33,13 +32,11 @@
 /* Default frame rate is 30 */
 #define DEFAULT_FRAME_DURATION 33333333
 
-#define INITIAL_IN_SYNC_REQ 5
-
 #define SYNC_LINK_SOF_CNT_MAX_LMT 1
 
 #define MAXIMUM_LINKS_PER_SESSION  4
 
-#define MAXIMUM_RETRY_ATTEMPTS 3
+#define MAXIMUM_RETRY_ATTEMPTS 2
 
 #define MINIMUM_WORKQUEUE_SCHED_TIME_IN_MS 5
 
@@ -120,7 +117,7 @@ enum crm_req_state {
  * NO_REQ     : empty slot
  * REQ_ADDED  : new entry in slot
  * REQ_PENDING    : waiting for next trigger to apply
- * REQ_READY      : req has ready
+ * REQ_READY      : req is ready
  * REQ_APPLIED    : req is sent to all devices
  * INVALID    : invalid state
  */
@@ -182,7 +179,7 @@ struct cam_req_mgr_traverse {
 	struct cam_req_mgr_apply          *apply_data;
 	struct cam_req_mgr_req_queue      *in_q;
 	bool                               validate_only;
-	uint32_t                           open_req_cnt;
+	int32_t                            open_req_cnt;
 };
 
 /**
@@ -343,7 +340,6 @@ struct cam_req_mgr_connected_device {
  * @link_hdl             : Link identifier
  * @num_devs             : num of connected devices to this link
  * @max_delay            : Max of pipeline delay of all connected devs
- * @min_delay            : Min of pipeline delay of all connected devs
  * @workq                : Pointer to handle workq related jobs
  * @pd_mask              : each set bit indicates the device with pd equal to
  *                          bit position is available.
@@ -395,7 +391,6 @@ struct cam_req_mgr_core_link {
 	int32_t                              link_hdl;
 	int32_t                              num_devs;
 	enum cam_pipeline_delay              max_delay;
-	enum cam_pipeline_delay              min_delay;
 	struct cam_req_mgr_core_workq       *workq;
 	int32_t                              pd_mask;
 	struct cam_req_mgr_connected_device *l_dev;
@@ -410,8 +405,8 @@ struct cam_req_mgr_core_link {
 			*sync_link[MAXIMUM_LINKS_PER_SESSION - 1];
 	int32_t                              num_sync_links;
 	bool                                 sync_link_sof_skip;
-	uint32_t                             open_req_cnt;
-	int64_t                              last_flush_id;
+	int32_t                              open_req_cnt;
+	uint32_t                             last_flush_id;
 	atomic_t                             is_used;
 	bool                                 is_master;
 	bool                                 initial_skip;
@@ -466,110 +461,6 @@ struct cam_req_mgr_core_device {
 	struct list_head             session_head;
 	struct mutex                 crm_lock;
 	bool                         recovery_on_apply_fail;
-};
-
-/**
- * struct cam_req_mgr_req_tbl
- * @id            : table indetifier
- * @pd            : pipeline delay of table
- * @dev_count     : num of devices having same pipeline delay
- * @dev_mask      : mask to track which devices are linked
- * @skip_traverse : to indicate how many traverses need to be dropped
- *                  by this table especially in the beginning or bubble recovery
- * @pd_delta      : differnce between this table's pipeline delay and next
- * @num_slots     : number of request slots present in the table
- * @slot          : array of slots tracking requests availability at devices
- */
-struct cam_req_mgr_req_tbl_mini_dump {
-	int32_t                     id;
-	int32_t                     pd;
-	int32_t                     dev_count;
-	int32_t                     dev_mask;
-	int32_t                     skip_traverse;
-	int32_t                     pd_delta;
-	int32_t                     num_slots;
-	struct cam_req_mgr_tbl_slot slot[MAX_REQ_SLOTS];
-};
-
-/**
- * struct cam_req_mgr_req_data_mini_dump
- * @apply_data       : Holds information about request id for a request
- * @prev_apply_data  : Holds information about request id for a previous
- *                     applied request
- * @in_q             : Poiner to Input request queue
- * @l_tbl            : unique pd request tables.
- * @num_tbl          : how many unique pd value devices are present
- */
-struct cam_req_mgr_req_data_mini_dump {
-	struct cam_req_mgr_apply       apply_data[CAM_PIPELINE_DELAY_MAX];
-	struct cam_req_mgr_apply       prev_apply_data[CAM_PIPELINE_DELAY_MAX];
-	struct cam_req_mgr_req_queue   in_q;
-	struct cam_req_mgr_req_tbl_mini_dump l_tbl[4];
-	int32_t                              num_tbl;
-};
-
-/**
- * struct cam_req_mgr_core_link_mini_dump
- * @workq                : Work q information
- * @req                  : req data holder.
- * @initial_sync_req     : The initial req which is required to sync with the
- * @prev_sof_timestamp   : Previous SOF timestamp value
- * @last_flush_id        : Last request to flush
- * @is_used              : 1 if link is in use else 0
- * @eof_event_cnt        : Atomic variable to track the number of EOF requests
- * @pd_mask              : each set bit indicates the device with pd equal to
- * @num_sync_links       : num of links sync associated with this link
- * @open_req_cnt         : Counter to keep track of open requests that are yet
- *                         to be serviced in the kernel.
- * @link_hdl             : Link identifier
- * @num_devs             : num of connected devices to this link
- * @max_delay            : Max of pipeline delay of all connected devs
- *                          bit position is available.
- * @state                : link state machine
- * @dual_trigger         : Dual tirgger flag
- * @is_shutdown          : Is shutting down
- * @skip_init_frame      : skip initial frames crm_wd_timer validation in the
- * @is_master            : Based on pd among links, the link with the highest pd
- *                         is assigned as master
- * @initial_skip         : Flag to determine if slave has started streaming in
- *                         master-slave sync
- * @in_m_sync_mode       : M-sync  mode flag
- * @sync_link_sof_skip   : flag determines if a pkt is not available
- * @wq_congestion        : Indicates if WQ congestion is detected or not
- */
-struct cam_req_mgr_core_link_mini_dump {
-	struct cam_req_mgr_core_workq_mini_dump  workq;
-	struct cam_req_mgr_req_data_mini_dump    req;
-	int64_t                   initial_sync_req;
-	uint32_t                  last_flush_id;
-	uint32_t                  is_used;
-	uint32_t                  retry_cnt;
-	uint32_t                  eof_event_cnt;
-	int32_t                   pd_mask;
-	int32_t                   num_sync_links;
-	int32_t                   open_req_cnt;
-	int32_t                   link_hdl;
-	int32_t                   num_devs;
-	enum cam_pipeline_delay   max_delay;
-	enum cam_req_mgr_link_state   state;
-	bool                       dual_trigger;
-	bool                       is_shutdown;
-	bool                       skip_init_frame;
-	bool                       is_master;
-	bool                       initial_skip;
-	bool                       in_msync_mode;
-	bool                       sync_link_sof_skip;
-	bool                       wq_congestion;
-};
-
-/**
- * struct cam_req_mgr_core_mini_dump
- * @link             : Array of dumped links
- * @num_link         : Number of links dumped
- */
-struct cam_req_mgr_core_mini_dump {
-	struct cam_req_mgr_core_link_mini_dump *link[MAXIMUM_LINKS_PER_SESSION];
-	uint32_t num_link;
 };
 
 /**

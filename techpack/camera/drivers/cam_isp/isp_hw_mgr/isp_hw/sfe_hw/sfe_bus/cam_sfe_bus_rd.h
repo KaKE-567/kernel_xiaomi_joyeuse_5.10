@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _CAM_SFE_BUS_RD_H_
@@ -46,8 +46,6 @@ struct cam_sfe_bus_rd_reg_offset_bus_client {
 	uint32_t stride;
 	uint32_t unpacker_cfg;
 	uint32_t latency_buf_allocation;
-	uint32_t system_cache_cfg;
-	uint32_t addr_cfg;
 };
 
 /*
@@ -57,7 +55,6 @@ struct cam_sfe_bus_rd_reg_offset_bus_client {
  */
 struct cam_sfe_bus_rd_info {
 	enum cam_sfe_bus_rd_type  sfe_bus_rd_type;
-	uint32_t                  mid[CAM_SFE_BUS_MAX_MID_PER_PORT];
 	uint32_t                  max_width;
 	uint32_t                  max_height;
 };
@@ -67,13 +64,12 @@ struct cam_sfe_bus_rd_info {
  *
  * @Brief:            HW register info for entire Bus
  *
- * @common_reg:             Common register details
- * @num_client:             Number of bus rd clients
- * @bus_client_reg:         Bus client register info
- * @num_bus_rd_resc:        Number of SFE BUS RD masters
- * @sfe_bus_rd_info:        SFE bus rd client info
- * @top_irq_shift:          Top irq shift val
- * @latency_buf_allocation: latency buf allocation
+ * @common_reg:       Common register details
+ * @num_client:       Number of bus rd clients
+ * @bus_client_reg:   Bus client register info
+ * @num_bus_rd_resc:  Number of SFE BUS RD masters
+ * @sfe_bus_rd_info:  SFE bus rd client info
+ * @top_irq_shift:    Top irq shift val
  */
 struct cam_sfe_bus_rd_hw_info {
 	struct cam_sfe_bus_rd_reg_offset_common common_reg;
@@ -84,7 +80,6 @@ struct cam_sfe_bus_rd_hw_info {
 	struct cam_sfe_bus_rd_info
 		sfe_bus_rd_info[CAM_SFE_BUS_RD_MAX];
 	uint32_t top_irq_shift;
-	uint32_t latency_buf_allocation;
 };
 
 /*

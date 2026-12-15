@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-3-Clause-Clear */
 /*
  * Copyright (c) 2017-2020 The Linux Foundation. All rights reserved.
  *
@@ -26,10 +25,6 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- *
- * Changes from Qualcomm Technologies, Inc. are provided under the following license:
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
- *
  */
 
 #include <stdio.h>
@@ -52,8 +47,8 @@ using namespace std;
 extern Logger g_Logger;
 
 static uint8_t IPv4Packet[IP4_PACKET_SIZE] = {
-		0x45, 0x00, 0x00, 0x46,
-		0x45, 0x00, 0x00, 0x00,
+		0x45, 0x00, 0x00, 0x2e,
+		0x00, 0x00, 0x40, 0x00,
 		0xff, 0x06, 0xf5, 0xfd,// Protocol = 06 (TCP)
 		0xc0, 0xa8, 0x02, 0x13,// IPv4 SRC Addr 192.168.2.19
 		0xc0, 0xa8, 0x02, 0x68,// IPv4 DST Addr 192.168.2.104
@@ -94,7 +89,7 @@ static uint8_t IPv6Packet[] = {
 
 static uint8_t IPv6PacketFragExtHdr[] = {
 		0x60, 0x00, 0x00, 0x00,
-		0x00, 0x24, 0x2C, 0x01, // Next header = FRAGMENT HEADER(44)
+		0x00, 0x0c, 0x2C, 0x01, // Next header = FRAGMENT HEADER(44)
 		0xfe, 0x80, 0x00, 0x00,
 		0x00, 0x00, 0x00, 0x00,
 		0xd9, 0xf9, 0xce, 0x5e,
@@ -122,7 +117,7 @@ static const uint8_t Eth2IPv4Packet[] =
 	0x08, 0x00,		// ETH2 TYPE IPv4 - ETH_P_IP 0x0800
 
 	// IPv4
-	0x45, 0x00, 0x00, 0x29,
+	0x45, 0x00, 0x00, 0x2e,
 	0x00, 0x00, 0x40, 0x00,
 	0xff, 0x06, 0xf5, 0xfd, // Protocol = 06 (TCP)
 	0xc0, 0xa8, 0x02, 0x13, // IPv4 SRC Addr 192.168.2.19
@@ -166,7 +161,7 @@ static const uint8_t WLANEth2IPv4Packet[] =
 	0x08, 0x00,			// ETH2 TYPE IPv4 - ETH_P_IP 0x0800
 
 	// IPv4
-	0x45, 0x00, 0x00, 0x29,
+	0x45, 0x00, 0x00, 0x2e,
 	0x00, 0x00, 0x40, 0x00,
 	0xff, 0x06, 0xf5, 0xfd,	// Protocol = 06 (TCP)
 	0xc0, 0xa8, 0x02, 0x13,	// IPv4 SRC Addr 192.168.2.19
@@ -193,7 +188,7 @@ static const uint8_t WLAN802_3IPv4Packet[] =
 	0x08, 0x00,				// Ethrtype - 0x0800
 
 	// IPv4
-	0x45, 0x00, 0x00, 0x29,
+	0x45, 0x00, 0x00, 0x2e,
 	0x00, 0x00, 0x40, 0x00,
 	0xff, 0x06, 0xf5, 0xfd,	// Protocol = 06 (TCP)
 	0xc0, 0xa8, 0x02, 0x13,	// IPv4 SRC Addr 192.168.2.19
@@ -239,23 +234,44 @@ static uint8_t IPv6_TCP_No_Payload_Packet[] = {
 
 static const uint8_t Eth2IPv4Packet802_1Q_tag[] =
 {
-		// ETH2 + 8021Q - 14 + 4 bytes
-		0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x11,	// ETH2 DST
-		0x22, 0xee, 0xdd, 0xcc, 0xbb, 0xaa,	// ETH2 SRC
-		0x81, 0x00, 0x20, 0x03,			// 802.1Q header with VLAN ID = 3
-		0x08, 0x00,				// ETH2 TYPE IPv4 - ETH_P_IP 0x0800
-							// IPv4
-		0x45, 0x00, 0x00, 0x29,
-		0x00, 0x00, 0x40, 0x00,
-		0xff, 0x06, 0xf5, 0xfd,			// Protocol = 06 (TCP)
-		0xc0, 0xa8, 0x02, 0x13,			// IPv4 SRC Addr 192.168.2.19
-		0xc0, 0xa8, 0x02, 0x68,			// IPv4 DST Addr 192.168.2.104
-		0x04, 0x57, 0x08, 0xae,
-		0x00, 0x00, 0x30, 0x34,
-		0x00, 0x00, 0x00, 0x50,
-		0x50, 0xc1, 0x40, 0x00,
-		0xab, 0xc9, 0x00, 0x00,
-		0x00
+	// ETH2 + 8021Q - 14 + 4 bytes
+	0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x11, // ETH2 DST
+	0x22, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, // ETH2 SRC
+	0x81, 0x00, 0x20, 0x03,             // 802.1Q header with PCP = 1 VLAN ID = 3
+	0x08, 0x00,                         // ETH2 TYPE IPv4 - ETH_P_IP 0x0800
+	// IPv4 payload starts here
+	0x45, 0x00, 0x00, 0x29,
+	0x00, 0x00, 0x40, 0x00,
+	0xff, 0x06, 0xf5, 0xfd,   // Protocol = 06 (TCP)
+	0xc0, 0xa8, 0x02, 0x13,   // IPv4 SRC Addr 192.168.2.19
+	0xc0, 0xa8, 0x02, 0x68,   // IPv4 DST Addr 192.168.2.104
+	0x04, 0x57, 0x08, 0xae,
+	0x00, 0x00, 0x30, 0x34,
+	0x00, 0x00, 0x00, 0x50,
+	0x50, 0xc1, 0x40, 0x00,
+	0xab, 0xc9, 0x00, 0x00,
+	0x00
+};
+
+static const uint8_t Eth2IPv6Packet802_1Q_tag[] =
+{
+	// ETH2 + 8021Q - 14 + 4 bytes
+	0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x11, // ETH2 DST
+	0x22, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, // ETH2 SRC
+	0x81, 0x00, 0x20, 0x03,             // 802.1Q header with PCP = 1 VLAN ID = 3
+	0x86, 0xdd,                         // ETH2 TYPE IPv6 - ETH_P_IP 0x08DD
+
+	// IPv6 payload starts here...
+	0x60, 0x0a, 0x41, 0xd5,
+	0x00, 0x00, 0x06, 0x40,
+	0xfd, 0x53, 0x7c, 0xb8, //SRC Addr: fd53:7cb8:383:4::124
+	0x03, 0x83, 0x00, 0x04,
+	0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x01, 0x24,
+	0xfd, 0x53, 0x7c, 0xb8, //DST Addr: fd53:7cb8:383:4::123
+	0x03, 0x83, 0x00, 0x04,
+	0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x01, 0x23,
 };
 
 static struct ipa_test_config_header *current_configuration = NULL;
@@ -339,34 +355,6 @@ bool LoadNoPayloadPacket(enum ipa_ip_type eIP, uint8_t *pBuffer, size_t &nMaxSiz
 		nMaxSize = sizeof(IPv6_TCP_No_Payload_Packet);
 	}
 
-	return true;
-}
-
-bool LoadEtherPacket(
-	enum ipa_ip_type eIP,
-	uint8_t *pBuffer,
-	size_t& nMaxSize)
-{
-	if (nMaxSize < sizeof(struct ethhdr))
-	{
-		LOG_MSG_ERROR("Buffer too small\n");
-		return false;
-	}
-
-	size_t nMaxSizeForDefaultPacket = nMaxSize - sizeof(struct ethhdr);
-
-	if (!LoadDefaultPacket(eIP, pBuffer + sizeof(struct ethhdr),
-		nMaxSizeForDefaultPacket))
-	{
-		LOG_MSG_ERROR("LoadDefaultPacket() failed\n");
-		return false;
-	}
-
-	nMaxSize = nMaxSizeForDefaultPacket + sizeof(struct ethhdr);
-	struct ethhdr *pEtherHeader = (struct ethhdr*)pBuffer;
-	memcpy(pEtherHeader, Eth2Helper::m_ETH2_IP4_HDR, sizeof(struct ethhdr));
-	LOG_MSG_ERROR("nMaxSize value is: %d \n",nMaxSize);
-	print_buff(pBuffer, nMaxSize);
 	return true;
 }
 
@@ -469,23 +457,23 @@ bool LoadDefault802_1Q(
 	uint8_t *pBuffer,
 	size_t &nMaxSize)
 {
-	if (IPA_IP_v4 == eIP) {
-		if (nMaxSize < sizeof(Eth2IPv4Packet802_1Q_tag)) {
-			LOG_MSG_ERROR(
-				"Buffer is smaller than %d, "
-				"no data was copied.",
-				sizeof(Eth2IPv4Packet802_1Q_tag));
-			return false;
-		}
-		memcpy(pBuffer, Eth2IPv4Packet802_1Q_tag,
-			sizeof(Eth2IPv4Packet802_1Q_tag));
-		nMaxSize = sizeof(Eth2IPv4Packet802_1Q_tag);
-	} else {
-		LOG_MSG_ERROR("%s isn't implemented"
-			" for IPv6 - do it yourself :-)",
-			__FUNCTION__);
+	const uint8_t* frame_ptr =
+		(eIP == IPA_IP_v4) ? Eth2IPv4Packet802_1Q_tag : Eth2IPv6Packet802_1Q_tag;
+
+	size_t frame_len =
+		(eIP == IPA_IP_v4) ? sizeof(Eth2IPv4Packet802_1Q_tag) : sizeof(Eth2IPv6Packet802_1Q_tag);
+
+	if (nMaxSize < frame_len) {
+		LOG_MSG_ERROR(
+			"Buffer is smaller than %d, "
+			"no data was copied.",
+			frame_len);
 		return false;
 	}
+
+	memcpy(pBuffer, frame_ptr, frame_len);
+
+	nMaxSize = frame_len;
 
 	return true;
 }
@@ -1254,36 +1242,13 @@ bool CompareResultVsGolden(Byte *goldenBuffer,   unsigned int goldenSize,
 	return !memcmp((void*)receivedBuffer, (void*)goldenBuffer, goldenSize);
 }
 
-size_t GetPacketStatusSize(void)
-{
-		switch (TestManager::GetInstance()->GetIPAHwType()) {
-				case IPA_HW_v5_5:
-						return sizeof(struct ipa3_hw_pkt_status_hw_v5_5);
-				case IPA_HW_v5_0:
-				case IPA_HW_v5_1:
-						return sizeof(struct ipa3_hw_pkt_status_hw_v5_0);
-				default:
-						return sizeof(struct ipa3_hw_pkt_status);
-		}
-}
-
 bool CompareResultVsGolden_w_Status(Byte *goldenBuffer,   unsigned int goldenSize,
 			   Byte *receivedBuffer, unsigned int receivedSize)
 {
 	size_t stts_size = sizeof(struct ipa3_hw_pkt_status);
 
-	switch (TestManager::GetInstance()->GetIPAHwType()) {
-		case IPA_HW_v5_5:
-				stts_size = sizeof(struct ipa3_hw_pkt_status_hw_v5_5);
-				break;
-		case IPA_HW_v5_0:
-		case IPA_HW_v5_1:
-				stts_size = sizeof(struct ipa3_hw_pkt_status_hw_v5_0);
-				break;
-		default:
-				stts_size = sizeof(struct ipa3_hw_pkt_status);
-				break;
-
+	if (TestManager::GetInstance()->GetIPAHwType() >= IPA_HW_v5_0) {
+		stts_size = sizeof(struct ipa3_hw_pkt_status_hw_v5_0);
 	}
 
 	if ((receivedSize - stts_size) != goldenSize) {

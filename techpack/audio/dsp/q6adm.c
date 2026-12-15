@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
-#define __NO_FORTIFY
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
@@ -11,7 +10,6 @@
 #include <linux/jiffies.h>
 #include <linux/uaccess.h>
 #include <linux/atomic.h>
-#include <linux/firmware/qcom/qcom_scm.h>
 #include <dsp/msm-dts-srs-tm-config.h>
 #include <dsp/apr_audio-v2.h>
 #include <dsp/q6adm-v2.h>
@@ -23,7 +21,6 @@
 #include <ipc/apr.h>
 #include "adsp_err.h"
 #include <soc/qcom/secure_buffer.h>
-#include "../asoc/msm-pcm-routing-v2.h"
 
 #define TIMEOUT_MS 1000
 
@@ -55,9 +52,6 @@ enum adm_cal_status {
 	ADM_STATUS_MAX,
 };
 
-typedef int (*adm_cb)(uint32_t opcode, uint32_t token,
-		       uint32_t *pp_event_package, void *pvt);
-
 struct adm_copp {
 
 	atomic_t id[AFE_MAX_PORTS][MAX_COPPS_PER_PORT];
@@ -77,12 +71,10 @@ struct adm_copp {
 	uint32_t adm_delay[AFE_MAX_PORTS][MAX_COPPS_PER_PORT];
 	unsigned long adm_status[AFE_MAX_PORTS][MAX_COPPS_PER_PORT];
 	atomic_t token[AFE_MAX_PORTS][MAX_COPPS_PER_PORT];
-	adm_cb cb;
-	void *priv[AFE_MAX_PORTS][MAX_COPPS_PER_PORT][MSM_FRONTEND_DAI_MAX];
 };
 
 struct source_tracking_data {
-	void *mem_handle;
+	struct dma_buf *dma_buf;
 	struct param_outband memmap;
 	int apr_cmd_status;
 };
@@ -121,8 +113,6 @@ struct adm_ctl {
 	int tx_port_id;
 	bool hyp_assigned;
 	int fnn_app_type;
-	int fnn_port_id;
-	int fnn_copp_idx;
 	bool is_channel_swapped;
 };
 
@@ -172,94 +162,6 @@ static int adm_arrange_mch_map_v8(
 		int path,
 		int channel_mode,
 		int port_idx);
-
-static uint32_t adm_pp_raise_event_opcode[] = {
-		ADM_PP_EVENT };
-
-int q6adm_send_event_register_cmd(int port_id, int copp_idx, u8 *data,
-					int param_size, int opcode)
-{
-	struct adm_register_event *adm_reg_params = NULL;
-	int ret = 0, port_idx = 0, sz = 0;
-
-	port_id = afe_convert_virtual_to_portid(port_id);
-	port_idx = adm_validate_and_get_port_index(port_id);
-	if (port_idx < 0) {
-		pr_err("%s: Invalid port_id %#x\n", __func__, port_id);
-		return -EINVAL;
-	}
-
-	sz = sizeof(struct apr_hdr) + param_size;
-	adm_reg_params = kzalloc(sz, GFP_KERNEL);
-
-	if (!adm_reg_params)
-		return -ENOMEM;
-
-	memcpy(adm_reg_params->payload, data, param_size);
-
-	adm_reg_params->hdr.hdr_field = APR_HDR_FIELD(APR_MSG_TYPE_SEQ_CMD,
-				APR_HDR_LEN(APR_HDR_SIZE), APR_PKT_VER);
-	adm_reg_params->hdr.src_svc = APR_SVC_ADM;
-	adm_reg_params->hdr.src_domain = APR_DOMAIN_APPS;
-	adm_reg_params->hdr.src_port = port_id;
-	adm_reg_params->hdr.dest_svc = APR_SVC_ADM;
-	adm_reg_params->hdr.dest_domain = APR_DOMAIN_ADSP;
-	adm_reg_params->hdr.dest_port =
-			atomic_read(&this_adm.copp.id[port_idx][copp_idx]);
-	adm_reg_params->hdr.token = port_idx << 16 | copp_idx;
-	adm_reg_params->hdr.opcode = opcode;
-	adm_reg_params->hdr.pkt_size = sz;
-
-	atomic_set(&this_adm.copp.stat[port_idx][copp_idx], 0);
-	ret = apr_send_pkt(this_adm.apr, (uint32_t *)adm_reg_params);
-	if (ret < 0) {
-		pr_err("%s: Set adm register params failed port %d rc %d\n",
-				__func__, port_id, ret);
-		ret = -EINVAL;
-		goto fail_cmd;
-	}
-
-	ret = wait_event_timeout(this_adm.copp.wait[port_idx][copp_idx],
-			atomic_read(
-			&this_adm.copp.stat[port_idx][copp_idx]) >= 0,
-			msecs_to_jiffies(TIMEOUT_MS));
-	if (!ret) {
-		pr_err("%s: set params timed out port = %d\n",
-			__func__, port_id);
-		ret = -ETIMEDOUT;
-		goto fail_cmd;
-	}
-	ret = 0;
-fail_cmd:
-	kfree(adm_reg_params);
-
-	return ret;
-}
-EXPORT_SYMBOL_GPL(q6adm_send_event_register_cmd);
-
-
-static int is_adsp_adm_raise_event(uint32_t cmd)
-{
-	int i = 0;
-
-	for (i = 0; i < ARRAY_SIZE(adm_pp_raise_event_opcode); i++) {
-		if (cmd == adm_pp_raise_event_opcode[i])
-			return i;
-	}
-	return -EINVAL;
-}
-
-void q6adm_register_callback(void *cb)
-{
-	this_adm.copp.cb = cb;
-}
-EXPORT_SYMBOL_GPL(q6adm_register_callback);
-
-void q6adm_clear_callback(void)
-{
-	this_adm.copp.cb = NULL;
-}
-EXPORT_SYMBOL_GPL(q6adm_clear_callback);
 
 /**
  * adm_validate_and_get_port_index -
@@ -1658,8 +1560,8 @@ static void adm_reset_data(void)
 	 */
 	if (this_adm.sourceTrackingData.memmap.paddr != 0) {
 		msm_audio_ion_free(
-			this_adm.sourceTrackingData.mem_handle);
-		this_adm.sourceTrackingData.mem_handle = NULL;
+			this_adm.sourceTrackingData.dma_buf);
+		this_adm.sourceTrackingData.dma_buf = NULL;
 		this_adm.sourceTrackingData.memmap.size = 0;
 		this_adm.sourceTrackingData.memmap.kvaddr =
 							 NULL;
@@ -1674,11 +1576,8 @@ static int32_t adm_callback(struct apr_client_data *data, void *priv)
 {
 	uint32_t *payload;
 	int port_idx, copp_idx, idx, client_id;
-	uint32_t num_modules;
+	int num_modules;
 	int ret;
-	int payload_size = 0, i = 0;
-	struct msm_adsp_event_data *pp_event_package = NULL;
-	struct adm_usr_info usr_data = {0};
 
 	if (data == NULL) {
 		pr_err("%s: data parameter is null\n", __func__);
@@ -1719,11 +1618,16 @@ static int32_t adm_callback(struct apr_client_data *data, void *priv)
 		if (data->opcode == APR_BASIC_RSP_RESULT) {
 			pr_debug("%s: APR_BASIC_RSP_RESULT id 0x%x\n",
 				__func__, payload[0]);
-			if (data->payload_size <
-					(2 * sizeof(uint32_t))) {
-				pr_err("%s: Invalid payload size %d\n",
-					__func__, data->payload_size);
-				return 0;
+
+			if (!((client_id != ADM_CLIENT_ID_SOURCE_TRACKING) &&
+			     ((payload[0] == ADM_CMD_SET_PP_PARAMS_V5) ||
+			      (payload[0] == ADM_CMD_SET_PP_PARAMS_V6)))) {
+				if (data->payload_size <
+						(2 * sizeof(uint32_t))) {
+					pr_err("%s: Invalid payload size %d\n",
+						__func__, data->payload_size);
+					return 0;
+				}
 			}
 
 			if (payload[1] != 0) {
@@ -1845,13 +1749,6 @@ static int32_t adm_callback(struct apr_client_data *data, void *priv)
 					pr_err("%s: ADM get topo list error = %d\n",
 					       __func__, payload[1]);
 				break;
-			case ADM_CMD_REGISTER_EVENT:
-				pr_debug("%s:ADM_CMD_REGISTER_EVENT\n",
-					 __func__);
-				if (payload[1] != 0)
-					pr_err("%s: ADM_CMD_REGISTER_EVENT error = %d\n",
-					       __func__, payload[1]);
-				break;
 			default:
 				pr_err("%s: Unknown Cmd: 0x%x\n", __func__,
 								payload[0]);
@@ -1961,63 +1858,6 @@ static int32_t adm_callback(struct apr_client_data *data, void *priv)
 				   *payload);
 			atomic_set(&this_adm.adm_stat, 0);
 			wake_up(&this_adm.adm_wait);
-			break;
-		case ADM_PP_EVENT:
-			if (data->payload_size < (2 * sizeof(uint32_t))) {
-				pr_err("%s: payload has invalid size %d\n",
-					__func__, data->payload_size);
-				return -EINVAL;
-			}
-
-			pr_debug("%s: ADM_PP_EVENT payload[0][0x%x] payload[1][0x%x]\n",
-					 __func__, payload[0], payload[1]);
-
-			ret = is_adsp_adm_raise_event(data->opcode);
-
-			if (ret < 0)
-				return 0;
-
-			/*
-			 *  repack payload for adm_copp_pp_event
-			 *  package is composed of event type + size + payload
-			 */
-			payload_size = data->payload_size;
-			pp_event_package = kzalloc(payload_size
-					+ sizeof(struct msm_adsp_event_data)
-					, GFP_ATOMIC);
-
-			if (!pp_event_package)
-				return -ENOMEM;
-
-			pp_event_package->event_type = ret
-							+ ADSP_ADM_SERVICE_ID;
-			usr_data.service_id = ADSP_ADM_SERVICE_ID;
-			usr_data.token_coppidx = data->token;
-
-			pp_event_package->payload_len = data->payload_size +
-						sizeof(struct adm_usr_info);
-
-			memcpy((void *)pp_event_package->payload, &(usr_data),
-					sizeof(struct adm_usr_info));
-
-			memcpy((void *)pp_event_package->payload +
-					sizeof(struct adm_usr_info),
-					data->payload, data->payload_size);
-			if (this_adm.copp.cb) {
-				for (i = 0; i < MSM_FRONTEND_DAI_MAX; i++) {
-					if (this_adm.copp.priv[port_idx]
-							[copp_idx][i]) {
-						pr_debug("%s: calling adm callback for feid %d port_idx %d copp_idx %d\n",
-								__func__, i, port_idx, copp_idx);
-						this_adm.copp.cb(data->opcode,
-						data->token,
-						(void *)pp_event_package,
-						this_adm.copp.priv[port_idx]
-						[copp_idx][i]);
-					}
-				}
-			}
-			kfree(pp_event_package);
 			break;
 		default:
 			pr_err("%s: Unknown cmd:0x%x\n", __func__,
@@ -2173,7 +2013,7 @@ static int remap_cal_data(struct cal_block_data *cal_block, int cal_index)
 {
 	int ret = 0;
 
-	if (cal_block->map_data.mem_handle == NULL) {
+	if (cal_block->map_data.dma_buf == NULL) {
 		pr_err("%s: No ION allocation for cal index %d!\n",
 			__func__, cal_index);
 		ret = -EINVAL;
@@ -2542,9 +2382,9 @@ static void send_adm_cal_type(int fedai_id, int cal_index, int path, int port_id
 {
 	struct cal_block_data		*cal_block = NULL;
 	int ret;
-	u64 src_vmid_list = BIT(VMID_LPASS) | BIT_ULL(VMID_ADSP_HEAP);
-	struct qcom_scm_vmperm dst_vmids[] = {{QCOM_SCM_VMID_HLOS,
-		PERM_READ | PERM_WRITE | PERM_EXEC}};
+	int dest_perms[2] = {PERM_READ | PERM_WRITE, PERM_READ | PERM_WRITE};
+	int source_vm[1] = {VMID_HLOS};
+	int dest_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
 
 	pr_debug("%s: cal index %d\n", __func__, cal_index);
 
@@ -2567,11 +2407,11 @@ static void send_adm_cal_type(int fedai_id, int cal_index, int path, int port_id
 			ret = -EINVAL;
 			goto unlock;
 		}
-                ret = qcom_scm_assign_mem(cal_block->cal_data.paddr,
+		ret = hyp_assign_phys(cal_block->cal_data.paddr,
 				      cal_block->map_data.map_size,
-				      &src_vmid_list, dst_vmids, ARRAY_SIZE(dst_vmids));
+				      source_vm, 1, dest_vm, dest_perms, 2);
 		if (ret < 0) {
-			pr_err("%s: qcom assign unmap failed result = %d addr = 0x%lluK size = %zu\n",
+			pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
 				__func__, ret, cal_block->cal_data.paddr,
 				cal_block->map_data.map_size);
 			ret = -EINVAL;
@@ -2580,13 +2420,7 @@ static void send_adm_cal_type(int fedai_id, int cal_index, int path, int port_id
 		this_adm.tx_port_id = port_id;
 		this_adm.hyp_assigned = true;
 		this_adm.fnn_app_type = app_type;
-		this_adm.fnn_port_id = port_id;
-		this_adm.fnn_copp_idx = copp_idx;
-
-		pr_debug("%s fnn_app_type = 0x%x, fnn_port_id = 0x%x, fnn_copp_idx=0x%x\n", __func__,
-				this_adm.fnn_app_type, this_adm.fnn_port_id, this_adm.fnn_copp_idx);
-
-		pr_debug("%s: qcom_scm_assign_mem success in tx_port_id 0x%x\n",
+		pr_debug("%s: hyp_assign_phys success in tx_port_id 0x%x\n",
 			 __func__, this_adm.tx_port_id);
 	}
 	ret = adm_remap_and_send_cal_block(cal_index, port_id, copp_idx,
@@ -2873,8 +2707,6 @@ static int adm_arrange_mch_map_v8(
 {
 	int rc = 0, idx;
 
-	pr_debug("%s: channel mode %d\n", __func__, channel_mode);
-
 	memset(ep_payload->dev_channel_mapping,
 			0, PCM_FORMAT_MAX_NUM_CHANNEL_V8);
 	switch (path) {
@@ -2889,9 +2721,8 @@ static int adm_arrange_mch_map_v8(
 		goto non_mch_path;
 	};
 
-	if ((ep_payload->dev_num_channel > 2) &&
-		(port_channel_map[port_idx].set_channel_map ||
-		 multi_ch_maps[idx].set_channel_map)) {
+	if (port_channel_map[port_idx].set_channel_map ||
+		 multi_ch_maps[idx].set_channel_map) {
 		if (port_channel_map[port_idx].set_channel_map)
 			memcpy(ep_payload->dev_channel_mapping,
 				port_channel_map[port_idx].channel_mapping,
@@ -3175,32 +3006,6 @@ static int adm_arrange_mch_ep2_map_v8(
 	return rc;
 }
 
-int q6adm_update_rtd_info(void *rtd, int port_id,
-		int copp_idx, int fe_id, int enable)
-{
-	int port_idx = 0;
-
-	port_id = q6audio_convert_virtual_to_portid(port_id);
-	port_idx = adm_validate_and_get_port_index(port_id);
-
-	if (port_idx < 0) {
-		pr_err("%s: Invalid port_id 0x%x\n", __func__, port_id);
-		return -EINVAL;
-	}
-
-	pr_debug("%s: port_id %#x copp_idx %d fe_id %d enable %d\n",
-			__func__, port_id, copp_idx, fe_id, enable);
-
-	if (enable)
-		this_adm.copp.priv[port_idx][copp_idx][fe_id] = rtd;
-	else
-		this_adm.copp.priv[port_idx][copp_idx][fe_id] = NULL;
-
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(q6adm_update_rtd_info);
-
 static int adm_copp_set_ec_ref_mfc_cfg_v2(int port_id, int copp_idx,
 					int sample_rate, int bps,
 					struct msm_pcm_channel_mixer *cfg)
@@ -3212,10 +3017,8 @@ static int adm_copp_set_ec_ref_mfc_cfg_v2(int port_id, int copp_idx,
 	struct adm_device_endpoint_payload ep_payload = {0, 0, 0, {0} };
 	int in_channels, out_channels;
 
-	if (!cfg) {
-		pr_err("%s, Invalid msm_pcm_channel_mixer received\n", __func__);
+	if (!cfg)
 		return -EINVAL;
-	}
 	in_channels = cfg->input_channel;
 	out_channels = cfg->output_channel;
 
@@ -3444,9 +3247,9 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 					ec_ref_port_cfg->sampling_rate :
 					this_adm.ec_ref_rx_sampling_rate;
 
-	pr_debug("%s:port %#x path:%d rate:%d mode:%d perf_mode:%d,topo_id %d, bit_width %d\n",
+	pr_debug("%s:port %#x path:%d rate:%d mode:%d perf_mode:%d,topo_id %d\n",
 		 __func__, port_id, path, rate, channel_mode, perf_mode,
-		 topology, bit_width);
+		 topology);
 
 	port_id = q6audio_convert_virtual_to_portid(port_id);
 	port_idx = adm_validate_and_get_port_index(port_id);
@@ -3604,7 +3407,6 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 		if ((q6core_get_avcs_api_version_per_service(
 				APRV2_IDS_SERVICE_ID_ADSP_ADM_V) >=
 					ADSP_ADM_API_VERSION_V3)) {
-			pr_debug("%s ADM_CMD_DEVICE_OPEN_V8 \n", __func__);
 			memset(&open_v8, 0, sizeof(open_v8));
 			memset(&ep1_payload, 0, sizeof(ep1_payload));
 			memset(&ep2_payload, 0, sizeof(ep2_payload));
@@ -3655,12 +3457,6 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 			/* variable endpoint payload */
 			ep1_payload.dev_num_channel = channel_mode & 0x00FF;
 			ep1_payload.bit_width = bit_width;
-			/* Check for invalid bit-width */
-			if (ep1_payload.bit_width == 0) {
-				pr_debug("%s @@@@ Detected invalid ep1_payload.bit_width,defaulting to '16' \n",__func__);
-				ep1_payload.bit_width = 16;
-			}
-			pr_debug("%s  ep1_payload.bit_width: %d ", __func__, ep1_payload.bit_width);
 			ep1_payload.sample_rate  = rate;
 			ret = adm_arrange_mch_map_v8(&ep1_payload, path,
 					channel_mode, port_idx);
@@ -3691,11 +3487,6 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 					ep2_payload.bit_width = ec_ref_bit;
 				else
 					ep2_payload.bit_width = bit_width;
-				if (ep2_payload.bit_width == 0) {
-					pr_debug("%s @@@@ Detected invalid ep2_payload.bit_width,defaulting to '16' \n",__func__);
-					ep2_payload.bit_width = 16;
-				}
-				pr_debug("%s ep2_payload.bit_width: %d ", __func__, ep2_payload.bit_width);
 
 				if (ec_ref_sampling_rate != 0)
 					ep2_payload.sample_rate =
@@ -3785,15 +3576,9 @@ int adm_open_v2(int port_id, int path, int rate, int channel_mode, int topology,
 
 			open.dev_num_channel = channel_mode & 0x00FF;
 			open.bit_width = bit_width;
-			if (open.bit_width == 0) {
-				pr_err("%s Detected invalid bit_width, setting to default '16'\n",__func__);
-				open.bit_width = 16;
-			}
-			pr_debug("%s open.bit_width : %d ", __func__, open.bit_width);
 			WARN_ON((perf_mode == ULTRA_LOW_LATENCY_PCM_MODE) &&
 				(rate != ULL_SUPPORTED_SAMPLE_RATE));
 			open.sample_rate  = rate;
-			pr_debug("%s open.sample_rate : %d ", __func__, open.sample_rate);
 
 			ret = adm_arrange_mch_map(&open, path, channel_mode,
 						  port_idx);
@@ -3944,14 +3729,10 @@ void adm_copp_mfc_cfg(int port_id, int copp_idx, int dst_sample_rate)
 		pr_err("%s: unable to get channal map\n", __func__);
 		goto fail_cmd;
 	}
-	if (mfc_cfg.num_channels <= AUDPROC_MFC_OUT_CHANNELS_MAX) {
-		for (i = 0; i < mfc_cfg.num_channels; i++)
-			mfc_cfg.channel_type[i] =
+
+	for (i = 0; i < mfc_cfg.num_channels; i++)
+		mfc_cfg.channel_type[i] =
 			(uint16_t) open.dev_channel_mapping[i];
-	} else {
-		pr_err("%s: size of  num_channels is greater than channel type\n", __func__);
-		goto fail_cmd;
-	}
 
 	atomic_set(&this_adm.copp.stat[port_idx][copp_idx], -1);
 
@@ -3990,7 +3771,6 @@ static void route_set_opcode_matrix_id(
 			route->matrix_id = ADM_MATRIX_ID_LISTEN_TX;
 			break;
 		}
-		fallthrough;
 		/* fall through to set matrix id for non-listen case */
 	case ADM_PATH_NONLIVE_REC:
 		route->hdr.opcode = ADM_CMD_MATRIX_MAP_ROUTINGS_V5;
@@ -4286,10 +4066,9 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 	int ret = 0, port_idx, app_type;
 	int copp_id = RESET_COPP_ID;
 	bool result = false;
-	u64 src_vmid_list = BIT(VMID_LPASS) | BIT_ULL(VMID_ADSP_HEAP);
-        struct qcom_scm_vmperm dst_vmids[] = {{QCOM_SCM_VMID_HLOS,
-                PERM_READ | PERM_WRITE | PERM_EXEC}};
-
+	int dest_perms[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
+	int source_vm[2] = {VMID_LPASS, VMID_ADSP_HEAP};
+	int dest_vm[1] = {VMID_HLOS};
 	struct cal_block_data *cal_block = NULL;
 	struct audio_cal_info_audproc *audproc_cal_info = NULL;
 	int cal_index = ADM_AUDPROC_PERSISTENT_CAL;
@@ -4351,8 +4130,8 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 					__func__, ret);
 			}
 			msm_audio_ion_free(
-				this_adm.sourceTrackingData.mem_handle);
-			this_adm.sourceTrackingData.mem_handle = NULL;
+				this_adm.sourceTrackingData.dma_buf);
+			this_adm.sourceTrackingData.dma_buf = NULL;
 			this_adm.sourceTrackingData.memmap.size = 0;
 			this_adm.sourceTrackingData.memmap.kvaddr = NULL;
 			this_adm.sourceTrackingData.memmap.paddr = 0;
@@ -4408,10 +4187,7 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 					app_type = audproc_cal_info->app_type;
 				}
 
-				if (result && ((this_adm.fnn_app_type == app_type) &&
-						(this_adm.fnn_port_id == port_id) &&
-                                               (this_adm.fnn_copp_idx == copp_idx) &&
-						(atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]) == 0))) {
+				if (result && this_adm.fnn_app_type == app_type) {
 					pr_debug("%s: use hyp assigned %d, use buffer %d\n",
 						 __func__, this_adm.hyp_assigned,
 						cal_block->buffer_number);
@@ -4438,17 +4214,19 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 										__func__, cal_index, ret);
 							cal_block->map_data.q6map_handle = 0;
 						}
-						ret = qcom_scm_assign_mem(cal_block->cal_data.paddr,
+						ret = hyp_assign_phys(
+							cal_block->cal_data.paddr,
 							cal_block->map_data.map_size,
-							&src_vmid_list, dst_vmids, ARRAY_SIZE(dst_vmids));
+							source_vm, 2, dest_vm,
+							dest_perms, 1);
 						if (ret < 0) {
-							pr_err("%s: qcom_scm_assign_mem failed result = %d addr = 0x%lluK size = %zu\n",
+							pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
 								__func__, ret,
 								cal_block->cal_data.paddr,
 								cal_block->map_data.map_size);
 							goto fail;
 						} else {
-							pr_debug("%s: qcom_scm_assign_mem success\n",
+							pr_debug("%s: hyp_assign_phys success\n",
 								 __func__);
 							this_adm.hyp_assigned = false;
 						}
@@ -4480,10 +4258,7 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 			app_type = audproc_cal_info->app_type;
 		}
 
-		if (result && ((this_adm.fnn_app_type == app_type) &&
-				(this_adm.fnn_port_id == port_id) &&
-				(this_adm.fnn_copp_idx == copp_idx) &&
-				(atomic_read(&this_adm.copp.cnt[port_idx][copp_idx]) == 0))) {
+		if (result && this_adm.fnn_app_type == app_type) {
 			pr_debug("%s: use hyp assigned %d, use buffer %d\n",
 				  __func__, this_adm.hyp_assigned,
 				  cal_block->buffer_number);
@@ -4506,17 +4281,18 @@ int adm_close(int port_id, int perf_mode, int copp_idx)
 								__func__, cal_index, ret);
 					cal_block->map_data.q6map_handle = 0;
 				}
-				ret = qcom_scm_assign_mem(cal_block->cal_data.paddr,
-                                                cal_block->map_data.map_size,
-                                                &src_vmid_list, dst_vmids, ARRAY_SIZE(dst_vmids));
+				ret = hyp_assign_phys(cal_block->cal_data.paddr,
+						cal_block->map_data.map_size,
+						source_vm, 2, dest_vm,
+						dest_perms, 1);
 				if (ret < 0) {
-					pr_err("%s: qcom_scm_assign_mem failed result = %d addr = 0x%lluK size = %zu\n",
+					pr_err("%s: hyp_assign_phys failed result = %d addr = 0x%pK size = %d\n",
 						__func__, ret, cal_block->cal_data.paddr,
 						cal_block->map_data.map_size);
 					ret = -EINVAL;
 					goto fail;
 				} else {
-					pr_debug("%s: qcom_scm_assign_mem success\n",
+					pr_debug("%s: hyp_assign_phys success\n",
 						 __func__);
 					this_adm.hyp_assigned = false;
 				}
@@ -5862,7 +5638,7 @@ static int adm_source_tracking_alloc_map_memory(void)
 
 	pr_debug("%s: Enter\n", __func__);
 
-	ret = msm_audio_ion_alloc(&this_adm.sourceTrackingData.mem_handle,
+	ret = msm_audio_ion_alloc(&this_adm.sourceTrackingData.dma_buf,
 				  AUD_PROC_BLOCK_SIZE,
 				  &this_adm.sourceTrackingData.memmap.paddr,
 				  &this_adm.sourceTrackingData.memmap.size,
@@ -5885,8 +5661,8 @@ static int adm_source_tracking_alloc_map_memory(void)
 			(void *)this_adm.sourceTrackingData.memmap.paddr,
 			(uint32_t)this_adm.sourceTrackingData.memmap.size);
 
-		msm_audio_ion_free(this_adm.sourceTrackingData.mem_handle);
-		this_adm.sourceTrackingData.mem_handle = NULL;
+		msm_audio_ion_free(this_adm.sourceTrackingData.dma_buf);
+		this_adm.sourceTrackingData.dma_buf = NULL;
 		this_adm.sourceTrackingData.memmap.size = 0;
 		this_adm.sourceTrackingData.memmap.kvaddr = NULL;
 		this_adm.sourceTrackingData.memmap.paddr = 0;
@@ -6105,7 +5881,6 @@ int __init adm_init(void)
 	this_adm.tx_port_id = -1;
 	this_adm.hyp_assigned = false;
 	this_adm.fnn_app_type = -1;
-	this_adm.fnn_copp_idx = -1;
 	this_adm.is_channel_swapped = false;
 	init_waitqueue_head(&this_adm.matrix_map_wait);
 	init_waitqueue_head(&this_adm.adm_wait);
@@ -6123,7 +5898,7 @@ int __init adm_init(void)
 	if (adm_init_cal_data())
 		pr_err("%s: could not init cal data!\n", __func__);
 
-	this_adm.sourceTrackingData.mem_handle = NULL;
+	this_adm.sourceTrackingData.dma_buf = NULL;
 	this_adm.sourceTrackingData.memmap.size = 0;
 	this_adm.sourceTrackingData.memmap.kvaddr = NULL;
 	this_adm.sourceTrackingData.memmap.paddr = 0;

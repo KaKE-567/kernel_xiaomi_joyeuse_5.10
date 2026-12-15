@@ -24,8 +24,6 @@ ipa_kernel_tests_SOURCES =\
 		TLPAggregationTests.cpp \
 		MBIMAggregationTestFixtureConf11.cpp \
 		MBIMAggregationTests.cpp \
-		NCMAggregationTestFixture.cpp\
-		NCMAggregationTests.cpp\
 		Logger.cpp \
 		RoutingDriverWrapper.cpp \
 		RoutingTests.cpp \
@@ -51,5 +49,4 @@ ipa_kernel_tests_SOURCES =\
 		NatTest.cpp \
 		IPv6CTTest.cpp \
 		UlsoTest.cpp \
-		Feature.cpp \
 		main.cpp

@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _CAM_TFE_HW_MGR_H_
@@ -12,6 +11,7 @@
 #include "cam_isp_hw_mgr.h"
 #include "cam_tfe_hw_intf.h"
 #include "cam_tfe_csid_hw_intf.h"
+#include "cam_top_tpg_hw_intf.h"
 #include "cam_tasklet_util.h"
 #include "cam_cdm_intf_api.h"
 
@@ -30,6 +30,7 @@
  * @enable_recovery:           enable recovery
  * @enable_csid_recovery:      enable csid recovery
  * @camif_debug:               enable sensor diagnosis status
+ * @set_tpg_pattern:           tpg pattern information
  * @enable_reg_dump:           enable reg dump on error;
  * @per_req_reg_dump:          Enable per request reg dump
  *
@@ -40,32 +41,9 @@ struct cam_tfe_hw_mgr_debug {
 	uint32_t       enable_recovery;
 	uint32_t       enable_csid_recovery;
 	uint32_t       camif_debug;
+	uint32_t       set_tpg_pattern;
 	uint32_t       enable_reg_dump;
 	uint32_t       per_req_reg_dump;
-};
-
-/**
- * struct cam_tfe_cdm_user_data - TFE HW user data with CDM
- *
- * @prepare:                   hw_update_data
- * @request_id:                Request id
- */
-struct cam_tfe_cdm_user_data {
-	struct cam_isp_prepare_hw_update_data    *hw_update_data;
-	uint64_t                                  request_id;
-};
-
-/**
- * struct cam_tfe_cmd_buf_desc_addr_len
- *
- * brief:			structure to store cpu addr and size of
- *				reg dump descriptors
- * @cpu_addr:			cpu addr of buffer
- * @size:			size of the buffer
- */
-struct cam_tfe_cmd_buf_desc_addr_len {
-	uintptr_t cpu_addr;
-	size_t    buf_size;
 };
 
 /**
@@ -98,21 +76,17 @@ struct cam_tfe_cmd_buf_desc_addr_len {
  * @is_rdi_only_context       flag to specify the context has only rdi resource
  * @reg_dump_buf_desc:        cmd buffer descriptors for reg dump
  * @num_reg_dump_buf:         count of descriptors in reg_dump_buf_desc
- * @reg_dump_cmd_buf_addr_len	store cpu addr and size of
- *                          reg dump descriptors for flush/error cases
  * @applied_req_id:           last request id to be applied
  * @last_dump_flush_req_id    last req id for which reg dump on flush was called
  * @last_dump_err_req_id      last req id for which reg dump on error was called
  * @init_done                 indicate whether init hw is done
  * @is_dual                   indicate whether context is in dual TFE mode
+ * @is_tpg                    indicate whether context use tpg
  * @master_hw_idx             master hardware index in dual tfe case
  * @slave_hw_idx              slave hardware index in dual tfe case
  * @dual_tfe_irq_mismatch_cnt irq mismatch count value per core, used for
  *                              dual TFE
- * @packet                     CSL packet from user mode driver
- * @bw_config_version          BW Config version
- * @cdm_userdata               CDM user data
- * @skip_reg_dump_buf_put     Set if put_cpu_buf for reg dump buf is already called
+ * packet                     CSL packet from user mode driver
  */
 struct cam_tfe_hw_mgr_ctx {
 	struct list_head                list;
@@ -122,6 +96,7 @@ struct cam_tfe_hw_mgr_ctx {
 	struct cam_tfe_hw_mgr          *hw_mgr;
 	uint32_t                        ctx_in_use;
 
+	struct cam_isp_hw_mgr_res       res_list_tpg;
 	struct list_head                res_list_tfe_csid;
 	struct list_head                res_list_tfe_in;
 	struct cam_isp_hw_mgr_res
@@ -145,27 +120,24 @@ struct cam_tfe_hw_mgr_ctx {
 	struct cam_cmd_buf_desc         reg_dump_buf_desc[
 						CAM_REG_DUMP_MAX_BUF_ENTRIES];
 	uint32_t                        num_reg_dump_buf;
-	struct cam_tfe_cmd_buf_desc_addr_len
-			reg_dump_cmd_buf_addr_len[CAM_REG_DUMP_MAX_BUF_ENTRIES];
 	uint64_t                        applied_req_id;
 	uint64_t                        last_dump_flush_req_id;
 	uint64_t                        last_dump_err_req_id;
 	bool                            init_done;
 	bool                            is_dual;
+	bool                            is_tpg;
 	uint32_t                        master_hw_idx;
 	uint32_t                        slave_hw_idx;
 	uint32_t                        dual_tfe_irq_mismatch_cnt;
 	struct cam_packet              *packet;
-	uint32_t                        bw_config_version;
-	struct cam_tfe_cdm_user_data    cdm_userdata;
-	struct cam_isp_hw_comp_record  *tfe_bus_comp_grp;
-	bool                            skip_reg_dump_buf_put;
 };
 
 /**
  * struct cam_tfe_hw_mgr - TFE HW Manager
  *
  * @mgr_common:            common data for all HW managers
+ * @tpg_devices:           tpg devices instacnce array. This will be filled by
+ *                         HW manager during the initialization.
  * @csid_devices:          csid device instances array. This will be filled by
  *                         HW manager during the initialization.
  * @tfe_devices:           TFE device instances array. This will be filled by
@@ -185,6 +157,7 @@ struct cam_tfe_hw_mgr_ctx {
  */
 struct cam_tfe_hw_mgr {
 	struct cam_isp_hw_mgr          mgr_common;
+	struct cam_hw_intf            *tpg_devices[CAM_TOP_TPG_HW_NUM_MAX];
 	struct cam_hw_intf            *csid_devices[CAM_TFE_CSID_HW_NUM_MAX];
 	struct cam_isp_hw_intf_data   *tfe_devices[CAM_TFE_HW_NUM_MAX];
 	struct cam_soc_reg_map        *cdm_reg_map[CAM_TFE_HW_NUM_MAX];

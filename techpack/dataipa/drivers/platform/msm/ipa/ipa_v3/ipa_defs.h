@@ -5,7 +5,7 @@
 
 #ifndef _IPA_DEFS_H_
 #define _IPA_DEFS_H_
-#include "ipa.h"
+#include <linux/ipa.h>
 
 /**
  * struct ipa_rt_rule_i - attributes of a routing rule
@@ -30,9 +30,6 @@
  * will be assigned by ipa driver.
  * @close_aggr_irq_mod: close aggregation/coalescing and close GSI
  *  interrupt moderation
- * @ttl_update: bool to indicate whether TTL update is needed or not.
- * @qos_class: QOS classification value.
- * @skip_ingress: bool to skip ingress policing.
  */
 struct ipa_rt_rule_i {
 	enum ipa_client_type dst;
@@ -46,9 +43,6 @@ struct ipa_rt_rule_i {
 	u8 enable_stats;
 	u8 cnt_idx;
 	u8 close_aggr_irq_mod;
-	u8 ttl_update;
-	u8 qos_class;
-	u8 skip_ingress;
 };
 
 /**
@@ -83,8 +77,6 @@ struct ipa_rt_rule_i {
  * will be assigned by ipa driver.
  * @close_aggr_irq_mod: close aggregation/coalescing and close GSI
  *  interrupt moderation
- * @ttl_update: bool to indicate whether TTL update is needed or not.
- * @qos_class: QOS classification value.
  */
 struct ipa_flt_rule_i {
 	u8 retain_hdr;
@@ -103,8 +95,6 @@ struct ipa_flt_rule_i {
 	u8 enable_stats;
 	u8 cnt_idx;
 	u8 close_aggr_irq_mod;
-	u8 ttl_update;
-	u8 qos_class;
 };
 
 #endif /* _IPA_DEFS_H_ */

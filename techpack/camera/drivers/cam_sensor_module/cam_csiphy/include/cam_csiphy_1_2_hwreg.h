@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  */
 
 #ifndef _CAM_CSIPHY_1_2_HWREG_H_
@@ -13,18 +12,13 @@ struct csiphy_reg_parms_t csiphy_v1_2 = {
 	.mipi_csiphy_interrupt_status0_addr = 0x8B0,
 	.mipi_csiphy_interrupt_clear0_addr = 0x858,
 	.mipi_csiphy_glbl_irq_cmd_addr = 0x828,
-	.status_reg_params = NULL,
-	.size_offset_betn_lanes = 0x200,
 	.csiphy_interrupt_status_size = 11,
-	.csiphy_num_common_status_regs = 11,
 	.csiphy_common_array_size = 7,
-	.csiphy_reset_enter_array_size = 5,
-	.csiphy_reset_exit_array_size = 0,
+	.csiphy_reset_array_size = 5,
 	.csiphy_2ph_config_array_size = 18,
 	.csiphy_3ph_config_array_size = 33,
 	.csiphy_2ph_clock_lane = 0x1,
 	.csiphy_2ph_combo_ck_ln = 0x10,
-	.aon_sel_params = NULL,
 };
 
 struct csiphy_reg_t csiphy_common_reg_1_2[] = {
@@ -378,8 +372,6 @@ csiphy_reg_t csiphy_3ph_v1_2_reg[MAX_LANES][MAX_SETTINGS_PER_LANE] = {
 
 struct data_rate_settings_t data_rate_delta_table_1_2 = {
 	.num_data_rate_settings = 3,
-	.min_supported_datarate = 0,
-	.max_supported_datarate = 0,
 	.data_rate_settings = {
 		{
 			/* (2.5 * 10**3 * 2.28) rounded value*/

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 20222 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -23,7 +23,6 @@
 #include "cam_jpeg_hw_mgr_intf.h"
 #include "cam_cpas_api.h"
 #include "cam_debug_util.h"
-#include "cam_common_util.h"
 
 #define CAM_JPEG_HW_IRQ_IS_FRAME_DONE(jpeg_irq_status, hi) \
 	((jpeg_irq_status) & (hi)->int_status.framedone)
@@ -198,24 +197,22 @@ irqreturn_t cam_jpeg_enc_irq(int irq_num, void *data)
 		core_info->jpeg_enc_hw_info->reg_offset.int_clr);
 	spin_unlock(&jpeg_enc_dev->hw_lock);
 
-	CAM_DBG(CAM_JPEG, "irq_num: %d  irq_status: 0x%x , core_state: %d",
+	CAM_DBG(CAM_JPEG, "irq_num %d  irq_status = %x , core_state %d",
 		irq_num, irq_status, core_info->core_state);
 
 	if (CAM_JPEG_HW_IRQ_IS_FRAME_DONE(irq_status, hw_info)) {
 		spin_lock(&jpeg_enc_dev->hw_lock);
 		if (core_info->core_state == CAM_JPEG_ENC_CORE_READY) {
-			CAM_TRACE(CAM_JPEG, "Ctx %lld ENC FrameDone IRQ",
-				core_info->irq_cb.irq_cb_data.private_data);
+			CAM_TRACE(CAM_JPEG, "FrameDone IRQ");
 			encoded_size = cam_io_r_mb(mem_base +
 			core_info->jpeg_enc_hw_info->reg_offset.encode_size);
 			if (core_info->irq_cb.jpeg_hw_mgr_cb) {
 				core_info->irq_cb.jpeg_hw_mgr_cb(irq_status,
 					encoded_size,
-					(void *)&core_info->irq_cb.irq_cb_data);
+					core_info->irq_cb.data);
 			} else {
 				CAM_ERR(CAM_JPEG, "unexpected done, no cb");
 			}
-			cam_cpas_notify_event("JPEG FrameDone", 0);
 		} else {
 			CAM_ERR(CAM_JPEG, "unexpected done irq");
 		}
@@ -238,8 +235,9 @@ irqreturn_t cam_jpeg_enc_irq(int irq_num, void *data)
 			core_info->core_state = CAM_JPEG_ENC_CORE_NOT_READY;
 			complete(&jpeg_enc_dev->hw_complete);
 			if (core_info->irq_cb.jpeg_hw_mgr_cb) {
-				core_info->irq_cb.jpeg_hw_mgr_cb(irq_status, -1,
-					(void *)&core_info->irq_cb.irq_cb_data);
+				core_info->irq_cb.jpeg_hw_mgr_cb(irq_status,
+					-1,
+					core_info->irq_cb.data);
 			}
 		} else {
 			CAM_ERR(CAM_JPEG, "unexpected abort irq");
@@ -255,8 +253,9 @@ irqreturn_t cam_jpeg_enc_irq(int irq_num, void *data)
 			irq_num, irq_status, core_info->core_state);
 
 		if (core_info->irq_cb.jpeg_hw_mgr_cb) {
-			core_info->irq_cb.jpeg_hw_mgr_cb(irq_status, -1,
-				(void *)&core_info->irq_cb.irq_cb_data);
+			core_info->irq_cb.jpeg_hw_mgr_cb(irq_status,
+				-1,
+				core_info->irq_cb.data);
 		}
 		spin_unlock(&jpeg_enc_dev->hw_lock);
 	}
@@ -314,9 +313,8 @@ int cam_jpeg_enc_reset_hw(void *data,
 	cam_io_w_mb(hw_info->reg_val.reset_cmd,
 		mem_base + hw_info->reg_offset.reset_cmd);
 
-	rem_jiffies = cam_common_wait_for_completion_timeout(
-			&jpeg_enc_dev->hw_complete,
-			CAM_JPEG_ENC_RESET_TIMEOUT);
+	rem_jiffies = wait_for_completion_timeout(&jpeg_enc_dev->hw_complete,
+		CAM_JPEG_ENC_RESET_TIMEOUT);
 	if (!rem_jiffies) {
 		CAM_ERR(CAM_JPEG, "error Reset Timeout");
 		core_info->core_state = CAM_JPEG_ENC_CORE_NOT_READY;
@@ -410,9 +408,8 @@ int cam_jpeg_enc_stop_hw(void *data,
 	cam_io_w_mb(hw_info->reg_val.hw_cmd_stop,
 		mem_base + hw_info->reg_offset.hw_cmd);
 
-	rem_jiffies = cam_common_wait_for_completion_timeout(
-			&jpeg_enc_dev->hw_complete,
-			CAM_JPEG_ENC_RESET_TIMEOUT);
+	rem_jiffies = wait_for_completion_timeout(&jpeg_enc_dev->hw_complete,
+		CAM_JPEG_ENC_RESET_TIMEOUT);
 	if (!rem_jiffies) {
 		CAM_ERR(CAM_JPEG, "error Reset Timeout");
 		core_info->core_state = CAM_JPEG_ENC_CORE_NOT_READY;
@@ -494,32 +491,6 @@ int cam_jpeg_enc_hw_dump(
 		sizeof(struct cam_jpeg_hw_dump_header);
 	CAM_DBG(CAM_JPEG, "offset %zu", dump_args->offset);
 
-	return 0;
-}
-
-static int  cam_jpeg_enc_mini_dump(struct cam_hw_info *dev, void *args) {
-
-	struct cam_jpeg_mini_dump_core_info *md;
-	struct cam_jpeg_enc_device_hw_info   *hw_info;
-	struct cam_jpeg_enc_device_core_info *core_info;
-
-	if (!dev || !args) {
-		CAM_ERR(CAM_JPEG, "Invalid params priv %pK args %pK", dev, args);
-		return -EINVAL;
-	}
-
-	core_info = (struct cam_jpeg_enc_device_core_info *)dev->core_info;
-	hw_info = core_info->jpeg_enc_hw_info;
-	md = (struct cam_jpeg_mini_dump_core_info *)args;
-
-	md->framedone = hw_info->int_status.framedone;
-	md->resetdone = hw_info->int_status.resetdone;
-	md->iserror = hw_info->int_status.iserror;
-	md->stopdone = hw_info->int_status.stopdone;
-	md->open_count = dev->open_count;
-	md->hw_state = dev->hw_state;
-	md->ref_count = core_info->ref_count;
-	md->core_state = core_info->core_state;
 	return 0;
 }
 
@@ -660,11 +631,6 @@ int cam_jpeg_enc_config_cmanoc_hw_misr(struct cam_jpeg_enc_device_hw_info *hw_in
 	uint32_t                             *camnoc_misr_test = NULL;
 	int val = 0;
 
-	if (!hw_info->camnoc_misr_support) {
-		CAM_DBG(CAM_JPEG, "camnoc misr is not supported");
-		return 0;
-	}
-
 	enc_mem_base = soc_info->reg_map[0].mem_base;
 	camnoc_mem_base = soc_info->reg_map[1].mem_base;
 	if (!camnoc_mem_base) {
@@ -745,26 +711,19 @@ int cam_jpeg_enc_process_cmd(void *device_priv, uint32_t cmd_type,
 	case CAM_JPEG_CMD_SET_IRQ_CB:
 	{
 		struct cam_jpeg_set_irq_cb *irq_cb = cmd_args;
-		struct cam_jpeg_irq_cb_data *irq_cb_data;
 
 		if (!cmd_args) {
 			CAM_ERR(CAM_JPEG, "cmd args NULL");
 			return -EINVAL;
 		}
-
-		irq_cb_data = &irq_cb->irq_cb_data;
-		spin_lock(&jpeg_enc_dev->hw_lock);
-
 		if (irq_cb->b_set_cb) {
-			core_info->irq_cb.jpeg_hw_mgr_cb = irq_cb->jpeg_hw_mgr_cb;
-			core_info->irq_cb.irq_cb_data.private_data = irq_cb_data->private_data;
-			core_info->irq_cb.irq_cb_data.jpeg_req = irq_cb_data->jpeg_req;
+			core_info->irq_cb.jpeg_hw_mgr_cb =
+				irq_cb->jpeg_hw_mgr_cb;
+			core_info->irq_cb.data = irq_cb->data;
 		} else {
 			core_info->irq_cb.jpeg_hw_mgr_cb = NULL;
-			core_info->irq_cb.irq_cb_data.private_data = NULL;
-			core_info->irq_cb.irq_cb_data.jpeg_req = NULL;
+			core_info->irq_cb.data = NULL;
 		}
-		spin_unlock(&jpeg_enc_dev->hw_lock);
 		rc = 0;
 		break;
 	}
@@ -815,11 +774,6 @@ int cam_jpeg_enc_process_cmd(void *device_priv, uint32_t cmd_type,
 		}
 
 		break;
-	case CAM_JPEG_CMD_MINI_DUMP:
-	{
-		rc = cam_jpeg_enc_mini_dump(jpeg_enc_dev, cmd_args);
-		break;
-	}
 	case CAM_JPEG_CMD_CONFIG_HW_MISR:
 	{
 		if (hw_info->camnoc_misr_support)

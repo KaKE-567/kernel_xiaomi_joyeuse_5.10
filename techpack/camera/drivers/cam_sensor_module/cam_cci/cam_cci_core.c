@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -48,11 +47,11 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 	if (!cci_dev->cci_master_info[master].status)
 		reinit_completion(&cci_dev->cci_master_info[master]
 			.reset_complete);
-	if (!cam_common_wait_for_completion_timeout(
+	if (!wait_for_completion_timeout(
 		&cci_dev->cci_master_info[master].reset_complete,
 		CCI_TIMEOUT)) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d wait timeout for reset complete",
+			"wait timeout for reset complete for cci:%d master: %d",
 			cci_dev->soc_info.index, master);
 
 		/* Set reset pending flag to true */
@@ -68,12 +67,12 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 				base + CCI_RESET_CMD_ADDR);
 
 		/* wait for reset done irq */
-		if (!cam_common_wait_for_completion_timeout(
+		if (!wait_for_completion_timeout(
 			&cci_dev->cci_master_info[master].reset_complete,
 			CCI_TIMEOUT)) {
 			rc = -EINVAL;
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d Retry:: wait timeout for reset complete",
+				"Retry:: wait timeout for reset complete for cci: %d master: %d",
 				cci_dev->soc_info.index, master);
 		}
 		cci_dev->cci_master_info[master].status = 0;
@@ -81,7 +80,7 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 
 	if (!rc)
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d Success: Reset complete",
+			"Success: Reset complete: for cci: %d master: %d",
 			cci_dev->soc_info.index, master);
 }
 
@@ -100,9 +99,8 @@ static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 
 	read_val = cam_io_r_mb(base +
 		CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR + reg_offset);
-	CAM_DBG(CAM_CCI,
-		"CCI%d_I2C_M%d_Q%d_CUR_WORD_CNT_ADDR %d len %d max %d",
-		cci_dev->soc_info.index, master, queue, read_val, len,
+	CAM_DBG(CAM_CCI, "CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR %d len %d max %d",
+		read_val, len,
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size);
 	if ((read_val + len + 1) >
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size) {
@@ -112,8 +110,7 @@ static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 		uint32_t report_val = CCI_I2C_REPORT_CMD | (1 << 8) |
 			(1 << 9) | (report_id << 4);
 
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_REPORT_CMD",
-			cci_dev->soc_info.index, master, queue);
+		CAM_DBG(CAM_CCI, "CCI_I2C_REPORT_CMD");
 		cam_io_w_mb(report_val,
 			base + CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 			reg_offset);
@@ -123,12 +120,12 @@ static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 			cci_dev->cci_i2c_queue_info[master][queue].report_id = 0;
 
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d_EXEC_WORD_CNT_ADDR %d",
-			cci_dev->soc_info.index, master, queue, read_val);
+			"CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR %d, queue: %d",
+			read_val, queue);
 		cam_io_w_mb(read_val, base +
 			CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR + reg_offset);
 		reg_val = 1 << ((master * 2) + queue);
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_START_ADDR", cci_dev->soc_info.index, master, queue);
+		CAM_DBG(CAM_CCI, "CCI_QUEUE_START_ADDR");
 		spin_lock_irqsave(
 			&cci_dev->cci_master_info[master].lock_q[queue], flags);
 		atomic_set(
@@ -138,19 +135,19 @@ static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 		atomic_set(&cci_dev->cci_master_info[master].q_free[queue], 1);
 		spin_unlock_irqrestore(
 			&cci_dev->cci_master_info[master].lock_q[queue], flags);
-		if (!cam_common_wait_for_completion_timeout(
+		if (!wait_for_completion_timeout(
 			&cci_dev->cci_master_info[master].report_q[queue],
 			CCI_TIMEOUT)) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d wait timeout, rc:%d",
+				"Wait timeout cci: %d, Master:%d, report_q: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			cam_cci_flush_queue(cci_dev, master);
 			return -EINVAL;
 		}
 		rc = cci_dev->cci_master_info[master].status;
 		if (rc < 0) {
-			CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d is in error state",
-				cci_dev->soc_info.index, master, queue);
+			CAM_ERR(CAM_CCI, "cci: %d is in error state",
+				cci_dev->soc_info.index);
 			cci_dev->cci_master_info[master].status = 0;
 		}
 	}
@@ -179,12 +176,11 @@ static int32_t cam_cci_write_i2c_queue(struct cci_device *cci_dev,
 	rc = cam_cci_validate_queue(cci_dev, 1, master, queue);
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to validate:: rc: %d",
+			"Failed to validate:: cci: %d, Master: %d, Queue:%d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		return rc;
 	}
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_LOAD_DATA_ADDR:val 0x%x:0x%x ",
-		cci_dev->soc_info.index, master, queue,
+	CAM_DBG(CAM_CCI, "CCI_I2C_M0_Q0_LOAD_DATA_ADDR:val 0x%x:0x%x",
 		CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 		reg_offset, val);
 	cam_io_w_mb(val, base + CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
@@ -220,16 +216,15 @@ void cam_cci_dump_registers(struct cci_device *cci_dev,
 	if (!(dump_en & CAM_CCI_NACK_DUMP_EN) &&
 		!(dump_en & CAM_CCI_TIMEOUT_DUMP_EN)) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Nack and Timeout dump is not enabled",
-			cci_dev->soc_info.index, master, queue);
+			"Nack and Timeout dump is not enabled");
 		return;
 	}
 
-	CAM_INFO(CAM_CCI, "**** CCI%d_I2C_M%d_Q%d register dump ****",
-		cci_dev->soc_info.index, master, queue);
+	CAM_INFO(CAM_CCI, "**** CCI:%d register dump ****",
+		cci_dev->soc_info.index);
 
 	/* CCI Top Registers */
-	CAM_INFO(CAM_CCI, "**** CCI TOP Registers ****");
+	CAM_INFO(CAM_CCI, "****CCI TOP Registers ****");
 	for (i = 0; i < DEBUG_TOP_REG_COUNT; i++) {
 		reg_offset = DEBUG_TOP_REG_START + i * 4;
 		read_val = cam_io_r_mb(base + reg_offset);
@@ -238,8 +233,8 @@ void cam_cci_dump_registers(struct cci_device *cci_dev,
 	}
 
 	/* CCI Master registers */
-	CAM_INFO(CAM_CCI, "**** CCI%d_I2C_M%d Registers ****",
-		cci_dev->soc_info.index, master);
+	CAM_INFO(CAM_CCI, "****CCI MASTER %d Registers ****",
+		master);
 	for (i = 0; i < DEBUG_MASTER_REG_COUNT; i++) {
 		if ((i * 4) == 0x18)
 			continue;
@@ -251,8 +246,8 @@ void cam_cci_dump_registers(struct cci_device *cci_dev,
 	}
 
 	/* CCI Master Queue registers */
-	CAM_INFO(CAM_CCI, " **** CCI%d_I2C_M%d_Q%d Registers ****",
-		cci_dev->soc_info.index, master, queue);
+	CAM_INFO(CAM_CCI, " **** CCI MASTER%d QUEUE%d Registers ****",
+		master, queue);
 	for (i = 0; i < DEBUG_MASTER_QUEUE_REG_COUNT; i++) {
 		reg_offset = DEBUG_MASTER_QUEUE_REG_START +  master*0x200 +
 			queue*0x100 + i * 4;
@@ -262,7 +257,7 @@ void cam_cci_dump_registers(struct cci_device *cci_dev,
 	}
 
 	/* CCI Interrupt registers */
-	CAM_INFO(CAM_CCI, " ****CCI Interrupt Registers****");
+	CAM_INFO(CAM_CCI, " ****CCI Interrupt Registers ****");
 	for (i = 0; i < DEBUG_INTR_REG_COUNT; i++) {
 		reg_offset = DEBUG_INTR_REG_START + i * 4;
 		read_val = cam_io_r_mb(base + reg_offset);
@@ -283,27 +278,23 @@ static uint32_t cam_cci_wait(struct cci_device *cci_dev,
 		return -EINVAL;
 	}
 
-	if (!cam_common_wait_for_completion_timeout(
+	if (!wait_for_completion_timeout(
 		&cci_dev->cci_master_info[master].report_q[queue],
 		CCI_TIMEOUT)) {
 		cam_cci_dump_registers(cci_dev, master, queue);
 
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d wait timeout, rc: %d",
+			"wait timeout for cci:%d, Maser:%d, Queue:%d, rc=%d",
 			cci_dev->soc_info.index, master, queue, rc);
 		rc = -ETIMEDOUT;
 		cam_cci_flush_queue(cci_dev, master);
-		CAM_INFO(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d dump register after reset",
-			cci_dev->soc_info.index, master, queue);
-		cam_cci_dump_registers(cci_dev, master, queue);
 		return rc;
 	}
 
 	rc = cci_dev->cci_master_info[master].status;
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q% is in error state",
-			cci_dev->soc_info.index, master, queue);
+		CAM_ERR(CAM_CCI, "cci: %d is in error state",
+			cci_dev->soc_info.index);
 		cci_dev->cci_master_info[master].status = 0;
 		return rc;
 	}
@@ -327,9 +318,8 @@ static void cam_cci_load_report_cmd(struct cci_device *cci_dev,
 	uint32_t report_val = CCI_I2C_REPORT_CMD | (1 << 8) |
 		(1 << 9) | (report_id << 4);
 
-	CAM_DBG(CAM_CCI,
-		"CCI%d_I2C_M%d_Q%d_REPORT_CMD curr_w_cnt: %d report_id %d",
-		cci_dev->soc_info.index, master, queue, read_val, report_id);
+	CAM_DBG(CAM_CCI, "CCI_I2C_REPORT_CMD curr_w_cnt: %d report_id %d",
+		read_val, report_id);
 	cam_io_w_mb(report_val,
 		base + CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 		reg_offset);
@@ -339,8 +329,7 @@ static void cam_cci_load_report_cmd(struct cci_device *cci_dev,
 	if (cci_dev->cci_i2c_queue_info[master][queue].report_id == REPORT_IDSIZE)
 		cci_dev->cci_i2c_queue_info[master][queue].report_id = 0;
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_EXEC_WORD_CNT_ADDR %d",
-		cci_dev->soc_info.index, master, queue, read_val);
+	CAM_DBG(CAM_CCI, "CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR %d", read_val);
 	cam_io_w_mb(read_val, base +
 		CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR + reg_offset);
 }
@@ -383,14 +372,14 @@ static int32_t cam_cci_transfer_end(struct cci_device *cci_dev,
 		rc = cam_cci_lock_queue(cci_dev, master, queue, 0);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed to lock for rc: %d",
+				"Failed to lock for cci: %d, master: %d, queue: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
 		rc = cam_cci_wait_report_cmd(cci_dev, master, queue);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed for wait_report_cmd for rc: %d",
+				"Failed for wait_report_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
@@ -403,21 +392,21 @@ static int32_t cam_cci_transfer_end(struct cci_device *cci_dev,
 		rc = cam_cci_wait(cci_dev, master, queue);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed with cci_wait for rc: %d",
+				"Failed with cci_wait for cci: %d, master: %d, queue: %d, rc %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
 		rc = cam_cci_lock_queue(cci_dev, master, queue, 0);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed to lock_queue for rc: %d",
+				"Failed to lock_queue for cci: %d, master: %d, queue: %d, rc %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
 		rc = cam_cci_wait_report_cmd(cci_dev, master, queue);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed in wait_report_cmd for rc: %d",
+				"Failed in wait_report_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
@@ -438,8 +427,7 @@ static int32_t cam_cci_get_queue_free_size(struct cci_device *cci_dev,
 
 	read_val = cam_io_r_mb(base +
 		CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR + reg_offset);
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_CUR_WORD_CNT_ADDR %d max %d",
-		cci_dev->soc_info.index, master, queue, read_val,
+	CAM_DBG(CAM_CCI, "CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR %d max %d", read_val,
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size);
 	return ((cci_dev->cci_i2c_queue_info[master][queue].max_queue_size) -
 			read_val);
@@ -455,12 +443,9 @@ static void cam_cci_process_half_q(struct cci_device *cci_dev,
 	void __iomem *base = soc_info->reg_map[0].mem_base;
 	uint32_t reg_val = 1 << ((master * 2) + queue);
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d ENTER", cci_dev->soc_info.index, master, queue);
-
 	spin_lock_irqsave(&cci_dev->cci_master_info[master].lock_q[queue],
 		flags);
 	if (atomic_read(&cci_dev->cci_master_info[master].q_free[queue]) == 0) {
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d is free", cci_dev->soc_info.index, master, queue);
 		cam_cci_load_report_cmd(cci_dev, master, queue);
 		atomic_set(&cci_dev->cci_master_info[master].q_free[queue], 1);
 		cam_io_w_mb(reg_val, base +
@@ -477,7 +462,7 @@ static int32_t cam_cci_process_full_q(struct cci_device *cci_dev,
 	int32_t rc = 0;
 	unsigned long flags;
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d ENTER", cci_dev->soc_info.index, master, queue);
+
 	spin_lock_irqsave(&cci_dev->cci_master_info[master].lock_q[queue],
 		flags);
 	if (atomic_read(&cci_dev->cci_master_info[master].q_free[queue]) == 1) {
@@ -486,28 +471,24 @@ static int32_t cam_cci_process_full_q(struct cci_device *cci_dev,
 			1);
 		spin_unlock_irqrestore(
 			&cci_dev->cci_master_info[master].lock_q[queue], flags);
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d is set to 1", cci_dev->soc_info.index, master, queue);
 		rc = cam_cci_wait(cci_dev, master, queue);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d cci_wait failed for rc: %d",
+				"cci_wait failed for cci: %d, master: %d, queue: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
 	} else {
 		spin_unlock_irqrestore(
 			&cci_dev->cci_master_info[master].lock_q[queue], flags);
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d is set to 0", cci_dev->soc_info.index, master, queue);
 		rc = cam_cci_wait_report_cmd(cci_dev, master, queue);
 		if (rc < 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Failed in wait_report for rc: %d",
+				"Failed in wait_report for cci: %d, master: %d, queue: %d, rc: %d",
 				cci_dev->soc_info.index, master, queue, rc);
 			return rc;
 		}
 	}
-
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d EXIT", cci_dev->soc_info.index, master, queue);
 
 	return rc;
 }
@@ -649,8 +630,7 @@ static int32_t cam_cci_set_clk_param(struct cci_device *cci_dev,
 		&cci_dev->cci_master_info[master];
 
 	if ((i2c_freq_mode >= I2C_MAX_MODES) || (i2c_freq_mode < 0)) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d invalid i2c_freq_mode = %d",
-			cci_dev->soc_info.index, master, i2c_freq_mode);
+		CAM_ERR(CAM_CCI, "invalid i2c_freq_mode = %d", i2c_freq_mode);
 		return -EINVAL;
 	}
 	/*
@@ -661,23 +641,23 @@ static int32_t cam_cci_set_clk_param(struct cci_device *cci_dev,
 	 */
 	mutex_lock(&cci_master->mutex);
 	if (i2c_freq_mode == cci_dev->i2c_freq_mode[master]) {
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d, curr_freq: %d", cci_dev->soc_info.index, master,
+		CAM_DBG(CAM_CCI, "Master: %d, curr_freq: %d", master,
 			i2c_freq_mode);
-		mutex_lock(&cci_master->freq_cnt_lock);
+		spin_lock(&cci_master->freq_cnt_lock);
 		if (cci_master->freq_ref_cnt == 0)
 			down(&cci_master->master_sem);
 		cci_master->freq_ref_cnt++;
-		mutex_unlock(&cci_master->freq_cnt_lock);
+		spin_unlock(&cci_master->freq_cnt_lock);
 		mutex_unlock(&cci_master->mutex);
 		return 0;
 	}
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d, curr_freq: %d, req_freq: %d",
-		cci_dev->soc_info.index, master, cci_dev->i2c_freq_mode[master], i2c_freq_mode);
+	CAM_DBG(CAM_CCI, "Master: %d, curr_freq: %d, req_freq: %d",
+		master, cci_dev->i2c_freq_mode[master], i2c_freq_mode);
 	down(&cci_master->master_sem);
 
-	mutex_lock(&cci_master->freq_cnt_lock);
+	spin_lock(&cci_master->freq_cnt_lock);
 	cci_master->freq_ref_cnt++;
-	mutex_unlock(&cci_master->freq_cnt_lock);
+	spin_unlock(&cci_master->freq_cnt_lock);
 
 	clk_params = &cci_dev->cci_clk_params[i2c_freq_mode];
 
@@ -736,31 +716,29 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 		&cci_dev->soc_info;
 	void __iomem *base = soc_info->reg_map[0].mem_base;
 	unsigned long flags;
-	uint8_t next_position = i2c_msg->data_type;
 
 	if (i2c_cmd == NULL) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Failed: i2c cmd is NULL",
-			cci_dev->soc_info.index, master, queue);
+		CAM_ERR(CAM_CCI, "Failed: i2c cmd is NULL");
 		return -EINVAL;
 	}
 
 	if ((!cmd_size) || (cmd_size > CCI_I2C_MAX_WRITE)) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d failed: invalid cmd_size %d",
-			cci_dev->soc_info.index, master, queue, cmd_size);
+		CAM_ERR(CAM_CCI, "failed: invalid cmd_size %d",
+			cmd_size);
 		return -EINVAL;
 	}
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d addr type %d data type %d cmd_size %d",
-		cci_dev->soc_info.index, master, queue, i2c_msg->addr_type, i2c_msg->data_type, cmd_size);
+	CAM_DBG(CAM_CCI, "addr type %d data type %d cmd_size %d",
+		i2c_msg->addr_type, i2c_msg->data_type, cmd_size);
 
 	if (i2c_msg->addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d failed: invalid addr_type 0x%X",
-			cci_dev->soc_info.index, master, queue, i2c_msg->addr_type);
+		CAM_ERR(CAM_CCI, "failed: invalid addr_type 0x%X",
+			i2c_msg->addr_type);
 		return -EINVAL;
 	}
 	if (i2c_msg->data_type >= CAMERA_SENSOR_I2C_TYPE_MAX) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d failed: invalid data_type 0x%X",
-			cci_dev->soc_info.index, master, queue, i2c_msg->data_type);
+		CAM_ERR(CAM_CCI, "failed: invalid data_type 0x%X",
+			i2c_msg->data_type);
 		return -EINVAL;
 	}
 	reg_offset = master * 0x200 + queue * 0x100;
@@ -774,8 +752,8 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 		c_ctrl->cci_info->retries << 16 |
 		c_ctrl->cci_info->id_map << 18;
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d_LOAD_DATA_ADDR:val 0x%x:0x%x",
-		cci_dev->soc_info.index, master, queue, CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
+	CAM_DBG(CAM_CCI, "CCI_I2C_M0_Q0_LOAD_DATA_ADDR:val 0x%x:0x%x",
+		CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 		reg_offset, val);
 	cam_io_w_mb(val, base + CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 		reg_offset);
@@ -789,11 +767,10 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 	max_queue_size =
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size;
 
-	if ((c_ctrl->cmd == MSM_CCI_I2C_WRITE_SEQ) ||
-		(c_ctrl->cmd == MSM_CCI_I2C_WRITE_BURST))
+	if (c_ctrl->cmd == MSM_CCI_I2C_WRITE_SEQ)
 		queue_size = max_queue_size;
 	else
-		queue_size = max_queue_size / 2;
+		queue_size = max_queue_size/2;
 	reg_addr = i2c_cmd->reg_addr;
 
 	if (sync_en == MSM_SYNC_ENABLE && cci_dev->valid_sync &&
@@ -808,7 +785,7 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 	rc = cam_cci_lock_queue(cci_dev, master, queue, 1);
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to lock_queue for rc: %d",
+			"Failed to lock_queue for cci: %d, Master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		return rc;
 	}
@@ -820,15 +797,14 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 			i2c_cmd, &pack);
 		if (len <= 0) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Calculate command len failed, len: %d",
-				cci_dev->soc_info.index, master, queue, len);
+				"Calculate comamnd len failed, len:%d", len);
 			return -EINVAL;
 		}
 
 		read_val = cam_io_r_mb(base +
 			CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR + reg_offset);
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d CUR_WORD_CNT_ADDR %d len %d max %d",
-			cci_dev->soc_info.index, master, queue, read_val, len, max_queue_size);
+		CAM_DBG(CAM_CCI, "CUR_WORD_CNT_ADDR %d len %d max %d",
+			read_val, len, max_queue_size);
 		/* + 1 - space alocation for Report CMD */
 		if ((read_val + len + 1) > queue_size) {
 			if ((read_val + len + 1) > max_queue_size) {
@@ -836,8 +812,8 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 					master, queue);
 				if (rc < 0) {
 					CAM_ERR(CAM_CCI,
-						"CCI%d_I2C_M%d_Q%d Failed to process full queue rc: %d",
-						cci_dev->soc_info.index, master, queue, rc);
+						"Failed to process full queue rc: %d",
+						rc);
 					return rc;
 				}
 				continue;
@@ -845,8 +821,8 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 			cam_cci_process_half_q(cci_dev, master, queue);
 		}
 
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d cmd_size %d addr 0x%x data 0x%x",
-			cci_dev->soc_info.index, master, queue, cmd_size, i2c_cmd->reg_addr, i2c_cmd->reg_data);
+		CAM_DBG(CAM_CCI, "cmd_size %d addr 0x%x data 0x%x",
+			cmd_size, i2c_cmd->reg_addr, i2c_cmd->reg_data);
 		delay = i2c_cmd->delay;
 		i = 0;
 		data[i++] = CCI_I2C_WRITE_CMD;
@@ -881,62 +857,39 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 				if (c_ctrl->cmd == MSM_CCI_I2C_WRITE_SEQ)
 					reg_addr++;
 			} else {
-				if (i <= cci_dev->payload_size) {
+				if ((i + 1) <= cci_dev->payload_size) {
 					switch (i2c_msg->data_type) {
 					case CAMERA_SENSOR_I2C_TYPE_DWORD:
-						if (next_position >= i2c_msg->data_type)
-							data[i++] = (i2c_cmd->reg_data &
-								0xFF000000) >> 24;
-						if ((i-1) == MSM_CCI_WRITE_DATA_PAYLOAD_SIZE_11) {
-							next_position = CAMERA_SENSOR_I2C_TYPE_3B;
-							break;
-						}
-						fallthrough;
+						data[i++] = (i2c_cmd->reg_data &
+							0xFF000000) >> 24;
+						/* fallthrough */
 					case CAMERA_SENSOR_I2C_TYPE_3B:
-						if (next_position >= i2c_msg->data_type)
-							data[i++] = (i2c_cmd->reg_data &
-								0x00FF0000) >> 16;
-						if ((i-1) == MSM_CCI_WRITE_DATA_PAYLOAD_SIZE_11) {
-							next_position = CAMERA_SENSOR_I2C_TYPE_WORD;
-							break;
-						}
-						fallthrough;
+						data[i++] = (i2c_cmd->reg_data &
+							0x00FF0000) >> 16;
+						/* fallthrough */
 					case CAMERA_SENSOR_I2C_TYPE_WORD:
-						if (next_position >= i2c_msg->data_type)
-							data[i++] = (i2c_cmd->reg_data &
-								0x0000FF00) >> 8;
-						if ((i-1) == MSM_CCI_WRITE_DATA_PAYLOAD_SIZE_11) {
-							next_position = CAMERA_SENSOR_I2C_TYPE_BYTE;
-							break;
-						}
-						fallthrough;
+						data[i++] = (i2c_cmd->reg_data &
+							0x0000FF00) >> 8;
+						/* fallthrough */
 					case CAMERA_SENSOR_I2C_TYPE_BYTE:
 						data[i++] = i2c_cmd->reg_data &
 							0x000000FF;
-						if ((i-1) == MSM_CCI_WRITE_DATA_PAYLOAD_SIZE_11) {
-							next_position = i2c_msg->data_type;
-							break;
-						}
-						next_position = i2c_msg->data_type;
 						break;
 					default:
 						CAM_ERR(CAM_CCI,
-							"CCI%d_I2C_M%d_Q%d invalid data type: %d",
-							cci_dev->soc_info.index, master, queue,
+							"invalid data type: %d",
 							i2c_msg->data_type);
 						return -EINVAL;
 					}
 
-					if (c_ctrl->cmd == MSM_CCI_I2C_WRITE_SEQ)
-						reg_addr += i2c_msg->data_type;
+					if (c_ctrl->cmd ==
+						MSM_CCI_I2C_WRITE_SEQ)
+						reg_addr++;
 				} else
 					break;
 			}
-			/* move to next cmd while all reg data bytes are filled */
-			if (next_position == i2c_msg->data_type) {
-				i2c_cmd++;
-				--cmd_size;
-			}
+			i2c_cmd++;
+			--cmd_size;
 		} while (((c_ctrl->cmd == MSM_CCI_I2C_WRITE_SEQ ||
 			c_ctrl->cmd == MSM_CCI_I2C_WRITE_BURST) || pack--) &&
 				(cmd_size > 0) && (i <= cci_dev->payload_size));
@@ -962,18 +915,16 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 			for (j = 0; (j < 4 && k < i); j++)
 				cmd |= (data[k++] << (j * 8));
 			CAM_DBG(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d LOAD_DATA_ADDR 0x%x, len:%d, cnt: %d",
-				cci_dev->soc_info.index, master, queue, cmd, len, read_val);
+				"LOAD_DATA_ADDR 0x%x, q: %d, len:%d, cnt: %d",
+				cmd, queue, len, read_val);
 			cam_io_w_mb(cmd, base +
 				CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 				master * 0x200 + queue * 0x100);
 
 			read_val += 1;
-
+			cam_io_w_mb(read_val, base +
+				CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR + reg_offset);
 		}
-
-		cam_io_w_mb(read_val, base +
-			CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR + reg_offset);
 
 		if ((delay > 0) && (delay < CCI_MAX_DELAY) &&
 			en_seq_write == 0) {
@@ -982,8 +933,7 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 			cmd <<= 4;
 			cmd |= CCI_I2C_WAIT_CMD;
 			CAM_DBG(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d_LOAD_DATA_ADDR 0x%x",
-				cci_dev->soc_info.index, master, queue, cmd);
+				"CCI_I2C_M0_Q0_LOAD_DATA_ADDR 0x%x", cmd);
 			cam_io_w_mb(cmd, base +
 				CCI_I2C_M0_Q0_LOAD_DATA_ADDR +
 				master * 0x200 + queue * 0x100);
@@ -995,8 +945,8 @@ static int32_t cam_cci_data_queue(struct cci_device *cci_dev,
 
 	rc = cam_cci_transfer_end(cci_dev, master, queue);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Slave: 0x%x failed rc %d",
-			cci_dev->soc_info.index, master, queue, (c_ctrl->cci_info->sid << 1), rc);
+		CAM_ERR(CAM_CCI, "Slave: 0x%x failed rc %d",
+			(c_ctrl->cci_info->sid << 1), rc);
 		return rc;
 	}
 
@@ -1024,16 +974,14 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 
 	if (c_ctrl->cci_info->cci_i2c_master >= MASTER_MAX
 		|| c_ctrl->cci_info->cci_i2c_master < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Invalid I2C master addr",
-			cci_dev->soc_info.index, master, queue);
+		CAM_ERR(CAM_CCI, "Invalid I2C master addr");
 		return -EINVAL;
 	}
 
 	/* Set the I2C Frequency */
 	rc = cam_cci_set_clk_param(cci_dev, c_ctrl);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d cam_cci_set_clk_param failed rc: %d",
-			cci_dev->soc_info.index, master, queue, rc);
+		CAM_ERR(CAM_CCI, "cam_cci_set_clk_param failed rc = %d", rc);
 		return rc;
 	}
 
@@ -1053,33 +1001,31 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size - 1,
 		master, queue);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Initial validataion failed rc:%d",
-			cci_dev->soc_info.index, master, queue, rc);
+		CAM_ERR(CAM_CCI, "Initial validataion failed rc:%d", rc);
 		goto rel_mutex_q;
 	}
 
 	if (c_ctrl->cci_info->retries > CCI_I2C_READ_MAX_RETRIES) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Invalid read retries info retries from slave: %d, max retries: %d",
-			cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
+			"Invalid read retries info retries from slave: %d, max retries : %d",
+			c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
 		goto rel_mutex_q;
 	}
 
 	if (read_cfg->data == NULL) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Data ptr is NULL",
-			cci_dev->soc_info.index, master, queue);
+		CAM_ERR(CAM_CCI, "Data ptr is NULL");
 		goto rel_mutex_q;
 	}
 
 	if (read_cfg->addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d failed : Invalid addr type: %u",
-			cci_dev->soc_info.index, master, queue, read_cfg->addr_type);
+		CAM_ERR(CAM_CCI, "failed : Invalid addr type: %u",
+			read_cfg->addr_type);
 		rc = -EINVAL;
 		goto rel_mutex_q;
 	}
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d set param sid 0x%x retries %d id_map %d",
-		cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
+	CAM_DBG(CAM_CCI, "set param sid 0x%x retries %d id_map %d",
+		c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
 		c_ctrl->cci_info->id_map);
 	val = CCI_I2C_SET_PARAM_CMD | c_ctrl->cci_info->sid << 4 |
 		c_ctrl->cci_info->retries << 16 |
@@ -1087,7 +1033,7 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write param_cmd for rc: %d",
+			"Failed to write param_cmd for cci: %d, master:%d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1096,7 +1042,7 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d failed to write lock_cmd for rc: %d",
+			"failed to write lock_cmd for cci: %d, master:%d, queue:%d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1110,7 +1056,7 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write disable cmd for rc: %d",
+			"Failed to write disable cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1119,7 +1065,7 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write read_cmd for rc: %d",
+			"Failed to write read_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1128,15 +1074,14 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write unlock_cmd for rc: %d",
+			"Failed to write unlock_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
 
 	val = cam_io_r_mb(base + CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR
 			+ master * 0x200 + queue * 0x100);
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d cur word cnt 0x%x",
-		cci_dev->soc_info.index, master, queue, val);
+	CAM_DBG(CAM_CCI, "cur word cnt 0x%x", val);
 	cam_io_w_mb(val, base + CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR
 			+ master * 0x200 + queue * 0x100);
 
@@ -1144,11 +1089,10 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 	cam_io_w_mb(val, base + CCI_QUEUE_START_ADDR);
 
 	exp_words = ((read_cfg->num_byte / 4) + 1);
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d waiting for threshold [exp_words %d]",
-		cci_dev->soc_info.index, master, queue, exp_words);
+	CAM_DBG(CAM_CCI, "waiting for threshold [exp_words %d]", exp_words);
 
 	while (total_read_words != exp_words) {
-		rem_jiffies = cam_common_wait_for_completion_timeout(
+		rem_jiffies = wait_for_completion_timeout(
 			&cci_dev->cci_master_info[master].th_complete,
 			CCI_TIMEOUT);
 		if (!rem_jiffies) {
@@ -1157,8 +1101,8 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 				CCI_I2C_M0_READ_BUF_LEVEL_ADDR +
 				master * 0x100);
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d wait timeout for th_complete, FIFO buf_lvl:0x%x, rc: %d",
-				cci_dev->soc_info.index, master, queue, val, rc);
+				"wait timeout for th_complete cci: %d, master: %d, FIFO buf_lvl:0x%x, rc: %d",
+				cci_dev->soc_info.index, master, val, rc);
 			cam_cci_dump_registers(cci_dev, master, queue);
 
 			cam_cci_flush_queue(cci_dev, master);
@@ -1167,60 +1111,57 @@ static int32_t cam_cci_burst_read(struct v4l2_subdev *sd,
 
 		if (cci_dev->cci_master_info[master].status) {
 			CAM_ERR(CAM_CCI,
-				"CCI%d_I2C_M%d_Q%d Error with Slave: 0x%x",
-				cci_dev->soc_info.index, master, queue, (c_ctrl->cci_info->sid << 1));
+				"Error with Slave: 0x%x on cci_dev: %d, master: %d",
+				(c_ctrl->cci_info->sid << 1),
+				cci_dev->soc_info.index, master);
 			rc = -EINVAL;
 			cci_dev->cci_master_info[master].status = 0;
 			goto rel_mutex_q;
 		}
 
-		read_words = cam_io_r_mb(base +
-			CCI_I2C_M0_READ_BUF_LEVEL_ADDR + master * 0x100);
-		if (read_words <= 0) {
-			CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d FIFO Buffer lvl is 0",
-				cci_dev->soc_info.index, master, queue);
-			goto enable_irq;
-		}
-
-read_again:
-		j++;
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d Iteration: %u read_words %d",
-			cci_dev->soc_info.index, master, queue, j, read_words);
-
-		total_read_words += read_words;
-		while (read_words > 0) {
-			val = cam_io_r_mb(base +
-				CCI_I2C_M0_READ_DATA_ADDR + master * 0x100);
-			for (i = 0; (i < 4) &&
-				(index < read_cfg->num_byte); i++) {
-				CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d i:%d index:%d",
-					cci_dev->soc_info.index, master, queue, i, index);
-				if (!first_byte) {
-					CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d sid 0x%x",
-						cci_dev->soc_info.index, master, queue, val & 0xFF);
-					first_byte++;
-				} else {
-					read_cfg->data[index] =
-						(val  >> (i * 8)) & 0xFF;
-					CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d data[%d] 0x%x", 
-						cci_dev->soc_info.index, master, queue, index, read_cfg->data[index]);
-					index++;
-				}
+		while (true) {
+			read_words = cam_io_r_mb(base +
+				CCI_I2C_M0_READ_BUF_LEVEL_ADDR +
+				master * 0x100);
+			if (read_words <= 0) {
+				CAM_DBG(CAM_CCI, "FIFO Buffer lvl is 0");
+				break;
 			}
-			read_words--;
+
+			j++;
+			CAM_DBG(CAM_CCI, "Iteration: %u read_words %d",
+				j, read_words);
+
+			total_read_words += read_words;
+			while (read_words > 0) {
+				val = cam_io_r_mb(base +
+					CCI_I2C_M0_READ_DATA_ADDR +
+					master * 0x100);
+				for (i = 0; (i < 4) &&
+					(index < read_cfg->num_byte); i++) {
+					CAM_DBG(CAM_CCI, "i:%d index:%d",
+						i, index);
+					if (!first_byte) {
+						CAM_DBG(CAM_CCI, "sid 0x%x",
+							val & 0xFF);
+						first_byte++;
+					} else {
+						read_cfg->data[index] =
+							(val  >> (i * 8)) & 0xFF;
+						CAM_DBG(CAM_CCI, "data[%d] 0x%x",
+							index,
+							read_cfg->data[index]);
+						index++;
+					}
+				}
+				read_words--;
+			}
+
+			CAM_DBG(CAM_CCI,
+				"Iteration:%u total_read_words %d",
+				j, total_read_words);
 		}
 
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d Iteration:%u total_read_words %d",
-			cci_dev->soc_info.index, master, queue, j, total_read_words);
-
-		read_words = cam_io_r_mb(base +
-			CCI_I2C_M0_READ_BUF_LEVEL_ADDR + master * 0x100);
-		if (read_words > 0) {
-			CAM_DBG(CAM_CCI, "FIFO Buffer lvl is %d", read_words);
-			goto read_again;
-		}
-
-enable_irq:
 		spin_lock_irqsave(&cci_dev->lock_status, flags);
 		if (cci_dev->irqs_disabled) {
 			irq_mask_update =
@@ -1247,7 +1188,7 @@ enable_irq:
 		    * wait is to compensate for the complete invoked for
 		    * RD_DONE exclusively.
 		    */
-			rem_jiffies = cam_common_wait_for_completion_timeout(
+			rem_jiffies = wait_for_completion_timeout(
 			&cci_dev->cci_master_info[master].rd_done,
 			CCI_TIMEOUT);
 			if (!rem_jiffies) {
@@ -1256,8 +1197,8 @@ enable_irq:
 					CCI_I2C_M0_READ_BUF_LEVEL_ADDR +
 					master * 0x100);
 				CAM_ERR(CAM_CCI,
-					"CCI%d_I2C_M%d_Q%d wait timeout for RD_DONE irq for rc = %d FIFO buf_lvl:0x%x, rc: %d",
-					cci_dev->soc_info.index, master, queue,
+					"wait timeout for RD_DONE irq for cci: %d, master: %d, rc = %d FIFO buf_lvl:0x%x, rc: %d",
+					cci_dev->soc_info.index, master,
 					val, rc);
 				cam_cci_dump_registers(cci_dev,
 						master, queue);
@@ -1267,8 +1208,8 @@ enable_irq:
 			}
 
 			if (cci_dev->cci_master_info[master].status) {
-				CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Error with Slave 0x%x",
-					cci_dev->soc_info.index, master, queue, (c_ctrl->cci_info->sid << 1));
+				CAM_ERR(CAM_CCI, "Error with Slave 0x%x",
+					(c_ctrl->cci_info->sid << 1));
 				rc = -EINVAL;
 				cci_dev->cci_master_info[master].status = 0;
 				goto rel_mutex_q;
@@ -1277,16 +1218,16 @@ enable_irq:
 		}
 	}
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d Burst read successful words_read %d",
-		cci_dev->soc_info.index, master, queue, total_read_words);
+	CAM_DBG(CAM_CCI, "Burst read successful words_read %d",
+		total_read_words);
 
 rel_mutex_q:
 	mutex_unlock(&cci_dev->cci_master_info[master].mutex_q[queue]);
 
-	mutex_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	if (--cci_dev->cci_master_info[master].freq_ref_cnt == 0)
 		up(&cci_dev->cci_master_info[master].master_sem);
-	mutex_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	return rc;
 }
 
@@ -1311,8 +1252,8 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 
 	if (c_ctrl->cci_info->cci_i2c_master >= MASTER_MAX
 		|| c_ctrl->cci_info->cci_i2c_master < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Invalid I2C master addr:%d",
-			cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->cci_i2c_master);
+		CAM_ERR(CAM_CCI, "Invalid I2C master addr:%d",
+			c_ctrl->cci_info->cci_i2c_master);
 		return -EINVAL;
 	}
 
@@ -1339,26 +1280,25 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size - 1,
 		master, queue);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Initial validataion failed rc: %d",
-			cci_dev->soc_info.index, master, queue, rc);
+		CAM_ERR(CAM_CCI, "Initial validataion failed rc %d", rc);
 		goto rel_mutex_q;
 	}
 
 	if (c_ctrl->cci_info->retries > CCI_I2C_READ_MAX_RETRIES) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Invalid read retries info retries from slave: %d, max retries: %d",
-			cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
+			"Invalid read retries info retries from slave: %d, max retries : %d",
+			c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
 		goto rel_mutex_q;
 	}
 
 	if (read_cfg->data == NULL) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Data ptr is NULL",
-			cci_dev->soc_info.index, master, queue);
+		CAM_ERR(CAM_CCI, "Data ptr is NULL");
 		goto rel_mutex_q;
 	}
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d set param sid 0x%x retries %d id_map %d",
-		cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
+	CAM_DBG(CAM_CCI, "master %d, queue %d", master, queue);
+	CAM_DBG(CAM_CCI, "set param sid 0x%x retries %d id_map %d",
+		c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
 		c_ctrl->cci_info->id_map);
 	val = CCI_I2C_SET_PARAM_CMD | c_ctrl->cci_info->sid << 4 |
 		c_ctrl->cci_info->retries << 16 |
@@ -1366,7 +1306,7 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write param_cmd for rc: %d",
+			"Failed to write param_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1375,14 +1315,14 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write lock_cmd for rc: %d",
+			"Failed to write lock_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
 
 	if (read_cfg->addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Failed : Invalid addr type: %u",
-			cci_dev->soc_info.index, master, queue, read_cfg->addr_type);
+		CAM_ERR(CAM_CCI, "Failed : Invalid addr type: %u",
+			read_cfg->addr_type);
 		rc = -EINVAL;
 		goto rel_mutex_q;
 	}
@@ -1396,7 +1336,7 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write disable_cmd for rc: %d",
+			"Failed to write disable_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1405,7 +1345,7 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write read_cmd for rc: %d",
+			"Failed to write read_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
@@ -1414,24 +1354,23 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 	rc = cam_cci_write_i2c_queue(cci_dev, val, master, queue);
 	if (rc < 0) {
 		CAM_DBG(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed to write unlock_cmd for rc: %d",
+			"Failed to write unlock_cmd for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto rel_mutex_q;
 	}
 
 	val = cam_io_r_mb(base + CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR
 			+ master * 0x200 + queue * 0x100);
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d cur word cnt 0x%x",
-		cci_dev->soc_info.index, master, queue, val);
+	CAM_DBG(CAM_CCI, "cur word cnt 0x%x", val);
 	cam_io_w_mb(val, base + CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR
 			+ master * 0x200 + queue * 0x100);
 
 	val = 1 << ((master * 2) + queue);
 	cam_io_w_mb(val, base + CCI_QUEUE_START_ADDR);
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d exp_words to be read: %d",
-		cci_dev->soc_info.index, master, queue, ((read_cfg->num_byte / 4) + 1));
+	CAM_DBG(CAM_CCI, "exp_words to be read: %d",
+		((read_cfg->num_byte / 4) + 1));
 
-	if (!cam_common_wait_for_completion_timeout(
+	if (!wait_for_completion_timeout(
 		&cci_dev->cci_master_info[master].rd_done, CCI_TIMEOUT)) {
 		cam_cci_dump_registers(cci_dev, master, queue);
 
@@ -1439,15 +1378,15 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 		val = cam_io_r_mb(base +
 			CCI_I2C_M0_READ_BUF_LEVEL_ADDR + master * 0x100);
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d rd_done wait timeout FIFO buf_lvl: 0x%x, rc: %d",
+			"wait timeout rd_done for cci: %d, master: %d, queue: %d, FIFO buf_lvl: 0x%x, rc: %d",
 			cci_dev->soc_info.index, master, queue, val, rc);
 		cam_cci_flush_queue(cci_dev, master);
 		goto rel_mutex_q;
 	}
 
 	if (cci_dev->cci_master_info[master].status) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d ERROR with Slave 0x%x",
-			cci_dev->soc_info.index, master, queue, (c_ctrl->cci_info->sid << 1));
+		CAM_ERR(CAM_CCI, "ERROR with Slave 0x%x:",
+			(c_ctrl->cci_info->sid << 1));
 		rc = -EINVAL;
 		cci_dev->cci_master_info[master].status = 0;
 		goto rel_mutex_q;
@@ -1457,33 +1396,28 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 		CCI_I2C_M0_READ_BUF_LEVEL_ADDR + master * 0x100);
 	exp_words = ((read_cfg->num_byte / 4) + 1);
 	if (read_words != exp_words) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d read_words: %d, exp words: %d",
-			cci_dev->soc_info.index, master, queue, read_words, exp_words);
+		CAM_ERR(CAM_CCI, "read_words = %d, exp words = %d",
+			read_words, exp_words);
 		memset(read_cfg->data, 0, read_cfg->num_byte);
 		rc = -EINVAL;
 		goto rel_mutex_q;
 	}
 	index = 0;
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d index: %d, num_type: %d",
-		cci_dev->soc_info.index, master, queue, index, read_cfg->num_byte);
+	CAM_DBG(CAM_CCI, "index %d num_type %d", index, read_cfg->num_byte);
 	first_byte = 0;
 	while (read_words > 0) {
 		val = cam_io_r_mb(base +
 			CCI_I2C_M0_READ_DATA_ADDR + master * 0x100);
-		CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d read val: 0x%x",
-			cci_dev->soc_info.index, master, queue, val);
+		CAM_DBG(CAM_CCI, "read val 0x%x", val);
 		for (i = 0; (i < 4) && (index < read_cfg->num_byte); i++) {
-			CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d i: %d, index: %d",
-				cci_dev->soc_info.index, master, queue, i, index);
+			CAM_DBG(CAM_CCI, "i:%d index:%d", i, index);
 			if (!first_byte) {
-				CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d sid: 0x%x",
-					cci_dev->soc_info.index, master, queue, val & 0xFF);
+				CAM_DBG(CAM_CCI, "sid 0x%x", val & 0xFF);
 				first_byte++;
 			} else {
 				read_cfg->data[index] =
 					(val  >> (i * 8)) & 0xFF;
-				CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d data[%d] 0x%x",
-					cci_dev->soc_info.index, master, queue, index,
+				CAM_DBG(CAM_CCI, "data[%d] 0x%x", index,
 					read_cfg->data[index]);
 				index++;
 			}
@@ -1493,10 +1427,10 @@ static int32_t cam_cci_read(struct v4l2_subdev *sd,
 rel_mutex_q:
 	mutex_unlock(&cci_dev->cci_master_info[master].mutex_q[queue]);
 
-	mutex_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	if (--cci_dev->cci_master_info[master].freq_ref_cnt == 0)
 		up(&cci_dev->cci_master_info[master].master_sem);
-	mutex_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	return rc;
 }
 
@@ -1511,20 +1445,19 @@ static int32_t cam_cci_i2c_write(struct v4l2_subdev *sd,
 	cci_dev = v4l2_get_subdevdata(sd);
 
 	if (cci_dev->cci_state != CCI_STATE_ENABLED) {
-		CAM_ERR(CAM_CCI, "invalid cci: %d state: %d",
-			cci_dev->soc_info.index, cci_dev->cci_state);
+		CAM_ERR(CAM_CCI, "invalid cci state %d",
+			cci_dev->cci_state);
 		return -EINVAL;
 	}
 	master = c_ctrl->cci_info->cci_i2c_master;
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d_Q%d set param sid 0x%x retries %d id_map %d",
-		cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
+	CAM_DBG(CAM_CCI, "set param sid 0x%x retries %d id_map %d",
+		c_ctrl->cci_info->sid, c_ctrl->cci_info->retries,
 		c_ctrl->cci_info->id_map);
 
 	/* Set the I2C Frequency */
 	rc = cam_cci_set_clk_param(cci_dev, c_ctrl);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d cam_cci_set_clk_param failed rc %d",
-			cci_dev->soc_info.index, master, queue, rc);
+		CAM_ERR(CAM_CCI, "cam_cci_set_clk_param failed rc = %d", rc);
 		return rc;
 	}
 	reinit_completion(&cci_dev->cci_master_info[master].report_q[queue]);
@@ -1537,29 +1470,29 @@ static int32_t cam_cci_i2c_write(struct v4l2_subdev *sd,
 		cci_dev->cci_i2c_queue_info[master][queue].max_queue_size-1,
 		master, queue);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Initial validataion failed rc %d",
-			cci_dev->soc_info.index, master, queue, rc);
+		CAM_ERR(CAM_CCI, "Initial validataion failed rc %d",
+			rc);
 		goto ERROR;
 	}
 	if (c_ctrl->cci_info->retries > CCI_I2C_READ_MAX_RETRIES) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Invalid read retries info retries from slave: %d, max retries: %d",
-			cci_dev->soc_info.index, master, queue, c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
+			"Invalid read retries info retries from slave: %d, max retries : %d",
+			c_ctrl->cci_info->retries, CCI_I2C_READ_MAX_RETRIES);
 		goto ERROR;
 	}
 	rc = cam_cci_data_queue(cci_dev, c_ctrl, queue, sync_en);
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI,
-			"CCI%d_I2C_M%d_Q%d Failed in queueing the data for rc: %d",
+			"Failed in queueing the data for cci: %d, master: %d, queue: %d, rc: %d",
 			cci_dev->soc_info.index, master, queue, rc);
 		goto ERROR;
 	}
 
 ERROR:
-	mutex_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_lock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	if (--cci_dev->cci_master_info[master].freq_ref_cnt == 0)
 		up(&cci_dev->cci_master_info[master].master_sem);
-	mutex_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
+	spin_unlock(&cci_dev->cci_master_info[master].freq_cnt_lock);
 	return rc;
 }
 
@@ -1587,8 +1520,7 @@ static void cam_cci_write_async_helper(struct work_struct *work)
 		&write_async->c_ctrl, write_async->queue, write_async->sync_en);
 	mutex_unlock(&cci_master_info->mutex_q[write_async->queue]);
 	if (rc < 0)
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Failed rc: %d",
-		cci_dev->soc_info.index, master, write_async->queue, rc);
+		CAM_ERR(CAM_CCI, "Failed rc: %d", rc);
 
 	kfree(write_async->c_ctrl.cfg.cci_i2c_write_cfg.reg_setting);
 	kfree(write_async);
@@ -1608,8 +1540,7 @@ static int32_t cam_cci_i2c_write_async(struct v4l2_subdev *sd,
 
 	write_async = kzalloc(sizeof(*write_async), GFP_KERNEL);
 	if (!write_async) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Memory allocation failed for write_async",
-			cci_dev->soc_info.index, c_ctrl->cci_info->cci_i2c_master, queue);
+		CAM_ERR(CAM_CCI, "Memory allocation failed for write_async");
 		return -ENOMEM;
 	}
 
@@ -1632,8 +1563,7 @@ static int32_t cam_cci_i2c_write_async(struct v4l2_subdev *sd,
 		kzalloc(sizeof(struct cam_sensor_i2c_reg_array)*
 		cci_i2c_write_cfg->size, GFP_KERNEL);
 	if (!cci_i2c_write_cfg_w->reg_setting) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d_Q%d Couldn't allocate memory for reg_setting",
-			cci_dev->soc_info.index, c_ctrl->cci_info->cci_i2c_master, queue);
+		CAM_ERR(CAM_CCI, "Couldn't allocate memory for reg_setting");
 		kfree(write_async);
 		return -ENOMEM;
 	}
@@ -1664,8 +1594,7 @@ static int32_t cam_cci_read_bytes_v_1_2(struct v4l2_subdev *sd,
 	uint16_t read_bytes = 0;
 
 	if (!sd || !c_ctrl) {
-		CAM_ERR(CAM_CCI, "sd %pK c_ctrl %pK",
-			sd, c_ctrl);
+		CAM_ERR(CAM_CCI, "sd %pK c_ctrl %pK", sd, c_ctrl);
 		return -EINVAL;
 	}
 	if (!c_ctrl->cci_info) {
@@ -1678,8 +1607,7 @@ static int32_t cam_cci_read_bytes_v_1_2(struct v4l2_subdev *sd,
 		return -EINVAL;
 	}
 	if (cci_dev->cci_state != CCI_STATE_ENABLED) {
-		CAM_ERR(CAM_CCI, "invalid CCI:%d state %d",
-			cci_dev->soc_info.index, cci_dev->cci_state);
+		CAM_ERR(CAM_CCI, "invalid cci state %d", cci_dev->cci_state);
 		return -EINVAL;
 	}
 
@@ -1692,16 +1620,14 @@ static int32_t cam_cci_read_bytes_v_1_2(struct v4l2_subdev *sd,
 	master = c_ctrl->cci_info->cci_i2c_master;
 	read_cfg = &c_ctrl->cfg.cci_i2c_read_cfg;
 	if ((!read_cfg->num_byte) || (read_cfg->num_byte > CCI_I2C_MAX_READ)) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d read num bytes 0",
-			cci_dev->soc_info.index, master);
+		CAM_ERR(CAM_CCI, "read num bytes 0");
 		rc = -EINVAL;
 		goto ERROR;
 	}
 
 	reinit_completion(&cci_dev->cci_master_info[master].rd_done);
 	read_bytes = read_cfg->num_byte;
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d Bytes to read %u",
-		cci_dev->soc_info.index, master, read_bytes);
+	CAM_DBG(CAM_CCI, "Bytes to read %u", read_bytes);
 	do {
 		if (read_bytes >= CCI_READ_MAX_V_1_2)
 			read_cfg->num_byte = CCI_READ_MAX_V_1_2;
@@ -1711,8 +1637,7 @@ static int32_t cam_cci_read_bytes_v_1_2(struct v4l2_subdev *sd,
 		cci_dev->is_burst_read[master] = false;
 		rc = cam_cci_read(sd, c_ctrl);
 		if (rc) {
-			CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d failed to read rc: %d",
-				cci_dev->soc_info.index, master, rc);
+			CAM_ERR(CAM_CCI, "failed to read rc:%d", rc);
 			goto ERROR;
 		}
 
@@ -1739,8 +1664,7 @@ static int32_t cam_cci_read_bytes(struct v4l2_subdev *sd,
 	uint16_t read_bytes = 0;
 
 	if (!sd || !c_ctrl) {
-		CAM_ERR(CAM_CCI, "Invalid arg sd %pK c_ctrl %pK",
-			sd, c_ctrl);
+		CAM_ERR(CAM_CCI, "Invalid arg sd %pK c_ctrl %pK", sd, c_ctrl);
 		return -EINVAL;
 	}
 	if (!c_ctrl->cci_info) {
@@ -1753,8 +1677,7 @@ static int32_t cam_cci_read_bytes(struct v4l2_subdev *sd,
 		return -EINVAL;
 	}
 	if (cci_dev->cci_state != CCI_STATE_ENABLED) {
-		CAM_ERR(CAM_CCI, "invalid CCI:%d state %d",
-			cci_dev->soc_info.index, cci_dev->cci_state);
+		CAM_ERR(CAM_CCI, "invalid cci state %d", cci_dev->cci_state);
 		return -EINVAL;
 	}
 
@@ -1767,8 +1690,7 @@ static int32_t cam_cci_read_bytes(struct v4l2_subdev *sd,
 	master = c_ctrl->cci_info->cci_i2c_master;
 	read_cfg = &c_ctrl->cfg.cci_i2c_read_cfg;
 	if ((!read_cfg->num_byte) || (read_cfg->num_byte > CCI_I2C_MAX_READ)) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d read num bytes 0",
-			cci_dev->soc_info.index, master);
+		CAM_ERR(CAM_CCI, "read num bytes 0");
 		rc = -EINVAL;
 		goto ERROR;
 	}
@@ -1785,8 +1707,7 @@ static int32_t cam_cci_read_bytes(struct v4l2_subdev *sd,
 	reinit_completion(&cci_dev->cci_master_info[master].th_complete);
 	mutex_unlock(&cci_dev->cci_master_info[master].mutex_q[QUEUE_1]);
 
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d Bytes to read %u",
-		cci_dev->soc_info.index, master, read_bytes);
+	CAM_DBG(CAM_CCI, "Bytes to read %u", read_bytes);
 	do {
 		if (read_bytes >= CCI_I2C_MAX_BYTE_COUNT)
 			read_cfg->num_byte = CCI_I2C_MAX_BYTE_COUNT;
@@ -1799,8 +1720,7 @@ static int32_t cam_cci_read_bytes(struct v4l2_subdev *sd,
 			rc = cam_cci_read(sd, c_ctrl);
 		}
 		if (rc) {
-			CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d Failed to read rc:%d",
-				cci_dev->soc_info.index, master, rc);
+			CAM_ERR(CAM_CCI, "Failed to read rc:%d", rc);
 			goto ERROR;
 		}
 
@@ -1848,8 +1768,7 @@ static int32_t cam_cci_release(struct v4l2_subdev *sd,
 
 	rc = cam_cci_soc_release(cci_dev, master);
 	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d Failed in releasing the rc: %d",
-			cci_dev->soc_info.index, master, rc);
+		CAM_ERR(CAM_CCI, "Failed in releasing the cci: %d", rc);
 		return rc;
 	}
 
@@ -1878,14 +1797,14 @@ static int32_t cam_cci_write(struct v4l2_subdev *sd,
 
 	if (c_ctrl->cci_info->cci_i2c_master >= MASTER_MAX
 		|| c_ctrl->cci_info->cci_i2c_master < 0) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d Invalid I2C master addr", cci_dev->soc_info.index, master);
+		CAM_ERR(CAM_CCI, "Invalid I2C master addr");
 		return -EINVAL;
 	}
 
 	cci_master_info = &cci_dev->cci_master_info[master];
 
 	switch (c_ctrl->cmd) {
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d ctrl_cmd = %d", cci_dev->soc_info.index, master, c_ctrl->cmd);
+	CAM_DBG(CAM_CCI, "ctrl_cmd = %d", c_ctrl->cmd);
 	case MSM_CCI_I2C_WRITE_SYNC_BLOCK:
 		mutex_lock(&cci_master_info->mutex_q[SYNC_QUEUE]);
 		rc = cam_cci_i2c_write(sd, c_ctrl,
@@ -1931,12 +1850,12 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 	enum cci_i2c_master_t master = MASTER_MAX;
 
 	if (!cci_dev) {
-		CAM_ERR(CAM_CCI, "CCI_DEV is null");
+		CAM_ERR(CAM_CCI, "CCI_DEV IS NULL");
 		return -EINVAL;
 	}
 
-	if (!cci_ctrl || !cci_ctrl->cci_info) {
-		CAM_ERR(CAM_CCI, "CCI%d_I2C_M%d CCI_CTRL OR CCI_INFO IS NULL", cci_dev->soc_info.index, master);
+	if (!cci_ctrl) {
+		CAM_ERR(CAM_CCI, "CCI_CTRL IS NULL");
 		return -EINVAL;
 	}
 
@@ -1950,7 +1869,7 @@ int32_t cam_cci_core_cfg(struct v4l2_subdev *sd,
 		CAM_WARN(CAM_CCI, "CCI hardware is resetting");
 		return -EAGAIN;
 	}
-	CAM_DBG(CAM_CCI, "CCI%d_I2C_M%d cmd = %d", cci_dev->soc_info.index, master, cci_ctrl->cmd);
+	CAM_DBG(CAM_CCI, "master = %d, cmd = %d", master, cci_ctrl->cmd);
 
 	switch (cci_ctrl->cmd) {
 	case MSM_CCI_INIT:

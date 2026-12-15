@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2013-2021, Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/fs.h>
 #include <linux/mutex.h>
@@ -16,10 +15,9 @@
 #include <linux/debugfs.h>
 #include <linux/time.h>
 #include <linux/atomic.h>
-#include <sound/lsm_params.h>
+#include <audio/sound/lsm_params.h>
 #include <asm/ioctls.h>
 #include <linux/memory.h>
-#include <linux/limits.h>
 #include <dsp/msm_audio_ion.h>
 #include <dsp/apr_audio-v2.h>
 #include <dsp/q6core.h>
@@ -237,17 +235,12 @@ static int q6lsm_callback(struct apr_client_data *data, void *priv)
 		}
 
 		if (client->param_size != param_size) {
-			pr_err("%s: response payload size %d mismatched with user requested %lu\n",
+			pr_err("%s: response payload size %d mismatched with user requested %d\n",
 			    __func__, param_size, client->param_size);
 			ret = -EINVAL;
 			goto done;
 		}
 
-		if (!client->get_param_payload) {
-			pr_err("%s: invalid get_param_payload buffer ptr\n", __func__);
-			ret = -EINVAL;
-			goto done;
-		}
 		memcpy((u8 *)client->get_param_payload,
 			(u8 *)payload + payload_min_size_expected, param_size);
 done:
@@ -485,10 +478,6 @@ static int q6lsm_apr_send_pkt(struct lsm_client *client, void *handle,
 	}
 
 	pr_debug("%s: enter wait %d\n", __func__, wait);
-	if (mmap_handle_p) {
-		pr_debug("%s: Invalid mmap_handle\n", __func__);
-		return -EINVAL;
-	}
 	if (wait)
 		mutex_lock(&lsm_common.apr_lock);
 	if (mmap_p) {
@@ -541,7 +530,6 @@ static int q6lsm_apr_send_pkt(struct lsm_client *client, void *handle,
 
 	if (mmap_p && *mmap_p == 0)
 		ret = -ENOMEM;
-	mmap_handle_p = NULL;
 	pr_debug("%s: leave ret %d\n", __func__, ret);
 	return ret;
 }
@@ -668,53 +656,13 @@ static int q6lsm_set_params_v3(struct lsm_client *client,
 			       uint8_t *param_data, uint32_t param_size)
 {
 	struct lsm_session_cmd_set_params_v3 *lsm_set_param = NULL;
-	size_t hdr_size;
-	size_t pkt_size;
+	uint16_t pkt_size = 0;
 	int ret = 0;
 
-	 /*
-	 * Exactly one representation must be supplied:
-	 *
-	 *   mem_hdr   != NULL, param_data == NULL: out-of-band
-	 *   mem_hdr   == NULL, param_data != NULL: in-band
-	 */
-	if ((mem_hdr != NULL) == (param_data != NULL)) {
-		pr_err("%s: invalid data representation: mem_hdr=%pK "
-			"param_data=%pK\n",
-			__func__, mem_hdr, param_data);
-		return -EINVAL;
-	}
-	hdr_size = offsetof(struct lsm_session_cmd_set_params_v3,
-				param_data);
-	pr_debug("%s hdr_size = %zu \n", __func__, hdr_size);
-
-	/*
-	* The protocol carries u32 parameter data.
-	*/
-	if (!IS_ALIGNED(param_size, sizeof(u32))) {
-		pr_err("%s: unaligned param_size=%u\n",
-			__func__, param_size);
-		return -EINVAL;
-	}
-
-	pkt_size = hdr_size;
-	pr_debug("%s param_size = %u, pkt_size = %zu, sizeof(set_param_v3): %zu \n",
-		__func__, param_size, pkt_size, sizeof(struct lsm_session_cmd_set_params_v3));
-	if (param_size > (U32_MAX - pkt_size)) {
-		pr_err("%s: param_size %u too large\n", __func__, param_size);
-		return -EINVAL;
-	}
-
-	/*
-	* Only in-band data is physically appended to the APR packet.
-	*/
-	if (param_data != NULL) {
-		if (param_size > SIZE_MAX - pkt_size) {
-			pr_err("%s: param_size %u overflow !\n", __func__, param_size);
-			return -EOVERFLOW;
-		}
+	pkt_size = sizeof(struct lsm_session_cmd_set_params_v3);
+	/* Only include param size in packet size when inband */
+	if (param_data != NULL)
 		pkt_size += param_size;
-	}
 
 	lsm_set_param = kzalloc(pkt_size, GFP_KERNEL);
 	if (!lsm_set_param)
@@ -724,18 +672,20 @@ static int q6lsm_set_params_v3(struct lsm_client *client,
 	lsm_set_param->apr_hdr.opcode = LSM_SESSION_CMD_SET_PARAMS_V3;
 	lsm_set_param->payload_size = param_size;
 
-
-	pr_debug("%s: client=%pK mem_hdr=%pK param_data=%pK "
-		"param_size=%u hdr_size=%zu pkt_size=%zu\n",
-	       __func__, client, mem_hdr, param_data, param_size, hdr_size, pkt_size);
 	if (mem_hdr != NULL) {
 		lsm_set_param->mem_hdr = *mem_hdr;
-	} else {
+	} else if (param_data != NULL) {
 		memcpy(lsm_set_param->param_data, param_data, param_size);
+	} else {
+		pr_err("%s: Received NULL pointers for both memory header and data\n",
+		       __func__);
+		ret = -EINVAL;
+		goto done;
 	}
 
 	ret = q6lsm_apr_send_pkt(client, client->apr, lsm_set_param, true,
 				 NULL);
+done:
 	kfree(lsm_set_param);
 	return ret;
 }
@@ -1333,7 +1283,7 @@ int q6lsm_set_afe_data_format(uint64_t fe_id, uint16_t afe_data_format)
 		if (fe_id == lsm_client_afe_data[n].fe_id) {
 			lsm_client_afe_data[n].unprocessed_data =
 							afe_data_format;
-			pr_debug("%s: session ID is %d, fe_id is %llu\n",
+			pr_debug("%s: session ID is %d, fe_id is %d\n",
 				 __func__, n, fe_id);
 			return 0;
 		}
@@ -1346,7 +1296,7 @@ int q6lsm_set_afe_data_format(uint64_t fe_id, uint16_t afe_data_format)
 		lsm_client_afe_data[free_session].fe_id = fe_id;
 		lsm_client_afe_data[free_session].unprocessed_data =
 							afe_data_format;
-		pr_debug("%s: session ID is %d, fe_id is %llu\n",
+		pr_debug("%s: session ID is %d, fe_id is %d\n",
 			 __func__, free_session, fe_id);
 		return 0;
 	}
@@ -1378,7 +1328,7 @@ void q6lsm_get_afe_data_format(uint64_t fe_id, uint16_t *afe_data_format)
 		if (fe_id == lsm_client_afe_data[n].fe_id) {
 			*afe_data_format =
 				lsm_client_afe_data[n].unprocessed_data;
-			pr_debug("%s: session: %d, fe_id: %llu, afe data: %s\n",
+			pr_debug("%s: session: %d, fe_id: %d, afe data: %s\n",
 				__func__, n, fe_id,
 				*afe_data_format ? "unprocessed" : "processed");
 			return;
@@ -1941,13 +1891,7 @@ static int q6lsm_send_cal(struct lsm_client *client,
 
 	memset(&mem_hdr, 0, sizeof(mem_hdr));
 
-	pr_debug("%s: Session id %d, stage_idx = 0x%x \n", __func__, client->session, stage_idx);
-	/* Add bound check for stage_idx */
-	if (stage_idx < 0 || stage_idx >= LSM_MAX_STAGES_PER_SESSION) {
-		pr_err("%s: Invalid stage_idx %d\n", __func__, stage_idx);
-		return -EINVAL;
-	}
-
+	pr_debug("%s: Session id %d\n", __func__, client->session);
 	if (CHECK_SESSION(client->session)) {
 		pr_err("%s: session[%d]", __func__, client->session);
 		return -EINVAL;
@@ -1977,13 +1921,6 @@ static int q6lsm_snd_cal_free(struct lsm_client *client,
 	int rc = 0, stage_idx = p_info->stage_idx;
 	struct lsm_cal_data_info *cal = NULL;
 
-	pr_debug("%s: stage_idx = 0x%x \n", __func__, stage_idx);
-	/* Add bound check for stage_idx */
-	if (stage_idx < 0 || stage_idx >= LSM_MAX_STAGES_PER_SESSION) {
-		pr_err("%s: Invalid stage_idx %d\n", __func__, stage_idx);
-		return -EINVAL;
-	}
-
 	if (!client->stage_cfg[stage_idx].cal_info.data)
 		return 0;
 
@@ -1996,8 +1933,8 @@ static int q6lsm_snd_cal_free(struct lsm_client *client,
 					__func__, rc);
 		cal->mem_map_handle = 0;
 	}
-	msm_audio_ion_free(cal->mem_handle);
-	cal->mem_handle = NULL;
+	msm_audio_ion_free(cal->dma_buf);
+	cal->dma_buf = NULL;
 	cal->data = NULL;
 	cal->phys = 0;
 	mutex_unlock(&client->cmd_lock);
@@ -2017,13 +1954,6 @@ static int q6lsm_snd_cal_alloc(struct lsm_client *client,
 	int app_type, stage_idx = p_info->stage_idx;
 	bool cal_block_found = false;
 
-	pr_debug("%s: stage_idx = 0x%x \n", __func__, stage_idx);
-
-	/* Add bound check for stage_idx */
-	if (stage_idx < 0 || stage_idx >= LSM_MAX_STAGES_PER_SESSION) {
-		pr_err("%s: Invalid stage_idx %d\n", __func__, stage_idx);
-		return -EINVAL;
-	}
 	app_type = client->stage_cfg[stage_idx].app_type;
 	pr_debug("%s: app_type %d, stage_idx %d\n",
 			__func__, app_type, stage_idx);
@@ -2065,12 +1995,12 @@ static int q6lsm_snd_cal_alloc(struct lsm_client *client,
 	pr_debug("%s: cal info data size %zd Total mem %zd, stage_idx %d\n",
 		 __func__, len, total_mem, stage_idx);
 
-	rc = msm_audio_ion_alloc(&cal->mem_handle, total_mem,
+	rc = msm_audio_ion_alloc(&cal->dma_buf, total_mem,
 			&cal->phys, &len, &cal->data);
 	if (rc) {
 		pr_err("%s: Audio ION alloc is failed for stage_idx %d, rc = %d\n",
 			__func__, stage_idx, rc);
-		cal->mem_handle = NULL;
+		cal->dma_buf = NULL;
 		cal->data = NULL;
 		goto exit;
 	}
@@ -2112,13 +2042,7 @@ int q6lsm_snd_model_buf_free(struct lsm_client *client,
 {
 	int rc = 0, stage_idx = p_info->stage_idx;
 
-	pr_debug("%s: Session id %d stage_idx = 0x%x \n", __func__, client->session, stage_idx);
-	/* Add bound check for stage_idx */
-	if (stage_idx < 0 || stage_idx >= LSM_MAX_STAGES_PER_SESSION) {
-		pr_err("%s: Invalid stage_idx %d\n", __func__, stage_idx);
-		return -EINVAL;
-	}
-
+	pr_debug("%s: Session id %d\n", __func__, client->session);
 	if (CHECK_SESSION(client->session)) {
 		pr_err("%s: session[%d]", __func__, client->session);
 		return -EINVAL;
@@ -2136,8 +2060,8 @@ int q6lsm_snd_model_buf_free(struct lsm_client *client,
 				__func__, rc);
 		sm->mem_map_handle = 0;
 	}
-	msm_audio_ion_free(sm->mem_handle);
-	sm->mem_handle = NULL;
+	msm_audio_ion_free(sm->dma_buf);
+	sm->dma_buf = NULL;
 	sm->data = NULL;
 	sm->phys = 0;
 	mutex_unlock(&client->cmd_lock);
@@ -2195,21 +2119,6 @@ static int q6lsm_mmapcallback(struct apr_client_data *data, void *priv)
 		return 0;
 	}
 
-/*
-	The payload_size can be either 4 or 8 bytes.
-	It has to be verified whether the payload_size is
-	atleast 4 bytes. If it is less, returns errorcode.
-
-	The opcode for 4 bytes is 0x12A80
-	The opcode for 8 bytes is 0x110E8.
-
-*/
-	if (data->payload_size < (2 * sizeof(uint16_t))) {
-		pr_err("%s: payload has invalid size[%d]\n", __func__,
-			data->payload_size);
-		return -EINVAL;
-	}
-
 	command = payload[0];
 	retcode = payload[1];
 	sid = (data->token >> 8) & 0x0F;
@@ -2225,8 +2134,7 @@ static int q6lsm_mmapcallback(struct apr_client_data *data, void *priv)
 	case LSM_SESSION_CMDRSP_SHARED_MEM_MAP_REGIONS:
 		if (atomic_read(&client->cmd_state) == CMD_STATE_WAIT_RESP) {
 			spin_lock_irqsave(&mmap_lock, flags);
-			if (mmap_handle_p)
-				*mmap_handle_p = command;
+			*mmap_handle_p = command;
 			/* spin_unlock_irqrestore implies barrier */
 			spin_unlock_irqrestore(&mmap_lock, flags);
 			atomic_set(&client->cmd_state, CMD_STATE_CLEARED);
@@ -2258,7 +2166,6 @@ static int q6lsm_mmapcallback(struct apr_client_data *data, void *priv)
 			pr_warn("%s: Unexpected command 0x%x\n", __func__,
 				command);
 		}
-		fallthrough;
 		/* fallthrough */
 	default:
 		pr_debug("%s: command 0x%x return code 0x%x opcode 0x%x\n",
@@ -2311,8 +2218,8 @@ int q6lsm_snd_model_buf_alloc(struct lsm_client *client, size_t len,
 		total_mem = PAGE_ALIGN(len);
 		pr_debug("%s: sm param size %zd Total mem %zd, stage_idx %d\n",
 				 __func__, len, total_mem, stage_idx);
-		rc = msm_audio_ion_alloc(&sm->mem_handle, total_mem,
-								&sm->phys, &len, &sm->data);
+		rc = msm_audio_ion_alloc(&sm->dma_buf, total_mem,
+					 &sm->phys, &len, &sm->data);
 		if (rc) {
 			pr_err("%s: Audio ION alloc is failed, rc = %d, stage_idx = %d\n",
 				__func__, rc, stage_idx);
@@ -2535,12 +2442,6 @@ int q6lsm_set_one_param(struct lsm_client *client,
 				       sizeof(struct param_hdr_v2);
 
 		if (param_type == LSM_REG_MULTI_SND_MODEL) {
-			if (list_empty(&client->stage_cfg[p_info->stage_idx].sound_models)) {
-				pr_err("%s: sound_models list is empty\n",
-					__func__);
-				return -EINVAL;
-			}
-
 			list_for_each_entry(sm,
 					    &client->stage_cfg[p_info->stage_idx].sound_models,
 					    list) {
@@ -2822,10 +2723,6 @@ int q6lsm_lab_out_ch_cfg(struct lsm_client *client,
 	struct lsm_hw_params *out_params = &client->out_hw_params;
 	int i, rc = 0, param_len = 0;
 
-	if (ch_map == NULL) {
-		pr_err("%s ch_map is NULL!\n",__func__);
-		rc = -EINVAL;
-  	}
 	param_len = sizeof(*lab_out_cfg) +
 		    sizeof(u8) * out_params->num_chs;
 
@@ -2839,8 +2736,6 @@ int q6lsm_lab_out_ch_cfg(struct lsm_client *client,
 	lab_out_cfg = (struct lsm_param_lab_out_ch_cfg *) param_buf;
 	lab_out_cfg->minor_version = QLSM_PARAM_ID_MINOR_VERSION;
 	lab_out_cfg->num_channels = out_params->num_chs;
-
-	pr_debug("%s lab_out_cfg->num_channels = %d\n", __func__ ,lab_out_cfg->num_channels);
 
 	for (i = 0; i < out_params->num_chs; i++)
 		lab_out_cfg->channel_indices[i] = ch_map[i];
@@ -2956,7 +2851,7 @@ int q6lsm_lab_buffer_alloc(struct lsm_client *client, bool alloc)
 				out_params->period_count);
 			return -ENOMEM;
 		}
-		ret = msm_audio_ion_alloc(&client->lab_buffer[0].mem_handle,
+		ret = msm_audio_ion_alloc(&client->lab_buffer[0].dma_buf,
 			allocate_size, &client->lab_buffer[0].phys,
 			&len,
 			&client->lab_buffer[0].data);
@@ -2971,7 +2866,7 @@ int q6lsm_lab_buffer_alloc(struct lsm_client *client, bool alloc)
 				pr_err("%s: memory map filed ret %d size %zd\n",
 					__func__, ret, len);
 				msm_audio_ion_free(
-				client->lab_buffer[0].mem_handle);
+				client->lab_buffer[0].dma_buf);
 			}
 		}
 		if (ret) {
@@ -3003,7 +2898,7 @@ int q6lsm_lab_buffer_alloc(struct lsm_client *client, bool alloc)
 		ret = q6lsm_memory_unmap_regions(client,
 			client->lab_buffer[0].mem_map_handle);
 		if (!ret)
-			msm_audio_ion_free(client->lab_buffer[0].mem_handle);
+			msm_audio_ion_free(client->lab_buffer[0].dma_buf);
 		else
 			pr_err("%s: unmap failed not freeing memory\n",
 			__func__);
@@ -3192,10 +3087,12 @@ int __init q6lsm_init(void)
 #ifdef CONFIG_DEBUG_FS
 	lsm_common.entry = debugfs_create_dir("q6lsm_apr", NULL);
 	if (!IS_ERR_OR_NULL(lsm_common.entry)) {
-		debugfs_create_bool("panic_on_timeout", 0644,
+		if (IS_ERR(debugfs_create_bool("panic_on_timeout", 0644,
 					       lsm_common.entry,
-					       &lsm_common.panic_on_timeout);
-		pr_info("%s: panic_on_timeout debugfs flag is created\n", __func__);
+					       &lsm_common.panic_on_timeout)))
+			lsm_common.panic_on_timeout = false;
+		else
+			pr_info("%s: panic_on_timeout debugfs flag is created\n", __func__);
 	}
 #endif
 	return 0;

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2015-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/completion.h>
@@ -30,47 +29,6 @@ static void gsi_wq_print_dp_stats(struct work_struct *work);
 static DECLARE_DELAYED_WORK(gsi_print_dp_stats_work, gsi_wq_print_dp_stats);
 static void gsi_wq_update_dp_stats(struct work_struct *work);
 static DECLARE_DELAYED_WORK(gsi_update_dp_stats_work, gsi_wq_update_dp_stats);
-
-static ssize_t gsi_dump_ch_scratch_info(struct file *file,
-		const char __user *buf, size_t count, loff_t *ppos)
-{
-	u32 chan_hdl = 0;
-	unsigned long missing;
-	char *sptr, *token;
-
-	if (count >= sizeof(dbg_buff))
-		return -EINVAL;
-
-	missing = copy_from_user(dbg_buff, buf, count);
-	if (missing)
-		return -EFAULT;
-
-	dbg_buff[count] = '\0';
-	sptr = dbg_buff;
-	token = strsep(&sptr, " ");
-	if (!token)
-		return -EINVAL;
-	if (kstrtou32(token, 0, &chan_hdl))
-		return -EINVAL;
-
-	TDBG("chan_hdl=%u\n", chan_hdl);
-	if (!gsi_ctx) {
-		TERR("%s:%d gsi context not allocated\n", __func__, __LINE__);
-		return -EINVAL;
-	}
-
-	if (chan_hdl >= gsi_ctx->max_ch) {
-		TERR("invalid chan id %u\n", chan_hdl);
-		return -EINVAL;
-	}
-	if (gsi_ctx->per.ver < GSI_VER_3_0) {
-		TERR("invalid gsi version  %u\n", gsi_ctx->per.ver);
-		return -EINVAL;
-	}
-
-	gsi_dump_ch_scratch(chan_hdl);
-	return count;
-}
 
 static ssize_t gsi_dump_evt(struct file *file,
 		const char __user *buf, size_t count, loff_t *ppos)
@@ -112,8 +70,6 @@ static ssize_t gsi_dump_evt(struct file *file,
 		TERR("invalid evt ring id %u\n", arg1);
 		return -EINVAL;
 	}
-
-	gsi_ctx->per.vote_clk_cb();
 
 	val = gsihal_read_reg_nk(GSI_EE_n_EV_CH_k_CNTXT_0,
 		gsi_ctx->per.ee, arg1);
@@ -163,8 +119,6 @@ static ssize_t gsi_dump_evt(struct file *file,
 	val = gsihal_read_reg_nk(GSI_EE_n_EV_CH_k_SCRATCH_1,
 		gsi_ctx->per.ee, arg1);
 	TERR("EV%2d SCR1  0x%x\n", arg1, val);
-
-	gsi_ctx->per.unvote_clk_cb();
 
 	if (arg2) {
 		ctx = &gsi_ctx->evtr[arg1];
@@ -229,9 +183,7 @@ static ssize_t gsi_dump_ch(struct file *file,
 		return -EINVAL;
 	}
 
-	gsi_ctx->per.vote_clk_cb();
 	gsi_dump_ch_info(arg1);
-	gsi_ctx->per.unvote_clk_cb();
 
 	if (arg2) {
 		ctx = &gsi_ctx->chan[arg1];
@@ -402,6 +354,7 @@ static ssize_t gsi_set_max_elem_dp_stats(struct file *file,
 	unsigned long missing;
 	char *sptr, *token;
 
+
 	if (count >= sizeof(dbg_buff))
 		goto error;
 
@@ -479,8 +432,6 @@ static void gsi_dbg_update_ch_dp_stats(struct gsi_chan_ctx *ctx)
 	int ee = gsi_ctx->per.ee;
 	uint16_t used_hw;
 
-	gsi_ctx->per.vote_clk_cb();
-
 	rp_hw = gsihal_read_reg_nk(GSI_EE_n_GSI_CH_k_CNTXT_4,
 		ee, ctx->props.ch_id);
 	rp_hw |= ((uint64_t)gsihal_read_reg_nk(GSI_EE_n_GSI_CH_k_CNTXT_5,
@@ -490,8 +441,6 @@ static void gsi_dbg_update_ch_dp_stats(struct gsi_chan_ctx *ctx)
 		ee, ctx->props.ch_id);
 	wp_hw |= ((uint64_t)gsihal_read_reg_nk(GSI_EE_n_GSI_CH_k_CNTXT_7,
 		ee, ctx->props.ch_id)) << 32;
-
-	gsi_ctx->per.unvote_clk_cb();
 
 	start_hw = gsi_find_idx_from_addr(&ctx->ring, rp_hw);
 	end_hw = gsi_find_idx_from_addr(&ctx->ring, wp_hw);
@@ -641,7 +590,7 @@ static ssize_t gsi_read_gsi_hw_profiling_stats(struct file *file,
 	char __user *buf, size_t count, loff_t *ppos)
 {
 	struct gsi_hw_profiling_data stats;
-	int ret, nbytes, cnt = 0;
+	int nbytes, cnt = 0;
 	u64 totalCycles = 0, util = 0;
 
 	if (gsi_ctx->per.ver < GSI_VER_2_9) {
@@ -650,12 +599,7 @@ static ssize_t gsi_read_gsi_hw_profiling_stats(struct file *file,
 		cnt += nbytes;
 		goto done;
 	}
-
-	gsi_ctx->per.vote_clk_cb();
-	ret = gsi_get_hw_profiling_stats(&stats);
-	gsi_ctx->per.unvote_clk_cb();
-
-	if (!ret) {
+	if (!gsi_get_hw_profiling_stats(&stats)) {
 		totalCycles = stats.mcs_busy_cnt + stats.mcs_idle_cnt +
 			stats.bp_and_pending_cnt;
 		if (totalCycles != 0)
@@ -692,7 +636,7 @@ static ssize_t gsi_read_gsi_fw_version(struct file *file,
 	char __user *buf, size_t count, loff_t *ppos)
 {
 	struct gsi_fw_version ver;
-	int ret, nbytes, cnt = 0;
+	int nbytes, cnt = 0;
 
 	if (gsi_ctx->per.ver < GSI_VER_2_9) {
 		nbytes = scnprintf(dbg_buff, GSI_MAX_MSG_LEN,
@@ -700,12 +644,7 @@ static ssize_t gsi_read_gsi_fw_version(struct file *file,
 		cnt += nbytes;
 		goto done;
 	}
-
-	gsi_ctx->per.vote_clk_cb();
-	ret = gsi_get_fw_version(&ver);
-	gsi_ctx->per.unvote_clk_cb();
-
-	if (!ret) {
+	if (!gsi_get_fw_version(&ver)) {
 		nbytes = scnprintf(dbg_buff, GSI_MAX_MSG_LEN,
 			"hw=%d\nflavor=%d\nfw=%d\n",
 			ver.hw,
@@ -720,10 +659,6 @@ static ssize_t gsi_read_gsi_fw_version(struct file *file,
 done:
 	return simple_read_from_buffer(buf, count, ppos, dbg_buff, cnt);
 }
-
-static const struct file_operations gsi_ch_dump_scratch_ops = {
-	.write = gsi_dump_ch_scratch_info,
-};
 
 static const struct file_operations gsi_ev_dump_ops = {
 	.write = gsi_dump_evt,
@@ -788,13 +723,6 @@ void gsi_debugfs_init(void)
 			dent, 0, &gsi_ch_dump_ops);
 	if (!dfile || IS_ERR(dfile)) {
 		TERR("fail to create ch_dump file\n");
-		goto fail;
-	}
-
-	dfile = debugfs_create_file("ch_scrach_dump", write_only_mode,
-			dent, 0, &gsi_ch_dump_scratch_ops);
-	if (!dfile || IS_ERR(dfile)) {
-		TERR("fail to create ch_scrach_dump file\n");
 		goto fail;
 	}
 

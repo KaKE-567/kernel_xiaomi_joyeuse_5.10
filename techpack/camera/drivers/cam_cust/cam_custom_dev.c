@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/of.h>
 #include <linux/module.h>
+#include <linux/ion.h>
 #include <linux/iommu.h>
 #include <linux/timer.h>
 #include <linux/kernel.h>
-#include <dt-bindings/msm-camera.h>
 
 #include <media/cam_req_mgr.h>
 
@@ -22,11 +20,9 @@
 #include "cam_node.h"
 #include "cam_debug_util.h"
 #include "cam_smmu_api.h"
-#include "cam_compat.h"
 #include "camera_main.h"
 
 static struct cam_custom_dev g_custom_dev;
-static uint32_t g_num_custom_hws;
 
 static void cam_custom_dev_iommu_fault_handler(
 	struct cam_smmu_pf_info *pf_info)
@@ -62,7 +58,7 @@ static int cam_custom_subdev_open(struct v4l2_subdev *sd,
 	return 0;
 }
 
-static int cam_custom_subdev_close_internal(struct v4l2_subdev *sd,
+int cam_custom_subdev_close_internal(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
 	int rc = 0;
@@ -93,7 +89,7 @@ end:
 static int cam_custom_subdev_close(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
 {
-	bool crm_active = cam_req_mgr_is_open();
+	bool crm_active = cam_req_mgr_is_open(CAM_CUSTOM);
 
 	if (crm_active) {
 		CAM_DBG(CAM_CUSTOM, "CRM is ACTIVE, close should be from CRM");
@@ -121,11 +117,6 @@ static int cam_custom_component_bind(struct device *dev,
 	g_custom_dev.sd.internal_ops = &cam_custom_subdev_internal_ops;
 	g_custom_dev.sd.close_seq_prior = CAM_SD_CLOSE_HIGH_PRIORITY;
 
-	if (!cam_cpas_is_feature_supported(CAM_CPAS_CUSTOM_FUSE, BIT(0), NULL)) {
-		CAM_DBG(CAM_CUSTOM, "CUSTOM:0 is not supported");
-		goto err;
-	}
-
 	rc = cam_subdev_probe(&g_custom_dev.sd, pdev, CAM_CUSTOM_DEV_NAME,
 		CAM_CUSTOM_DEVICE_TYPE);
 	if (rc) {
@@ -147,7 +138,7 @@ static int cam_custom_component_bind(struct device *dev,
 			&g_custom_dev.ctx[i],
 			&node->crm_node_intf,
 			&node->hw_mgr_intf,
-			i, iommu_hdl);
+			i);
 		if (rc) {
 			CAM_ERR(CAM_CUSTOM, "Custom context init failed!");
 			goto unregister;
@@ -161,7 +152,6 @@ static int cam_custom_component_bind(struct device *dev,
 		goto unregister;
 	}
 
-	node->sd_handler = cam_custom_subdev_close_internal;
 	cam_smmu_set_client_page_fault_handler(iommu_hdl,
 		cam_custom_dev_iommu_fault_handler, node);
 
@@ -174,14 +164,6 @@ unregister:
 	rc = cam_subdev_remove(&g_custom_dev.sd);
 err:
 	return rc;
-}
-
-void cam_custom_get_num_hws(uint32_t *custom_num)
-{
-	if (custom_num)
-		*custom_num = g_num_custom_hws;
-	else
-		CAM_ERR(CAM_CUSTOM, "Invalid argument, g_num_custom_hws: %u", g_num_custom_hws);
 }
 
 static void cam_custom_component_unbind(struct device *dev,
@@ -210,9 +192,10 @@ const static struct component_ops cam_custom_component_ops = {
 	.unbind = cam_custom_component_unbind,
 };
 
-static void cam_custom_dev_remove(struct platform_device *pdev)
+static int cam_custom_dev_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_custom_component_ops);
+	return 0;
 }
 
 static int cam_custom_dev_probe(struct platform_device *pdev)
@@ -220,8 +203,6 @@ static int cam_custom_dev_probe(struct platform_device *pdev)
 	int rc = 0;
 
 	CAM_DBG(CAM_CUSTOM, "Adding Custom HW component");
-	g_num_custom_hws++;
-
 	rc = component_add(&pdev->dev, &cam_custom_component_ops);
 	if (rc)
 		CAM_ERR(CAM_CUSTOM, "failed to add component rc: %d", rc);

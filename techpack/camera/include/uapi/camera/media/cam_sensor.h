@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __UAPI_CAM_SENSOR_H__
@@ -9,178 +8,12 @@
 
 #include <linux/types.h>
 #include <linux/ioctl.h>
-#include <media/cam_defs.h>
+#include <camera/media/cam_defs.h>
 
-#define CAM_SENSOR_PROBE_CMD      (CAM_COMMON_OPCODE_MAX + 1)
+#define CAM_SENSOR_PROBE_CMD   (CAM_COMMON_OPCODE_MAX + 1)
 #define CAM_FLASH_MAX_LED_TRIGGERS 2
 #define MAX_OIS_NAME_SIZE 32
 #define CAM_CSIPHY_SECURE_MODE_ENABLED 1
-#define CAM_SENSOR_NAME_MAX_SIZE 32
-
-#define SKEW_CAL_MASK             BIT(1)
-#define PREAMBLE_PATTEN_CAL_MASK  BIT(2)
-
-#define CAM_SENSOR_GET_QUERY_CAP_V2
-/* Sensor Driver cmd buffer meta type */
-#define CAM_SENSOR_PACKET_GENERIC_BLOB             1
-
-/* Sensor Res Blob Type */
-#define CAM_SENSOR_GENERIC_BLOB_RES_INFO           0
-
-enum camera_sensor_cmd_type {
-	CAMERA_SENSOR_CMD_TYPE_INVALID,
-	CAMERA_SENSOR_CMD_TYPE_PROBE,
-	CAMERA_SENSOR_CMD_TYPE_PWR_UP,
-	CAMERA_SENSOR_CMD_TYPE_PWR_DOWN,
-	CAMERA_SENSOR_CMD_TYPE_I2C_INFO,
-	CAMERA_SENSOR_CMD_TYPE_I2C_RNDM_WR,
-	CAMERA_SENSOR_CMD_TYPE_I2C_RNDM_RD,
-	CAMERA_SENSOR_CMD_TYPE_I2C_CONT_WR,
-	CAMERA_SENSOR_CMD_TYPE_I2C_CONT_RD,
-	CAMERA_SENSOR_CMD_TYPE_WAIT,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_INIT_INFO,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_FIRE,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_RER,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_QUERYCURR,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_WIDGET,
-	CAMERA_SENSOR_CMD_TYPE_RD_DATA,
-	CAMERA_SENSOR_FLASH_CMD_TYPE_INIT_FIRE,
-	CAMERA_SENSOR_CMD_TYPE_MAX,
-};
-
-enum cam_actuator_packet_opcodes {
-	CAM_ACTUATOR_PACKET_OPCODE_INIT,
-	CAM_ACTUATOR_PACKET_AUTO_MOVE_LENS,
-	CAM_ACTUATOR_PACKET_MANUAL_MOVE_LENS,
-	CAM_ACTUATOR_PACKET_OPCODE_READ
-};
-
-enum cam_eeprom_packet_opcodes {
-	CAM_EEPROM_PACKET_OPCODE_INIT,
-	CAM_EEPROM_WRITE
-};
-
-enum cam_ois_packet_opcodes {
-	CAM_OIS_PACKET_OPCODE_INIT,
-	CAM_OIS_PACKET_OPCODE_OIS_CONTROL,
-	CAM_OIS_PACKET_OPCODE_READ,
-	CAM_OIS_PACKET_OPCODE_WRITE_TIME
-};
-
-enum camera_sensor_i2c_op_code {
-	CAMERA_SENSOR_I2C_OP_INVALID,
-	CAMERA_SENSOR_I2C_OP_RNDM_WR,
-	CAMERA_SENSOR_I2C_OP_RNDM_WR_VERF,
-	CAMERA_SENSOR_I2C_OP_CONT_WR_BRST,
-	CAMERA_SENSOR_I2C_OP_CONT_WR_BRST_VERF,
-	CAMERA_SENSOR_I2C_OP_CONT_WR_SEQN,
-	CAMERA_SENSOR_I2C_OP_CONT_WR_SEQN_VERF,
-	CAMERA_SENSOR_I2C_OP_MAX,
-};
-
-enum camera_sensor_wait_op_code {
-	CAMERA_SENSOR_WAIT_OP_INVALID,
-	CAMERA_SENSOR_WAIT_OP_COND,
-	CAMERA_SENSOR_WAIT_OP_HW_UCND,
-	CAMERA_SENSOR_WAIT_OP_SW_UCND,
-	CAMERA_SENSOR_WAIT_OP_MAX,
-};
-
-enum cam_tpg_packet_opcodes {
-	CAM_TPG_PACKET_OPCODE_INVALID = 0,
-	CAM_TPG_PACKET_OPCODE_INITIAL_CONFIG,
-	CAM_TPG_PACKET_OPCODE_NOP,
-	CAM_TPG_PACKET_OPCODE_MAX,
-};
-
-enum cam_sensor_packet_opcodes {
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_UPDATE,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_INITIAL_CONFIG,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_PROBE,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_CONFIG,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_READ,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_FRAME_SKIP_UPDATE,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_PROBE_V2,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_UNLOCK,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_RESCONFIG = 126,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP = 127,
-};
-
-enum tpg_command_type_t {
-	TPG_CMD_TYPE_INVALID = 0,
-	TPG_CMD_TYPE_GLOBAL_CONFIG,
-	TPG_CMD_TYPE_STREAM_CONFIG,
-	TPG_CMD_TYPE_ILLUMINATION_CONFIG,
-	TPG_CMD_TYPE_MAX,
-};
-
-enum tpg_pattern_t {
-	TPG_PATTERN_INVALID = 0,
-	TPG_PATTERN_REAL_IMAGE,
-	TPG_PATTERN_RANDOM_PIXL,
-	TPG_PATTERN_RANDOM_INCREMENTING_PIXEL,
-	TPG_PATTERN_COLOR_BAR,
-	TPG_PATTERN_ALTERNATING_55_AA,
-	TPG_PATTERN_ALTERNATING_USER_DEFINED,
-	TPG_PATTERN_MAX,
-};
-
-enum tpg_color_bar_mode_t {
-	TPG_COLOR_BAR_MODE_INVALID = 0,
-	TPG_COLOR_BAR_MODE_NORMAL,
-	TPG_COLOR_BAR_MODE_SPLIT,
-	TPG_COLOR_BAR_MODE_ROTATING,
-	TPG_COLOR_BAR_MODE_MAX,
-};
-
-enum tpg_image_format_t {
-	TPG_IMAGE_FORMAT_INVALID = 0,
-	TPG_IMAGE_FORMAT_BAYER,
-	TPG_IMAGE_FORMAT_QCFA,
-	TPG_IMAGE_FORMAT_YUV,
-	TPG_IMAGE_FORMAT_JPEG,
-	TPG_IMAGE_FORMAT_MAX,
-};
-
-enum tpg_phy_type_t {
-	TPG_PHY_TYPE_INVALID = 0,
-	TPG_PHY_TYPE_DPHY,
-	TPG_PHY_TYPE_CPHY,
-	TPG_PHY_TYPE_MAX,
-};
-
-enum tpg_interleaving_format_t {
-	TPG_INTERLEAVING_FORMAT_INVALID = 0,
-	TPG_INTERLEAVING_FORMAT_FRAME,
-	TPG_INTERLEAVING_FORMAT_LINE,
-	TPG_INTERLEAVING_FORMAT_SHDR,
-	TPG_INTERLEAVING_FORMAT_SPARSE_PD,
-	TPG_INTERLEAVING_FORMAT_MAX,
-};
-
-enum tpg_shutter_t {
-	TPG_SHUTTER_TYPE_INVALID = 0,
-	TPG_SHUTTER_TYPE_ROLLING,
-	TPG_SHUTTER_TYPE_GLOBAL,
-	TPG_SHUTTER_TYPE_MAX,
-};
-
-enum tpg_stream_t {
-	TPG_STREAM_TYPE_INVALID = 0,
-	TPG_STREAM_TYPE_IMAGE,
-	TPG_STREAM_TYPE_PDAF,
-	TPG_STREAM_TYPE_META,
-	TPG_STREAM_TYPE_MAX,
-};
-
-enum tpg_cfa_arrangement_t {
-	TPG_CFA_ARRANGEMENT_TYPE_INVALID = 0,
-	TPG_CFA_ARRANGEMENT_TYPE_MAX,
-};
-
 /**
  * struct cam_sensor_query_cap - capabilities info for sensor
  *
@@ -259,24 +92,6 @@ struct cam_ois_query_cap_t {
 } __attribute__((packed));
 
 /**
- * struct cam_tpg_query_cap - capabilities info for tpg
- *
- * @slot_info        :  Indicates about the slotId or cell Index
- * @version          :  TPG version , in msb
- * @reserved         :  Reserved for future Use
- * @secure_camera    :  Camera is in secure/Non-secure mode
- * @csiphy_slot_id   :  CSIphy slot id which connected to sensor
- */
-struct cam_tpg_query_cap {
-	__u32        slot_info;
-	__u32        version;
-	__u32        secure_camera;
-	__u32        csiphy_slot_id;
-	__u32        reserved[2];
-} __attribute__((packed));
-
-
-/**
  * struct cam_cmd_i2c_info - Contains slave I2C related info
  *
  * @slave_addr      :    Slave address
@@ -353,38 +168,6 @@ struct cam_cmd_probe {
 } __attribute__((packed));
 
 /**
- * struct cam_cmd_probe_v2 - Contains sensor slave info version 2
- *
- * @data_type         :   Slave register data type
- * @addr_type         :   Slave register address type
- * @op_code           :   Don't Care
- * @cmd_type          :   Explains type of command
- * @reg_addr          :   Slave register address
- * @expected_data     :   Data expected at slave register address
- * @data_mask         :   Data mask if only few bits are valid
- * @camera_id         :   Indicates the slot to which camera
- *                      needs to be probed
- * @pipeline_delay    :   Pipeline delay
- * @logical_camera_id :   Logical Camera ID
- * @sensor_name       :   Sensor's name
- * @reserved
- */
-struct cam_cmd_probe_v2 {
-	__u8     data_type;
-	__u8     addr_type;
-	__u8     op_code;
-	__u8     cmd_type;
-	__u32    reg_addr;
-	__u32    expected_data;
-	__u32    data_mask;
-	__u16    camera_id;
-	__u16    pipeline_delay;
-	__u32    logical_camera_id;
-	char     sensor_name[CAM_SENSOR_NAME_MAX_SIZE];
-	__u32    reserved[4];
-} __attribute__((packed));
-
-/**
  * struct cam_power_settings - Contains sensor power setting info
  *
  * @power_seq_type  :   Type of power sequence
@@ -413,10 +196,7 @@ struct cam_cmd_power {
 	__u8                        reserved;
 	__u8                        cmd_type;
 	__u16                       more_reserved;
-	union {
-		struct cam_power_settings   power_settings[1];
-		__DECLARE_FLEX_ARRAY(struct cam_power_settings, power_settings_flex);
-	};
+	struct cam_power_settings   power_settings[1];
 } __attribute__((packed));
 
 /**
@@ -456,10 +236,7 @@ struct i2c_random_wr_payload {
  */
 struct cam_cmd_i2c_random_wr {
 	struct i2c_rdwr_header       header;
-	union {
-		struct i2c_random_wr_payload random_wr_payload[1];
-		__DECLARE_FLEX_ARRAY(struct i2c_random_wr_payload, random_wr_payload_flex);
-	};
+	struct i2c_random_wr_payload random_wr_payload[1];
 } __attribute__((packed));
 
 /**
@@ -481,10 +258,7 @@ struct cam_cmd_read {
 struct cam_cmd_i2c_continuous_wr {
 	struct i2c_rdwr_header header;
 	__u32                  reg_addr;
-	union {
-		struct cam_cmd_read    data_read[1];
-		__DECLARE_FLEX_ARRAY(struct cam_cmd_read, data_read_flex);
-	};
+	struct cam_cmd_read    data_read[1];
 } __attribute__((packed));
 
 /**
@@ -494,10 +268,7 @@ struct cam_cmd_i2c_continuous_wr {
  */
 struct cam_cmd_i2c_random_rd {
 	struct i2c_rdwr_header header;
-	union {
-		struct cam_cmd_read    data_read[1];
-		__DECLARE_FLEX_ARRAY(struct cam_cmd_read, data_read_flex);
-	};
+	struct cam_cmd_read    data_read[1];
 } __attribute__((packed));
 
 /**
@@ -555,7 +326,7 @@ struct cam_cmd_unconditional_wait {
 /**
  * cam_csiphy_info       : Provides cmdbuffer structre
  * @lane_assign          : Lane sensor will be using
- * @mipi_flags           : Phy flags for differnt calibration operations
+ * @mipi_flags           : MIPI phy flags
  * @lane_cnt             : Total number of lanes
  * @secure_mode          : Secure mode flag to enable / disable
  * @settle_time          : Settling time in ms
@@ -607,23 +378,6 @@ struct cam_sensor_acquire_dev {
 } __attribute__((packed));
 
 /**
- * cam_tpg_acquire_dev : Updates tpg acuire cmd
- * @device_handle  :    Updates device handle
- * @session_handle :    Session handle for acquiring device
- * @handle_type    :    Resource handle type
- * @reserved
- * @info_handle    :    Handle to additional info
- *                      needed for sensor sub modules
- */
-struct cam_tpg_acquire_dev {
-	__u32    session_handle;
-	__u32    device_handle;
-	__u32    handle_type;
-	__u32    reserved;
-	__u64    info_handle;
-} __attribute__((packed));
-
-/**
  * cam_sensor_streamon_dev : StreamOn command for the sensor
  * @session_handle :    Session handle for acquiring device
  * @device_handle  :    Updates device handle
@@ -638,131 +392,6 @@ struct cam_sensor_streamon_dev {
 	__u32    handle_type;
 	__u32    reserved;
 	__u64    info_handle;
-} __attribute__((packed));
-
-
-/**
- * stream_dimension : Stream dimension
- *
- * @left   : left pixel locaiton of stream
- * @top    : top  pixel location of stream
- * @width  : width of the image stream
- * @height : Height of the image stream
- */
-struct stream_dimension {
-	uint32_t left;
-	uint32_t top;
-	uint32_t width;
-	uint32_t height;
-};
-
-/**
- * tpg_command_header_t : tpg command common header
- *
- * @cmd_type    : command type
- * @size        : size of the command including header
- * @cmd_version : version of the command associated
- */
-struct tpg_command_header_t {
-	__u32 cmd_type;
-	ssize_t  size;
-	uint32_t cmd_version;
-} __attribute__((packed));
-
-/**
- * tpg_global_config_t : global configuration command structure
- *
- * @header              : common header
- * @phy_type            : phy type , cpy , dphy
- * @lane_count          : number of lanes used
- * @interleaving_format : interleaving format used
- * @phy_mode            : phy mode of operation
- * @shutter_type        : shutter type
- * @mode                : if any specific mode needs to configured
- * @hbi                 : horizontal blanking intervel
- * @vbi                 : vertical blanking intervel
- * @skip_pattern        : frame skip pattern
- * @tpg_clock           : tpg clock
- * @reserved            : reserved for future use
- */
-struct tpg_global_config_t {
-	struct tpg_command_header_t header;
-	enum tpg_phy_type_t phy_type;
-	uint8_t lane_count;
-	enum tpg_interleaving_format_t interleaving_format;
-	uint8_t phy_mode;
-	enum tpg_shutter_t shutter_type;
-	uint32_t mode;
-	uint32_t hbi;
-	uint32_t vbi;
-	uint32_t skip_pattern;
-	uint64_t tpg_clock;
-	uint32_t reserved[4];
-} __attribute__((packed));
-
-/**
- * tpg_stream_config_t : stream configuration command
- *
- * @header:  common tpg command header
- * @pattern_type     : tpg pattern type used in this stream
- * @cb_mode          : tpg color bar mode used in this stream
- * @frame_count      : frame count in case of trigger burst mode
- * @stream_type      : type of stream like image pdaf etc
- * @stream_dimension : Dimension of the stream
- * @pixel_depth      : bits per each pixel
- * @cfa_arrangement  : color filter arragement
- * @output_format    : output image format
- * @hbi              : horizontal blanking intervel
- * @vbi              : vertical   blanking intervel
- * @vc               : virtual channel of this stream
- * @dt               : data type of this stream
- * @skip_pattern     : skip pattern for this stream
- * @reserved         : reserved for future use
- */
-struct tpg_stream_config_t {
-	struct tpg_command_header_t header;
-	enum tpg_pattern_t pattern_type;
-	enum tpg_color_bar_mode_t cb_mode;
-	uint32_t frame_count;
-	enum tpg_stream_t stream_type;
-	struct stream_dimension stream_dimension;
-	uint8_t pixel_depth;
-	enum tpg_cfa_arrangement_t cfa_arrangement;
-	enum tpg_image_format_t output_format;
-	uint32_t hbi;
-	uint32_t vbi;
-	uint16_t vc;
-	uint16_t dt;
-	uint32_t skip_pattern;
-	uint32_t rotate_period;
-	uint32_t reserved[4];
-} __attribute__((packed));
-
-/**
- * tpg_illumination_control : illumianation control command
- *
- * @header         : common header for tpg command
- * @vc             : virtual channel to identify the stream
- * @dt             : dt to identify the stream
- * @exposure_short : short exposure time
- * @exposure_mid   : mid exposure time
- * @exposure_long  : long exposure time
- * @r_gain         : r channel gain
- * @g_gain         : g channel gain
- * @b_gain         : b channel gain
- * @reserved       : reserved for future use
- */
-struct tpg_illumination_control {
-	struct tpg_command_header_t header;
-	uint16_t vc;
-	uint16_t dt;
-	uint32_t exposure_short;
-	uint32_t exposure_mid;
-	uint32_t exposure_long;
-	uint16_t r_gain;
-	uint16_t g_gain;
-	uint16_t b_gain;
-	uint32_t reserved[4];
 } __attribute__((packed));
 
 /**
@@ -812,8 +441,7 @@ struct cam_flash_set_rer {
  *			     CAM_FLASH_OFF
  * @cmd_type               : Command buffer operation type
  * @led_current_ma         : Flash led current in ma
- * @time_on_duration_ns    : Flash time on duration in ns
- * @led_on_wait_time_ns    : Flash led turn on wait time in ns
+ * @time_on_duration_ms    : Flash time on duration in ns
  *
  */
 struct cam_flash_set_on_off {
@@ -823,7 +451,6 @@ struct cam_flash_set_on_off {
 	__u16    reserved;
 	__u32    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u64    time_on_duration_ns;
-	__u64    led_on_wait_time_ns;
 } __attribute__((packed));
 
 /**
@@ -849,6 +476,7 @@ struct cam_flash_query_curr {
  * @max_current_flash   :  max supported current for flash
  * @max_duration_flash  :  max flash turn on duration
  * @max_current_torch   :  max supported current for torch
+ * @flash_type          :  Indicates about the flash type -I2C,GPIO,PMIC
  *
  */
 struct cam_flash_query_cap_info {
@@ -856,58 +484,7 @@ struct cam_flash_query_cap_info {
 	__u32    max_current_flash[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
-} __attribute__ ((packed));
-
-/**
- * struct cam_flash_query_cap_v2  :  capabilities info for flash
- *
- * @version             :  Version to indicate the change
- * @slot_info           :  Indicates about the slotId or cell Index
- * @max_current_flash   :  max supported current for flash
- * @max_duration_flash  :  max flash turn on duration
- * @max_current_torch   :  max supported current for torch
- * @flash_type          :  Flag to indicate flash type (i2c/pmic)
- * @num_valid_params    :  Number of valid params to pass
- * @param_mask          :  Param mask for the params passed
- * @params              :  Array to contain future parameters
- *
- */
-struct cam_flash_query_cap_info_v2 {
-	__u32    version;
-	__u32    slot_info;
-	__u32    max_current_flash[CAM_FLASH_MAX_LED_TRIGGERS];
-	__u32    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
-	__u32    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
 	__u32    flash_type;
-	__u32    num_valid_params;
-	__u32    param_mask;
-	__u32    params[3];
 } __attribute__ ((packed));
-
-/**
- * struct cam_cmd_sensor_res_info - Contains sensor res info
- *
- * res_index is the key property, it specifies the
- * combinations of other properties enclosed in this
- * structure.
- *
- * @version           :Version to indicate the change
- * @res_index         : Sensor resolution index
- * @num_batched_frames: Number of batched frames
- * @num_valid_params  : Number of valid params
- * @valid_param_mask  : Valid param mask
- * @params            : params
- */
-struct cam_sensor_res_info {
-	__u32 version;
-	__u16 res_index;
-	__u16 num_batched_frames;
-	__u32 num_valid_params;
-	__u32 valid_param_mask;
-	__u16 params[4];
-} __attribute__((packed));
-
-#define VIDIOC_MSM_CCI_CFG \
-	_IOWR('V', BASE_VIDIOC_PRIVATE + 23, struct cam_cci_ctrl)
 
 #endif

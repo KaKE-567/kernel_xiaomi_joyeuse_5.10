@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/regmap.h>
@@ -802,7 +801,6 @@ static bool bolero_is_volatile_register(struct device *dev,
 	case BOLERO_CDC_VA_TOP_CSR_DMIC1_CTL:
 	case BOLERO_CDC_VA_TOP_CSR_DMIC2_CTL:
 	case BOLERO_CDC_VA_TOP_CSR_DMIC3_CTL:
-	case BOLERO_CDC_VA_TOP_CSR_DMIC_CFG:
 	case BOLERO_CDC_TX_TOP_CSR_SWR_DMIC0_CTL:
 	case BOLERO_CDC_TX_TOP_CSR_SWR_DMIC1_CTL:
 	case BOLERO_CDC_TX_TOP_CSR_SWR_DMIC2_CTL:
