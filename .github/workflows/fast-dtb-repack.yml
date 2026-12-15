@@ -4,15 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       kernel_run_id:
-        description: Full build run ID to pull Image.gz from (leave blank for latest green Build #19+)
+        description: Full build run ID to pull Image.gz from (leave blank for latest green Build #23+)
         required: false
-        default: "49534999180"
+        default: "49548894102"
         type: string
   push:
     branches:
       - android17-5.10-joyeuse
     paths:
       - arch/arm64/boot/dts/qcom/atoll-5.10.dtsi
+      - arch/arm64/boot/dts/qcom/atoll-5.10-display-gpu.dtsi
+      - arch/arm64/boot/dts/qcom/dsi-panel-*.dtsi
       - arch/arm64/boot/dts/qcom/cust-atoll-ab.dts
       - arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtso
       - ci/anykernel.sh
