@@ -87,7 +87,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
 
 KBUILD_CPPFLAGS += $(CDEFINES)
 
-ccflags-y += $(LINUX_INC)
+ccflags-y += $(LINUX_INC) -Wno-strict-prototypes -Wno-error
 
 ifeq ($(call cc-option-yn, -Wmaybe-uninitialized),y)
 EXTRA_CFLAGS += -Wmaybe-uninitialized

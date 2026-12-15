@@ -171,18 +171,6 @@
 		clock-max-rate = <0 0 0 460000000 19200000 460000000 460000000>;
 
 		gdsc-supply = <&mdss_core_gdsc>;
-		qcom,supply-entries {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			qcom,supply-entry@0 {
-				reg = <0>;
-				qcom,supply-name = "gdsc";
-				qcom,supply-min-voltage = <0>;
-				qcom,supply-max-voltage = <0>;
-				qcom,supply-enable-load = <0>;
-				qcom,supply-disable-load = <0>;
-			};
-		};
 
 		interconnects =
 			<&mmss_noc MASTER_MDP0 0 &mc_virt SLAVE_EBI1 0>,
@@ -307,6 +295,19 @@
 		qcom,sde-reg-dma-xin-id = <7>;
 		qcom,sde-reg-dma-clk-ctrl = <0x2bc 20>;
 		qcom,sde-secure-sid-mask = <0x801>;
+
+		qcom,supply-entries {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			qcom,supply-entry@0 {
+				reg = <0>;
+				qcom,supply-name = "gdsc";
+				qcom,supply-min-voltage = <0>;
+				qcom,supply-max-voltage = <0>;
+				qcom,supply-enable-load = <0>;
+				qcom,supply-disable-load = <0>;
+			};
+		};
 
 		smmu_sde_sec: qcom,smmu_sde_sec_cb {
 			compatible = "qcom,smmu_sde_sec";
