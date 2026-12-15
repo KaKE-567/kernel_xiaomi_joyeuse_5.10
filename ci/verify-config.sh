@@ -90,5 +90,6 @@ require_y CONFIG_F2FS_FS
 require_y CONFIG_ANDROID_BINDER_IPC
 require_y CONFIG_ANDROID_BINDERFS
 require_y CONFIG_SECURITY_SELINUX
+require_y CONFIG_SCHED_TUNE
 
 echo "OK: All required APatch, SuSFS, Android 17, and joyeuse 5.10 config checks passed!"

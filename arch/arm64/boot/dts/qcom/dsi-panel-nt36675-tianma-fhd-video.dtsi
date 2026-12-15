@@ -17,6 +17,8 @@ dsi_nt36675_tianma_video: dsi_nt36675_tianma_vid_display {
 				  qcom,dsi-phy-num = <0>;
 				  qcom,dsi-select-clocks = "pll_byte_clk0", "pll_dsi_clk0";
 				  qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
+				  qcom,platform-te-gpio = <&tlmm 10 0>;
+				  qcom,platform-reset-gpio = <&pm6150l_gpio 3 0>;
 				  qcom,esd-err-int-gpio = <&tlmm 4 0>;
 				  qcom,mdss-dsi-t-clk-post = <0x02>;
 				  qcom,mdss-dsi-t-clk-pre = <0x2f>;

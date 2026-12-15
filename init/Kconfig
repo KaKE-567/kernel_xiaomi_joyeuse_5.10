@@ -1122,6 +1122,14 @@ config CGROUP_CPUACCT
 	  Provides a simple controller for monitoring the
 	  total CPU consumed by the tasks in a cgroup.
 
+config SCHED_TUNE
+	bool "Legacy Android schedtune cgroup v1 compatibility controller"
+	depends on CGROUPS
+	default n
+	help
+	  Provides a lightweight schedtune cgroup v1 compatibility controller
+	  for legacy Android vendor cgroups.json configurations on Linux 5.10+.
+
 config CGROUP_PERF
 	bool "Perf controller"
 	depends on PERF_EVENTS

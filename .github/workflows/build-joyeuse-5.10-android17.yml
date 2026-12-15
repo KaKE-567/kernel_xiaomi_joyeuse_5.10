@@ -27,6 +27,8 @@ on:
       - fs/susfs*
       - fs/Kconfig.susfs
       - drivers/**
+      - kernel/**
+      - init/**
       - techpack/**
       - include/**
       - net/**
@@ -108,6 +110,7 @@ jobs:
             drivers/video/backlight/qcom-spmi-wled.o \
             drivers/power/supply/qcom/ \
             net/qrtr/tun.o \
+            kernel/sched/tune_compat.o \
             sound/soc/codecs/tas2562.o \
             drivers/clk/qcom/gdsc-regulator.o \
             drivers/clk/qcom/dispcc-sc7180.o \

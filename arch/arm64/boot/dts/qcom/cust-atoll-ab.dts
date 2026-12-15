@@ -449,6 +449,10 @@
 		memory-region = <&linux_cma>;
 	};
 
+	qtee_shmbridge: qcom,tee-shared-memory-bridge {
+		compatible = "qcom,tee-shared-memory-bridge";
+	};
+
 	fpc1020 {
 		compatible = "fpc,fpc1020";
 		status = "okay";
