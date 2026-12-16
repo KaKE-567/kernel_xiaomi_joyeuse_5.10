@@ -105,6 +105,15 @@ jobs:
 
           test -s out/arch/arm64/boot/Image
           test -s out/arch/arm64/boot/Image.gz
+          python3 - <<'PY'
+          import struct
+          raw = open("out/arch/arm64/boot/Image", "rb").read(64)
+          _, _, text_off, img_sz, _ = struct.unpack_from("<IIQQQ", raw, 0)
+          f_mb = __import__("os").path.getsize("out/arch/arm64/boot/Image") / 1048576.0
+          i_mb = img_sz / 1048576.0
+          print(f"ARM64 Image check: file={f_mb:.2f} MB, header image_size={i_mb:.2f} MB (0x{img_sz:x}), text_offset=0x{text_off:x}")
+          assert i_mb <= 44.0, f"ERROR: image_size {i_mb:.2f} MB exceeds 44 MB safe SM7125 ABL limit!"
+          PY
           cp out/arch/arm64/boot/Image dist/kernel/
           cp out/arch/arm64/boot/Image.gz dist/kernel/
           cp out/System.map dist/kernel/ || true
