@@ -4568,7 +4568,9 @@ static int icnss_probe(struct platform_device *pdev)
 		icnss_aop_mbox_init(priv);
 		set_bit(ICNSS_COLD_BOOT_CAL, &priv->state);
 		priv->bdf_download_support = true;
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 		register_trace_android_vh_rproc_recovery_set(rproc_restart_level_notifier, NULL);
+#endif
 	}
 
 	if (priv->wpss_supported) {
@@ -4666,7 +4668,9 @@ static int icnss_remove(struct platform_device *pdev)
 		icnss_runtime_pm_deinit(priv);
 		if (!IS_ERR_OR_NULL(priv->mbox_chan))
 			mbox_free_channel(priv->mbox_chan);
+#ifdef CONFIG_ANDROID_VENDOR_HOOKS
 		unregister_trace_android_vh_rproc_recovery_set(rproc_restart_level_notifier, NULL);
+#endif
 		complete_all(&priv->smp2p_soc_wake_wait);
 		icnss_destroy_ramdump_device(priv->m3_dump_phyareg);
 		icnss_destroy_ramdump_device(priv->m3_dump_phydbg);
