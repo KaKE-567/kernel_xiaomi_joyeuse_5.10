@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       kernel_run_id:
-        description: Full build run ID to pull Image.gz from (leave blank for latest green Build #46+)
+        description: Full build run ID to pull Image.gz from (leave blank for latest green Build #50+)
         required: false
-        default: "49612844162"
+        default: "49753161389"
         type: string
   push:
     branches:
