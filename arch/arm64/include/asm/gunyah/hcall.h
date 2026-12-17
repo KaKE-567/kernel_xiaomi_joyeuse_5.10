@@ -15,7 +15,7 @@
  * @args: Hypercall argument registers
  * @resp: Pointer to location to store response
  */
-static inline int _gh_hcall(const gh_hcall_fnid_t hcall_num,
+static __always_inline int _gh_hcall(const gh_hcall_fnid_t hcall_num,
 	const struct gh_hcall_args args,
 	struct gh_hcall_resp *resp)
 {
