@@ -97,7 +97,7 @@ bool susfs_is_sus_type_rcu(u32 type_value) {
 }
 
 static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
-static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 16);
+static DEFINE_HASHTABLE(SUS_AVD_ALLOWED_HLIST, 12);
 
 struct susfs_sus_av_rule {
 	struct hlist_node node;

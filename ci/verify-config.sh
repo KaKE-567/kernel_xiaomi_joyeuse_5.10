@@ -22,9 +22,10 @@ require_not_y() {
 
 echo "=== Verifying Linux 5.10 joyeuse / APatch / SuSFS / Android 17 config ==="
 
-# APatch requirements
+# APatch / KernelPatch symbol lookup and compact image profile
 require_y CONFIG_KALLSYMS
-require_y CONFIG_KALLSYMS_ALL
+require_not_y CONFIG_KALLSYMS_ALL
+require_y CONFIG_LTO_CLANG_THIN
 require_y CONFIG_KPROBES
 require_y CONFIG_OVERLAY_FS
 require_y CONFIG_TMPFS_XATTR

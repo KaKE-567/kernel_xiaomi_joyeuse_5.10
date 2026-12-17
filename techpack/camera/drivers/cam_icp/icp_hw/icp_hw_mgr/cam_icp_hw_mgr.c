@@ -14,6 +14,7 @@
 #include <linux/spinlock_types.h>
 #include <linux/workqueue.h>
 #include <linux/timer.h>
+#include <linux/vmalloc.h>
 #include <linux/bitops.h>
 #include <linux/delay.h>
 #include <linux/debugfs.h>
@@ -57,7 +58,9 @@
 
 DECLARE_RWSEM(frame_in_process_sem);
 
-static struct cam_icp_hw_mgr icp_hw_mgr;
+/* Kept for the lifetime of the kernel for registered camera callbacks. */
+static struct cam_icp_hw_mgr *icp_hw_mgr_ptr;
+#define icp_hw_mgr (*icp_hw_mgr_ptr)
 
 static void cam_icp_mgr_process_dbg_buf(unsigned int debug_lvl);
 
@@ -7070,6 +7073,11 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 		CAM_ERR(CAM_ICP, "Invalid args of_node %pK hw_mgr %pK",
 			of_node, hw_mgr_intf);
 		return -EINVAL;
+	}
+	if (!icp_hw_mgr_ptr) {
+		icp_hw_mgr_ptr = vzalloc(sizeof(*icp_hw_mgr_ptr));
+		if (!icp_hw_mgr_ptr)
+			return -ENOMEM;
 	}
 
 	hw_mgr_intf->hw_mgr_priv = &icp_hw_mgr;

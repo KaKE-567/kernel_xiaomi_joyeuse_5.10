@@ -12,6 +12,7 @@
 #include <linux/iommu.h>
 #include <linux/timer.h>
 #include <linux/platform_device.h>
+#include <linux/vmalloc.h>
 #include <linux/videodev2.h>
 #include <media/v4l2-fh.h>
 #include <media/v4l2-device.h>
@@ -46,7 +47,9 @@ struct cam_icp_subdev {
 	int32_t reserved;
 };
 
-static struct cam_icp_subdev g_icp_dev;
+/* Matches the former static object's lifetime for registered callbacks. */
+static struct cam_icp_subdev *g_icp_dev_ptr;
+#define g_icp_dev (*g_icp_dev_ptr)
 
 static const struct of_device_id cam_icp_dt_match[] = {
 	{.compatible = "qcom,cam-icp"},
@@ -323,9 +326,17 @@ static int cam_icp_probe(struct platform_device *pdev)
 	int rc = 0;
 
 	CAM_DBG(CAM_ICP, "Adding ICP component");
+	if (!g_icp_dev_ptr) {
+		g_icp_dev_ptr = vzalloc(sizeof(*g_icp_dev_ptr));
+		if (!g_icp_dev_ptr)
+			return -ENOMEM;
+	}
 	rc = component_add(&pdev->dev, &cam_icp_component_ops);
-	if (rc)
+	if (rc) {
 		CAM_ERR(CAM_ICP, "failed to add component rc: %d", rc);
+		vfree(g_icp_dev_ptr);
+		g_icp_dev_ptr = NULL;
+	}
 
 	return rc;
 }

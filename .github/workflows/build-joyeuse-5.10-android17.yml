@@ -112,8 +112,9 @@ jobs:
           f_mb = __import__("os").path.getsize("out/arch/arm64/boot/Image") / 1048576.0
           i_mb = img_sz / 1048576.0
           print(f"ARM64 Image check: file={f_mb:.2f} MB, header image_size={i_mb:.2f} MB (0x{img_sz:x}), text_offset=0x{text_off:x}")
-          if i_mb > 54.0:
-            print(f"::warning::image_size {i_mb:.2f} MB may exceed SM7125 ABL 56 MB limit!")
+          if f_mb > 34.5 or i_mb > 37.5:
+            print("::error::Image exceeds the joyeuse ABL guardrail (file <= 34.5 MB, image_size <= 37.5 MB)")
+            raise SystemExit(1)
           PY
           cp out/arch/arm64/boot/Image dist/kernel/
           cp out/arch/arm64/boot/Image.gz dist/kernel/
