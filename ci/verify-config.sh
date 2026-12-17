@@ -25,8 +25,15 @@ echo "=== Verifying Linux 5.10 joyeuse / APatch / SuSFS / Android 17 config ==="
 # APatch / KernelPatch symbol lookup and compact image profile
 require_y CONFIG_KALLSYMS
 require_not_y CONFIG_KALLSYMS_ALL
-require_y CONFIG_LTO_CLANG_THIN
+require_y CONFIG_LTO_NONE
+require_not_y CONFIG_LTO_CLANG_THIN
+require_y CONFIG_TRACEPOINTS
+require_y CONFIG_ANDROID_VENDOR_HOOKS
 require_y CONFIG_KPROBES
+require_not_y CONFIG_KPROBE_EVENTS
+require_not_y CONFIG_UPROBE_EVENTS
+require_not_y CONFIG_BPF_EVENTS
+require_not_y CONFIG_HIST_TRIGGERS
 require_y CONFIG_OVERLAY_FS
 require_y CONFIG_TMPFS_XATTR
 

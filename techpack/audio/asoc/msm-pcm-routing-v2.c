@@ -7,6 +7,7 @@
 #include <linux/err.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/mm.h>
 #include <linux/platform_device.h>
 #include <linux/bitops.h>
 #include <linux/mutex.h>
@@ -97,16 +98,15 @@ static int num_app_cfg_types;
 static int msm_ec_ref_port_id;
 static int afe_loopback_tx_port_index;
 static int afe_loopback_tx_port_id = -1;
-static struct msm_pcm_channel_mixer ec_ref_chmix_cfg[MSM_FRONTEND_DAI_MAX];
+static struct msm_pcm_channel_mixer *ec_ref_chmix_cfg;
 static struct msm_ec_ref_port_cfg ec_ref_port_cfg;
 
 #define WEIGHT_0_DB 0x4000
 /* all the FEs which can support channel mixer */
-static struct msm_pcm_channel_mixer channel_mixer[MSM_FRONTEND_DAI_MM_SIZE];
+static struct msm_pcm_channel_mixer *channel_mixer;
 
 /* all the FES which can support channel mixer for bidirection */
-static struct msm_pcm_channel_mixer
-	channel_mixer_v2[MSM_FRONTEND_DAI_MM_SIZE][2];
+static struct msm_pcm_channel_mixer (*channel_mixer_v2)[2];
 
 /* input BE for each FE */
 static int channel_input[MSM_FRONTEND_DAI_MM_SIZE][ADM_MAX_CHANNELS];
@@ -1302,14 +1302,56 @@ static struct msm_pcm_routing_fdai_data
 	 {0, INVALID_SESSION, LEGACY_PCM_MODE, {NULL, NULL}, LEGACY_PCM} },
 };
 
-static unsigned long session_copp_map[MSM_FRONTEND_DAI_MAX][2]
-				     [MSM_BACKEND_DAI_MAX];
+static unsigned long (*session_copp_map)[2][MSM_BACKEND_DAI_MAX];
 static struct msm_pcm_routing_app_type_data app_type_cfg[MAX_APP_TYPES];
 static struct msm_pcm_routing_app_type_data lsm_app_type_cfg[MAX_APP_TYPES];
 static struct msm_pcm_stream_app_type_cfg
-	fe_dai_app_type_cfg[MSM_FRONTEND_DAI_MAX][2][MSM_BACKEND_DAI_MAX];
+	(*fe_dai_app_type_cfg)[2][MSM_BACKEND_DAI_MAX];
 
 static int last_be_id_configured[MSM_FRONTEND_DAI_MAX][MAX_SESSION_TYPES];
+
+int msm_pcm_routing_alloc_state(void)
+{
+	ec_ref_chmix_cfg = kvcalloc(MSM_FRONTEND_DAI_MAX,
+				   sizeof(*ec_ref_chmix_cfg), GFP_KERNEL);
+	channel_mixer = kvcalloc(MSM_FRONTEND_DAI_MM_SIZE,
+				 sizeof(*channel_mixer), GFP_KERNEL);
+	channel_mixer_v2 = kvcalloc(MSM_FRONTEND_DAI_MM_SIZE,
+				    sizeof(*channel_mixer_v2), GFP_KERNEL);
+	session_copp_map = kvcalloc(MSM_FRONTEND_DAI_MAX,
+				    sizeof(*session_copp_map), GFP_KERNEL);
+	fe_dai_app_type_cfg = kvcalloc(MSM_FRONTEND_DAI_MAX,
+				      sizeof(*fe_dai_app_type_cfg), GFP_KERNEL);
+	if (ec_ref_chmix_cfg && channel_mixer && channel_mixer_v2 &&
+	    session_copp_map && fe_dai_app_type_cfg)
+		return 0;
+
+	kvfree(fe_dai_app_type_cfg);
+	kvfree(session_copp_map);
+	kvfree(channel_mixer_v2);
+	kvfree(channel_mixer);
+	kvfree(ec_ref_chmix_cfg);
+	fe_dai_app_type_cfg = NULL;
+	session_copp_map = NULL;
+	channel_mixer_v2 = NULL;
+	channel_mixer = NULL;
+	ec_ref_chmix_cfg = NULL;
+	return -ENOMEM;
+}
+
+void msm_pcm_routing_free_state(void)
+{
+	kvfree(fe_dai_app_type_cfg);
+	kvfree(session_copp_map);
+	kvfree(channel_mixer_v2);
+	kvfree(channel_mixer);
+	kvfree(ec_ref_chmix_cfg);
+	fe_dai_app_type_cfg = NULL;
+	session_copp_map = NULL;
+	channel_mixer_v2 = NULL;
+	channel_mixer = NULL;
+	ec_ref_chmix_cfg = NULL;
+}
 
 /* The caller of this should acquire routing lock */
 void msm_pcm_routing_get_bedai_info(int be_idx,

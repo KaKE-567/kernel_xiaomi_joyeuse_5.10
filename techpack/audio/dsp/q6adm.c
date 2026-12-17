@@ -4,6 +4,7 @@
  * Copyright (c) 2022-2023, 2025 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #include <linux/module.h>
+#include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/wait.h>
 #include <linux/sched.h>
@@ -116,7 +117,8 @@ struct adm_ctl {
 	bool is_channel_swapped;
 };
 
-static struct adm_ctl			this_adm;
+static struct adm_ctl *this_adm_storage;
+#define this_adm (*this_adm_storage)
 
 struct adm_multi_ch_map {
 	bool set_channel_map;
@@ -5971,6 +5973,10 @@ int __init adm_init(void)
 {
 	int i = 0, j;
 
+	this_adm_storage = kvzalloc(sizeof(*this_adm_storage), GFP_KERNEL);
+	if (!this_adm_storage)
+		return -ENOMEM;
+
 	this_adm.ec_ref_rx = -1;
 	this_adm.ffecns_port_id = -1;
 	this_adm.tx_port_id = -1;
@@ -6004,8 +6010,13 @@ int __init adm_init(void)
 
 void adm_exit(void)
 {
+	if (!this_adm_storage)
+		return;
+
 	mutex_destroy(&this_adm.adm_apr_lock);
 	if (this_adm.apr)
 		adm_reset_data();
 	adm_delete_cal_data();
+	kvfree(this_adm_storage);
+	this_adm_storage = NULL;
 }

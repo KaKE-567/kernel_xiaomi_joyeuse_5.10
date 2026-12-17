@@ -99,12 +99,15 @@ jobs:
         run: |
           set -o pipefail
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            CC="ccache clang" KCFLAGS="-Wno-error" \
+            CC="ccache clang" KCFLAGS="-Wno-error -Oz" \
             Image Image.gz \
             2>&1 | tee logs/build-image.log
 
           test -s out/arch/arm64/boot/Image
           test -s out/arch/arm64/boot/Image.gz
+          cp out/System.map logs/System.map
+          llvm-size -A out/vmlinux > logs/vmlinux-sections.txt || true
+          llvm-nm -S --size-sort out/vmlinux | tail -n 120 > logs/vmlinux-top-symbols.txt || true
           python3 - <<'PY'
           import struct
           raw = open("out/arch/arm64/boot/Image", "rb").read(64)

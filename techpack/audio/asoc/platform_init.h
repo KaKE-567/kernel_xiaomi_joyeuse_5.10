@@ -22,6 +22,7 @@ int msm_pcm_noirq_init(void);
 #endif
 int msm_pcm_dsp_init(void);
 int msm_soc_routing_platform_init(void);
+int msm_pcm_routing_alloc_state(void);
 int msm_pcm_voice_init(void);
 int msm_pcm_voip_init(void);
 int msm_transcode_loopback_init(void);
@@ -33,6 +34,7 @@ void msm_transcode_loopback_exit(void);
 void msm_pcm_voip_exit(void);
 void msm_pcm_voice_exit(void);
 void msm_soc_routing_platform_exit(void);
+void msm_pcm_routing_free_state(void);
 void msm_pcm_dsp_exit(void);
 #ifndef CONFIG_SND_SOC_SA410M
 void msm_pcm_noirq_exit(void);

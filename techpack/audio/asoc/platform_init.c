@@ -10,6 +10,12 @@
 
 static int __init audio_platform_init(void)
 {
+	int ret;
+
+	ret = msm_pcm_routing_alloc_state();
+	if (ret)
+		return ret;
+
 	msm_compress_dsp_init();
 	msm_fe_dai_init();
 	msm_dai_q6_hdmi_init();
@@ -54,6 +60,7 @@ static void audio_platform_exit(void)
 	msm_dai_q6_hdmi_exit();
 	msm_fe_dai_exit();
 	msm_compress_dsp_exit();
+	msm_pcm_routing_free_state();
 }
 
 module_init(audio_platform_init);
