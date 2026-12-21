@@ -11,6 +11,7 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include <linux/capability.h>
+#include <linux/cred.h>
 #include <linux/device.h>
 #include <linux/kernel_read_file.h>
 #include <linux/module.h>
@@ -535,11 +536,21 @@ fw_get_filesystem_firmware(struct device *device, struct fw_priv *fw_priv,
 		if ((fw_priv->opt_flags & FW_OPT_PARTIAL) && buffer)
 			file_size_ptr = &file_size;
 
-		/* load firmware files from the mount namespace of init */
-		rc = kernel_read_file_from_path_initns(path, fw_priv->offset,
-						       &buffer, msize,
-						       file_size_ptr,
-						       READING_FIRMWARE);
+		/*
+		 * Load firmware files from the mount namespace of init using
+		 * kernel credentials (u:r:kernel:s0) so request_firmware()
+		 * invoked from userspace syscalls (e.g. surfaceflinger opening
+		 * /dev/kgsl-3d0) is not denied by SELinux on vendor_firmware_file.
+		 */
+		{
+			const struct cred *old_cred = override_creds(&init_cred);
+
+			rc = kernel_read_file_from_path_initns(path, fw_priv->offset,
+							       &buffer, msize,
+							       file_size_ptr,
+							       READING_FIRMWARE);
+			revert_creds(old_cred);
+		}
 		if (rc < 0) {
 			if (rc != -ENOENT)
 				dev_warn(device, "loading %s failed with error %d\n",
