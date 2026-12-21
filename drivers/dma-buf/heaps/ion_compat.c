@@ -8,6 +8,7 @@
 #define pr_fmt(fmt) "ion_compat: " fmt
 
 #include <linux/compat.h>
+#include <linux/cpufreq.h>
 #include <linux/dma-heap.h>
 #include <linux/err.h>
 #include <linux/fcntl.h>
@@ -231,9 +232,12 @@ static void boot_diag_fn(struct work_struct *work)
 	struct task_struct *km_task_p = NULL;
 	struct task_struct *qs_task_p = NULL;
 	struct task_struct *sf_task_p = NULL;
+	struct task_struct *comp_task_p = NULL;
 	bool has_system_server = false;
 
 	pr_emerg("=== BOOT_DIAG #%d ===\n", ++boot_diag_rounds);
+	pr_emerg("DIAG_CPUFREQ: cpu0=%u kHz cpu6=%u kHz\n",
+		 cpufreq_quick_get(0), cpufreq_quick_get(6));
 	qseecom_diag_dump();
 	pr_emerg("DIAG_ION: opens=%d allocs=%d errs=%d last_mask=0x%x last_err=%d heaps[qsee=%d ta=%d sys=%d unc=%d]\n",
 		 atomic_read(&ion_diag_opens),
@@ -256,6 +260,8 @@ static void boot_diag_fn(struct work_struct *work)
 			qs_task_p = p;
 		if (strstr(p->comm, "surfaceflinger"))
 			sf_task_p = p;
+		if (strstr(p->comm, "composer"))
+			comp_task_p = p;
 		if (strstr(p->comm, "system_server"))
 			has_system_server = true;
 		if (p->pid == 1 ||
@@ -289,6 +295,10 @@ static void boot_diag_fn(struct work_struct *work)
 		pr_emerg("DIAG_STACK pid=%d (%s):\n", sf_task_p->pid, sf_task_p->comm);
 		show_stack(sf_task_p, NULL, KERN_EMERG);
 	}
+	if (comp_task_p) {
+		pr_emerg("DIAG_STACK pid=%d (%s):\n", comp_task_p->pid, comp_task_p->comm);
+		show_stack(comp_task_p, NULL, KERN_EMERG);
+	}
 	rcu_read_unlock();
 
 	if (has_system_server) {
@@ -296,11 +306,11 @@ static void boot_diag_fn(struct work_struct *work)
 		return;
 	}
 
-	if (boot_diag_rounds < 3) {
-		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(50000));
+	if (boot_diag_rounds < 4) {
+		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(70000));
 	} else {
-		pr_emerg("DIAG: no system_server by ~145s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
-		panic("BOOT_DIAG_145S_NO_SYSTEM_SERVER");
+		pr_emerg("DIAG: no system_server by ~250s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
+		panic("BOOT_DIAG_250S_NO_SYSTEM_SERVER");
 	}
 }
 
@@ -313,7 +323,7 @@ static int __init ion_compat_init(void)
 	else
 		pr_info("registered /dev/ion compatibility bridge over DMA-BUF heaps\n");
 	INIT_DELAYED_WORK(&boot_diag_work, boot_diag_fn);
-	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(45000));
+	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(40000));
 	return ret;
 }
 late_initcall(ion_compat_init);

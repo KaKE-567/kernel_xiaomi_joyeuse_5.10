@@ -481,7 +481,7 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 		dev_dbg(dev, "index=%d freq=%d, core_count %d\n",
 				i, c->table[i].frequency, core_count);
 
-		if (core_count != max_cores)
+		if (core_count && core_count < max_cores)
 			c->table[i].flags  = CPUFREQ_BOOST_FREQ;
 
 		/* Two of the same frequencies means end of table. */
@@ -496,6 +496,10 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 	}
 
 	c->table[i].frequency = CPUFREQ_TABLE_END;
+	dev_info(dev, "cpufreq LUT: cpu=%lu entries=%u max_cores=%u xo=%lu hw=%lu min=%u max=%u\n",
+		 cpu, i, max_cores, xo_rate, cpu_hw_rate,
+		 i ? c->table[0].frequency : 0,
+		 i ? c->table[i - 1].frequency : 0);
 
 	if (cpu_dev)
 		dev_pm_opp_set_sharing_cpus(cpu_dev, &c->related_cpus);
@@ -567,6 +571,8 @@ static int qcom_cpu_resources_init(struct platform_device *pdev,
 		dev_err(dev, "Domain-%d failed to get related CPUs\n", index);
 		return -ENONET;
 	}
+	if (!max_cores)
+		max_cores = cpumask_weight(&c->related_cpus);
 
 	ret = qcom_cpufreq_hw_read_lut(pdev, c, max_cores);
 	if (ret) {
@@ -650,7 +656,7 @@ static int qcom_resources_init(struct platform_device *pdev)
 			continue;
 
 		ret = qcom_cpu_resources_init(pdev, cpu, args.args[0],
-					      args.args[1]);
+					      args.args_count > 1 ? args.args[1] : 0);
 		if (ret)
 			return ret;
 	}
