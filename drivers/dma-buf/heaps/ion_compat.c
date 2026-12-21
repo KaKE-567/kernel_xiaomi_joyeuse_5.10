@@ -10,6 +10,11 @@
 #include <linux/compat.h>
 #include <linux/cpufreq.h>
 #include <linux/dma-heap.h>
+#include <linux/irq.h>
+#include <linux/irqdesc.h>
+#include <linux/irqnr.h>
+#include <linux/kernel_stat.h>
+#include <linux/ktime.h>
 #include <linux/err.h>
 #include <linux/fcntl.h>
 #include <linux/fs.h>
@@ -225,6 +230,79 @@ static bool diag_heap_exists(const char *name)
 	return true;
 }
 
+static void boot_diag_perf_dump(void)
+{
+	ktime_t t0, t1;
+	u32 i, cnt;
+	struct irq_desc *desc;
+	int top_irq[5] = { -1, -1, -1, -1, -1 };
+	unsigned int top_cnt[5] = { 0 };
+	const char *top_name[5] = { NULL };
+	struct task_struct *p;
+	pid_t top_pid[5] = { 0 };
+	u64 top_ns[5] = { 0 };
+	char top_comm[5][TASK_COMM_LEN];
+	int j, k;
+
+	t0 = ktime_get();
+	for (i = 0; i < 10000000U; i++)
+		asm volatile("" : "+r"(i));
+	t1 = ktime_get();
+	pr_emerg("DIAG_BENCH: 10M_loop_us=%lld (cpu=%d)\n",
+		 ktime_us_delta(t1, t0), raw_smp_processor_id());
+
+	for_each_irq_desc(i, desc) {
+		if (!desc || !desc->action)
+			continue;
+		cnt = kstat_irqs(i);
+		if (!cnt)
+			continue;
+		for (j = 0; j < 5; j++) {
+			if (cnt > top_cnt[j]) {
+				for (k = 4; k > j; k--) {
+					top_cnt[k] = top_cnt[k - 1];
+					top_irq[k] = top_irq[k - 1];
+					top_name[k] = top_name[k - 1];
+				}
+				top_cnt[j] = cnt;
+				top_irq[j] = i;
+				top_name[j] = desc->action->name ?: "?";
+				break;
+			}
+		}
+	}
+	for (j = 0; j < 5; j++) {
+		if (top_irq[j] >= 0)
+			pr_emerg("DIAG_TOP_IRQ[%d]: irq=%d count=%u name=%s\n",
+				 j, top_irq[j], top_cnt[j], top_name[j]);
+	}
+
+	memset(top_comm, 0, sizeof(top_comm));
+	rcu_read_lock();
+	for_each_process(p) {
+		u64 ns = p->se.sum_exec_runtime;
+		for (j = 0; j < 5; j++) {
+			if (ns > top_ns[j]) {
+				for (k = 4; k > j; k--) {
+					top_ns[k] = top_ns[k - 1];
+					top_pid[k] = top_pid[k - 1];
+					memcpy(top_comm[k], top_comm[k - 1], TASK_COMM_LEN);
+				}
+				top_ns[j] = ns;
+				top_pid[j] = p->pid;
+				strlcpy(top_comm[j], p->comm, TASK_COMM_LEN);
+				break;
+			}
+		}
+	}
+	rcu_read_unlock();
+	for (j = 0; j < 5; j++) {
+		if (top_ns[j])
+			pr_emerg("DIAG_TOP_CPU[%d]: pid=%d exec_ms=%llu comm=%s\n",
+				 j, top_pid[j], (unsigned long long)(top_ns[j] / 1000000ULL), top_comm[j]);
+	}
+}
+
 static void boot_diag_fn(struct work_struct *work)
 {
 	struct task_struct *p;
@@ -238,6 +316,7 @@ static void boot_diag_fn(struct work_struct *work)
 	pr_emerg("=== BOOT_DIAG #%d ===\n", ++boot_diag_rounds);
 	pr_emerg("DIAG_CPUFREQ: cpu0=%u kHz cpu6=%u kHz\n",
 		 cpufreq_quick_get(0), cpufreq_quick_get(6));
+	boot_diag_perf_dump();
 	qseecom_diag_dump();
 	pr_emerg("DIAG_ION: opens=%d allocs=%d errs=%d last_mask=0x%x last_err=%d heaps[qsee=%d ta=%d sys=%d unc=%d]\n",
 		 atomic_read(&ion_diag_opens),
@@ -306,11 +385,11 @@ static void boot_diag_fn(struct work_struct *work)
 		return;
 	}
 
-	if (boot_diag_rounds < 3) {
-		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(40000));
+	if (boot_diag_rounds < 4) {
+		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(60000));
 	} else {
-		pr_emerg("DIAG: no system_server by ~110s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
-		panic("BOOT_DIAG_110S_NO_SYSTEM_SERVER");
+		pr_emerg("DIAG: no system_server by ~205s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
+		panic("BOOT_DIAG_205S_NO_SYSTEM_SERVER");
 	}
 }
 
@@ -323,7 +402,7 @@ static int __init ion_compat_init(void)
 	else
 		pr_info("registered /dev/ion compatibility bridge over DMA-BUF heaps\n");
 	INIT_DELAYED_WORK(&boot_diag_work, boot_diag_fn);
-	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(30000));
+	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(25000));
 	return ret;
 }
 late_initcall(ion_compat_init);
