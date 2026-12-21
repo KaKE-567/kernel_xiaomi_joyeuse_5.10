@@ -401,6 +401,7 @@ dtc-tmp = $(subst $(comma),_,$(dot-target).dts.tmp)
 
 # Bzip2 and LZMA do not include size in file... so we have to fake that;
 # append the size as a 32-bit littleendian number as gzip does.
+unexport size_append
 size_append = printf $(shell						\
 dec_size=0;								\
 for F in $(real-prereqs); do					\
