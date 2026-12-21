@@ -12,6 +12,7 @@
 
 #include <linux/capability.h>
 #include <linux/cred.h>
+#include <linux/init_task.h>
 #include <linux/device.h>
 #include <linux/kernel_read_file.h>
 #include <linux/module.h>
