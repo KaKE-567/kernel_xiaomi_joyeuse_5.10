@@ -39,8 +39,8 @@
 			height = <2400>;
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
-			/* Enabled for live early boot fbcon logs (simplefb uses ioremap_wc only) */
-			status = "okay";
+			/* Disabled now that real CLO SDE DPU 6.2.0 (/dev/dri/card0) probes cleanly */
+			status = "disabled";
 		};
 	};
 
