@@ -8,6 +8,7 @@
 #include <linux/types.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/dma-buf.h>
 #include <linux/version.h>
 #include <linux/debugfs.h>
@@ -28,7 +29,8 @@
 
 #define CAM_MEM_SHARED_BUFFER_PAD_4K (4 * 1024)
 
-static struct cam_mem_table tbl;
+static struct cam_mem_table *cam_mem_tbl_ptr;
+#define tbl (*cam_mem_tbl_ptr)
 static atomic_t cam_mem_mgr_state = ATOMIC_INIT(CAM_MEM_MGR_UNINITIALIZED);
 
 /* cam_mem_mgr_debug - global struct to keep track of debug settings for mem mgr
@@ -65,7 +67,7 @@ static unsigned long cam_mem_mgr_mini_dump_cb(void *dst, unsigned long len)
 {
 	struct cam_mem_table_mini_dump      *md;
 
-	if (!dst) {
+	if (!dst || !cam_mem_tbl_ptr) {
 		CAM_ERR(CAM_MEM, "Invalid  params");
 		return 0;
 	}
@@ -211,6 +213,12 @@ int cam_mem_mgr_init(void)
 
 	if (atomic_read(&cam_mem_mgr_state))
 		return 0;
+
+	if (!cam_mem_tbl_ptr) {
+		cam_mem_tbl_ptr = vzalloc(sizeof(*cam_mem_tbl_ptr));
+		if (!cam_mem_tbl_ptr)
+			return -ENOMEM;
+	}
 
 	memset(tbl.bufq, 0, sizeof(tbl.bufq));
 
@@ -1558,6 +1566,8 @@ void cam_mem_mgr_deinit(void)
 	tbl.dbg_buf_idx = -1;
 	mutex_unlock(&tbl.m_lock);
 	mutex_destroy(&tbl.m_lock);
+	vfree(cam_mem_tbl_ptr);
+	cam_mem_tbl_ptr = NULL;
 }
 
 static void cam_mem_util_unmap_dummy(struct kref *kref)
