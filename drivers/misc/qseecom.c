@@ -7625,6 +7625,31 @@ static void __qseecom_clean_data_sglistinfo(struct qseecom_dev_handle *data)
 	}
 }
 
+static int qseecom_diag_probe_rc = -999;
+static atomic_t qseecom_diag_opens = ATOMIC_INIT(0);
+static atomic_t qseecom_diag_open_errs = ATOMIC_INIT(0);
+static atomic_t qseecom_diag_ioctls = ATOMIC_INIT(0);
+static unsigned int qseecom_diag_last_cmd;
+static int qseecom_diag_last_err;
+static unsigned int qseecom_diag_fail_cmd;
+static int qseecom_diag_fail_err;
+
+void qseecom_diag_dump(void)
+{
+	pr_emerg("DIAG_QSEECOM: probe_rc=%d state=%d ver=0x%x opens=%d open_err=%d ioctls=%d last_cmd=0x%x last_err=%d fail_cmd=0x%x fail_err=%d\n",
+		 qseecom_diag_probe_rc,
+		 atomic_read(&qseecom.qseecom_state),
+		 qseecom.qsee_version,
+		 atomic_read(&qseecom_diag_opens),
+		 atomic_read(&qseecom_diag_open_errs),
+		 atomic_read(&qseecom_diag_ioctls),
+		 qseecom_diag_last_cmd,
+		 qseecom_diag_last_err,
+		 qseecom_diag_fail_cmd,
+		 qseecom_diag_fail_err);
+}
+EXPORT_SYMBOL_GPL(qseecom_diag_dump);
+
 long qseecom_ioctl(struct file *file,
 			unsigned int cmd, unsigned long arg)
 {
@@ -7632,6 +7657,9 @@ long qseecom_ioctl(struct file *file,
 	struct qseecom_dev_handle *data = file->private_data;
 	void __user *argp = (void __user *) arg;
 	bool perf_enabled = false;
+
+	atomic_inc(&qseecom_diag_ioctls);
+	qseecom_diag_last_cmd = cmd;
 
 	if (!data) {
 		pr_err("Invalid/uninitialized device handle\n");
@@ -8398,7 +8426,15 @@ long qseecom_ioctl(struct file *file,
 	}
 	default:
 		pr_err("Invalid IOCTL: 0x%x\n", cmd);
+		qseecom_diag_last_err = -ENOIOCTLCMD;
+		qseecom_diag_fail_cmd = cmd;
+		qseecom_diag_fail_err = -ENOIOCTLCMD;
 		return -ENOIOCTLCMD;
+	}
+	qseecom_diag_last_err = ret;
+	if (ret) {
+		qseecom_diag_fail_cmd = cmd;
+		qseecom_diag_fail_err = ret;
 	}
 	return ret;
 }
@@ -8408,9 +8444,12 @@ static int qseecom_open(struct inode *inode, struct file *file)
 	int ret = 0;
 	struct qseecom_dev_handle *data;
 
+	atomic_inc(&qseecom_diag_opens);
 	data = kzalloc(sizeof(*data), GFP_KERNEL);
-	if (!data)
+	if (!data) {
+		atomic_inc(&qseecom_diag_open_errs);
 		return -ENOMEM;
+	}
 	file->private_data = data;
 	data->abort = 0;
 	data->type = QSEECOM_GENERIC;
@@ -8423,8 +8462,10 @@ static int qseecom_open(struct inode *inode, struct file *file)
 				sizeof(struct sglist_info) * MAX_ION_FD,
 				&data->sglistinfo_shm.paddr,
 				&data->sglistinfo_shm);
-	if (!data->sglistinfo_ptr)
+	if (!data->sglistinfo_ptr) {
+		atomic_inc(&qseecom_diag_open_errs);
 		return -ENOMEM;
+	}
 	return ret;
 }
 
@@ -9727,6 +9768,7 @@ static int qseecom_probe(struct platform_device *pdev)
 		goto exit_deinit_bus;
 
 	atomic_set(&qseecom.qseecom_state, QSEECOM_STATE_READY);
+	qseecom_diag_probe_rc = 0;
 	return 0;
 
 exit_deinit_bus:
@@ -9739,6 +9781,7 @@ exit_deinit_dev:
 	qseecom_deinit_dev();
 exit_unregister_bridge:
 	qseecom_deregister_shmbridge();
+	qseecom_diag_probe_rc = rc;
 	return rc;
 }
 

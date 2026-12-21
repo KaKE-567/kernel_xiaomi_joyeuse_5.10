@@ -15,9 +15,23 @@
 #include <linux/init.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
+#include <linux/sched/debug.h>
+#include <linux/sched/signal.h>
+#include <linux/string.h>
 #include <linux/uaccess.h>
+#include <linux/workqueue.h>
 #include <uapi/linux/ion.h>
 #include <uapi/linux/msm_ion_ids.h>
+
+extern void qseecom_diag_dump(void);
+
+static atomic_t ion_diag_opens = ATOMIC_INIT(0);
+static atomic_t ion_diag_allocs = ATOMIC_INIT(0);
+static atomic_t ion_diag_errs = ATOMIC_INIT(0);
+static u32 ion_diag_last_mask;
+static int ion_diag_last_err;
+static struct delayed_work boot_diag_work;
+static int boot_diag_rounds;
 
 #define ION_ABI_VERSION_2 2
 
@@ -96,8 +110,13 @@ static long ion_compat_alloc(struct ion_allocation_data __user *arg)
 	if (!data.len)
 		return -EINVAL;
 
+	atomic_inc(&ion_diag_allocs);
+	ion_diag_last_mask = data.heap_id_mask;
+
 	heap = ion_compat_find_heap(data.heap_id_mask, data.flags);
 	if (!heap) {
+		atomic_inc(&ion_diag_errs);
+		ion_diag_last_err = -ENODEV;
 		pr_err_ratelimited("no dmabuf heap for mask=0x%x\n",
 				   data.heap_id_mask);
 		return -ENODEV;
@@ -105,8 +124,11 @@ static long ion_compat_alloc(struct ion_allocation_data __user *arg)
 
 	fd = dma_heap_bufferfd_alloc(heap, data.len, O_RDWR | O_CLOEXEC, 0);
 	dma_heap_put(heap);
-	if (fd < 0)
+	if (fd < 0) {
+		atomic_inc(&ion_diag_errs);
+		ion_diag_last_err = fd;
 		return fd;
+	}
 
 	data.fd = fd;
 	if (copy_to_user(arg, &data, sizeof(data)))
@@ -171,8 +193,15 @@ static long ion_compat_ioctl(struct file *filp, unsigned int cmd,
 	}
 }
 
+static int ion_compat_open(struct inode *inode, struct file *filp)
+{
+	atomic_inc(&ion_diag_opens);
+	return 0;
+}
+
 static const struct file_operations ion_compat_fops = {
 	.owner          = THIS_MODULE,
+	.open           = ion_compat_open,
 	.unlocked_ioctl = ion_compat_ioctl,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl   = ion_compat_ioctl,
@@ -185,6 +214,74 @@ static struct miscdevice ion_compat_misc = {
 	.fops  = &ion_compat_fops,
 };
 
+static bool diag_heap_exists(const char *name)
+{
+	struct dma_heap *h = dma_heap_find(name);
+
+	if (!h)
+		return false;
+	dma_heap_put(h);
+	return true;
+}
+
+static void boot_diag_fn(struct work_struct *work)
+{
+	struct task_struct *p;
+	struct task_struct *init_task_p = NULL;
+	struct task_struct *km_task_p = NULL;
+	struct task_struct *qs_task_p = NULL;
+
+	pr_emerg("=== BOOT_DIAG #%d ===\n", ++boot_diag_rounds);
+	qseecom_diag_dump();
+	pr_emerg("DIAG_ION: opens=%d allocs=%d errs=%d last_mask=0x%x last_err=%d heaps[qsee=%d ta=%d sys=%d unc=%d]\n",
+		 atomic_read(&ion_diag_opens),
+		 atomic_read(&ion_diag_allocs),
+		 atomic_read(&ion_diag_errs),
+		 ion_diag_last_mask,
+		 ion_diag_last_err,
+		 diag_heap_exists("qcom,qseecom"),
+		 diag_heap_exists("qcom,qseecom-ta"),
+		 diag_heap_exists("qcom,system"),
+		 diag_heap_exists("qcom,system-uncached"));
+
+	rcu_read_lock();
+	for_each_process(p) {
+		if (p->pid == 1)
+			init_task_p = p;
+		if (strstr(p->comm, "keymaster"))
+			km_task_p = p;
+		if (strstr(p->comm, "qseecom"))
+			qs_task_p = p;
+		if (p->pid == 1 ||
+		    strstr(p->comm, "vold") ||
+		    strstr(p->comm, "keymaster") ||
+		    strstr(p->comm, "keystore") ||
+		    strstr(p->comm, "qseecom") ||
+		    strstr(p->comm, "vdc") ||
+		    strstr(p->comm, "surfaceflinger") ||
+		    strstr(p->comm, "zygote")) {
+			pr_emerg("DIAG_PROC: pid=%d state=%ld comm=%s\n",
+				 p->pid, p->state, p->comm);
+		}
+	}
+	if (init_task_p) {
+		pr_emerg("DIAG_STACK pid=1 (init):\n");
+		show_stack(init_task_p, NULL, KERN_EMERG);
+	}
+	if (km_task_p) {
+		pr_emerg("DIAG_STACK pid=%d (%s):\n", km_task_p->pid, km_task_p->comm);
+		show_stack(km_task_p, NULL, KERN_EMERG);
+	}
+	if (qs_task_p) {
+		pr_emerg("DIAG_STACK pid=%d (%s):\n", qs_task_p->pid, qs_task_p->comm);
+		show_stack(qs_task_p, NULL, KERN_EMERG);
+	}
+	rcu_read_unlock();
+
+	if (boot_diag_rounds < 4)
+		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(25000));
+}
+
 static int __init ion_compat_init(void)
 {
 	int ret = misc_register(&ion_compat_misc);
@@ -193,6 +290,8 @@ static int __init ion_compat_init(void)
 		pr_err("failed to register /dev/ion compat miscdevice: %d\n", ret);
 	else
 		pr_info("registered /dev/ion compatibility bridge over DMA-BUF heaps\n");
+	INIT_DELAYED_WORK(&boot_diag_work, boot_diag_fn);
+	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(30000));
 	return ret;
 }
 late_initcall(ion_compat_init);
