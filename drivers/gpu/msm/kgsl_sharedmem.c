@@ -1528,16 +1528,17 @@ static int kgsl_alloc_secure_pages(struct kgsl_device *device,
 	/* Now that we've moved to a sg table don't need the pages anymore */
 	kvfree(pages);
 
+	memdesc->sgt = sgt;
 	ret = kgsl_lock_sgt(sgt, size);
 	if (ret) {
 		if (ret != -EADDRNOTAVAIL)
 			kgsl_free_pages_from_sgt(memdesc);
+		memdesc->sgt = NULL;
 		sg_free_table(sgt);
 		kfree(sgt);
 		return ret;
 	}
 
-	memdesc->sgt = sgt;
 	memdesc->size = size;
 
 	KGSL_STATS_ADD(size, &kgsl_driver.stats.secure,

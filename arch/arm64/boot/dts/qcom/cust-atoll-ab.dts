@@ -652,4 +652,10 @@
 	status = "disabled";
 };
 
+&soc {
+	qcom,secure-buffer {
+		compatible = "qcom,secure-buffer";
+	};
+};
+
 #include "atoll-5.10-display-gpu.dtsi"

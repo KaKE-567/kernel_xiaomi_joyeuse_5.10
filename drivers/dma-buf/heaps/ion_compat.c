@@ -306,11 +306,11 @@ static void boot_diag_fn(struct work_struct *work)
 		return;
 	}
 
-	if (boot_diag_rounds < 4) {
+	if (boot_diag_rounds < 5) {
 		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(70000));
 	} else {
-		pr_emerg("DIAG: no system_server by ~250s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
-		panic("BOOT_DIAG_250S_NO_SYSTEM_SERVER");
+		pr_emerg("DIAG: no system_server by ~320s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
+		panic("BOOT_DIAG_320S_NO_SYSTEM_SERVER");
 	}
 }
 
