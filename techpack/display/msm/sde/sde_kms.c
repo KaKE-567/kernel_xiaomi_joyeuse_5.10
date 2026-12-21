@@ -3132,6 +3132,8 @@ static int sde_kms_atomic_check(struct msm_kms *kms,
 		return -EINVAL;
 
 	sde_kms = to_sde_kms(kms);
+	if (!sde_kms || !sde_kms->catalog)
+		return 0;
 	dev = sde_kms->dev;
 
 	SDE_ATRACE_BEGIN("atomic_check");
