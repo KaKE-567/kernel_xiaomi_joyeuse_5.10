@@ -451,6 +451,8 @@
 
 	qtee_shmbridge: qcom,tee-shared-memory-bridge {
 		compatible = "qcom,tee-shared-memory-bridge";
+		/* Disabled: hangs SM7125 TZ inside qcom_rmtfs_mem_init -> qcom_scm_assign_mem */
+		status = "disabled";
 	};
 
 	fpc1020 {
