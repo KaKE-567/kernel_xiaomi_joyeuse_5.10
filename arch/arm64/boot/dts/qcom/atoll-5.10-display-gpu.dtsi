@@ -204,6 +204,9 @@
 
 		qcom,sde-mixer-off = <0x45000 0x46000>;
 		qcom,sde-mixer-size = <0x320>;
+		qcom,sde-mixer-pair-mask = <0x2 0x1>;
+		qcom,sde-mixer-blend-op-off = <0x20 0x38 0x50 0x68 0x80 0x98
+					       0xb0 0xc8 0xe0 0xf8 0x110>;
 		qcom,sde-mixer-display-pref = "primary", "none";
 		qcom,sde-mixer-cwb-pref = "none", "cwb";
 
@@ -213,14 +216,23 @@
 		qcom,sde-dspp-size = <0x1800>;
 
 		qcom,sde-intf-off = <0x6b000 0x6b800>;
-		qcom,sde-intf-size = <0x2c0>;
+		qcom,sde-intf-size = <0x2b8>;
 		qcom,sde-intf-type = "dp", "dsi";
 		qcom,sde-intf-display-pref = "none", "primary";
+
+		qcom,sde-merge-3d-off = <0x84000>;
+		qcom,sde-merge-3d-size = <0x100>;
+
+		qcom,sde-wb-off = <0x66000>;
+		qcom,sde-wb-size = <0x2c8>;
+		qcom,sde-wb-id = <0x2>;
+		qcom,sde-wb-xin-id = <0x6>;
+		qcom,sde-wb-clk-ctrl = <0x3b8 0x18>;
 
 		qcom,sde-pp-off = <0x71000 0x71800>;
 		qcom,sde-pp-size = <0xd4>;
 		qcom,sde-pp-slave = <0x0 0x0>;
-		qcom,sde-te2-off = <0x0 0x0>;
+		qcom,sde-te2-off = <0x2000 0x2000>;
 		qcom,sde-te2-size = <0x0>;
 		qcom,sde-dither-off = <0x30e0 0x30e0>;
 		qcom,sde-dither-version = <0x00010000>;
@@ -228,12 +240,15 @@
 
 		qcom,sde-sspp-type = "vig", "dma", "dma", "dma";
 		qcom,sde-sspp-off = <0x5000 0x25000 0x27000 0x29000>;
-		qcom,sde-sspp-src-size = <0x1f0>;
+		qcom,sde-sspp-src-size = <0x1f8>;
 		qcom,sde-sspp-xin-id = <0 1 5 9>;
-		qcom,sde-sspp-excl-rect = <0 1 1 1>;
-		qcom,sde-sspp-smart-dma-priority = <0 1 2 3>;
-		qcom,sde-sspp-clk-ctrl = <0x2ac 0>, <0x2ac 8>,
-					 <0x2b4 8>, <0x2bc 8>;
+		qcom,sde-sspp-excl-rect = <1 1 1 1>;
+		qcom,sde-sspp-smart-dma-priority = <4 1 2 3>;
+		qcom,sde-smart-dma-rev = "smart_dma_v2p5";
+		qcom,sde-sspp-clk-ctrl = <0x2ac 0>, <0x2b4 8>,
+					 <0x2ac 8>, <0x2c4 8>;
+		qcom,sde-max-per-pipe-bw-kbps = <2600000 2600000 2600000 2600000>;
+		qcom,sde-max-per-pipe-bw-high-kbps = <2600000 2600000 2600000 2600000>;
 		qcom,sde-sspp-csc-off = <0x1a00>;
 		qcom,sde-csc-type = "csc-10bit";
 		qcom,sde-qseed-type = "qseedv3lite";

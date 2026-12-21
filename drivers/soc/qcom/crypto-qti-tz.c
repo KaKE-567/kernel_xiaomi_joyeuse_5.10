@@ -58,9 +58,16 @@ int crypto_qti_program_key(const struct ice_mmio_data *mmio_data,
 		err = qcom_scm_config_set_ice_key(slot, shm.paddr, key->size,
 						ICE_CIPHER_MODE_XTS_256,
 						data_unit_mask, UFS_CE);
-	if (err)
-		pr_err("%s:SCM call Error: 0x%x slot %d\n",
-				__func__, err, slot);
+	if (err) {
+		pr_warn("%s: V2 SCM call err 0x%x slot %d, trying legacy set_ice_key\n",
+			__func__, err, slot);
+		err = qcom_scm_ice_set_key(slot, key->raw, key->size,
+					   QCOM_SCM_ICE_CIPHER_AES_256_XTS,
+					   data_unit_mask);
+		if (err)
+			pr_err("%s: legacy SCM call Error: 0x%x slot %d\n",
+			       __func__, err, slot);
+	}
 
 	qtee_shmbridge_inv_shm_buf(&shm);
 	qtee_shmbridge_free_shm(&shm);
@@ -78,6 +85,9 @@ int crypto_qti_invalidate_key(const struct ice_mmio_data *mmio_data,
 		err = qcom_scm_clear_ice_key(slot, SDCC_CE);
 	else
 		err = qcom_scm_clear_ice_key(slot, UFS_CE);
+
+	if (err)
+		err = qcom_scm_ice_invalidate_key(slot);
 
 	if (err)
 		pr_err("%s:SCM call Error: 0x%x\n", __func__, err);
