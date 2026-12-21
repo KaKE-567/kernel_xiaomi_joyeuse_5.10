@@ -3229,6 +3229,12 @@ static int arm_smmu_def_domain_type(struct device *dev)
 	if (impl && impl->def_domain_type)
 		return impl->def_domain_type(dev);
 
+	/* KGSL and GMU manage their own unmanaged IOMMU domains; avoid wasting CBs */
+	if (dev->of_node &&
+	    (of_device_is_compatible(dev->of_node, "qcom,smmu-kgsl-cb") ||
+	     of_device_is_compatible(dev->of_node, "qcom,gpu-gmu")))
+		return IOMMU_DOMAIN_IDENTITY;
+
 	return 0;
 }
 
