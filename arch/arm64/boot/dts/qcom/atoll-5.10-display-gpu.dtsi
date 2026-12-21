@@ -192,7 +192,7 @@
 		#size-cells = <0>;
 		#power-domain-cells = <0>;
 
-		connectors = <&sde_dsi>;
+		connectors = <&sde_dsi>, <&smmu_sde_unsec>, <&smmu_sde_sec>;
 
 		/* ATOLL / SM7125 SDE HW catalog */
 		qcom,sde-off = <0x1000>;
@@ -323,21 +323,21 @@
 				qcom,supply-disable-load = <0>;
 			};
 		};
+	};
 
-		smmu_sde_unsec: qcom,smmu_sde_unsec_cb {
-			compatible = "qcom,smmu_sde_unsec";
-			iommus = <&apps_smmu 0x800 0x2>;
-			qcom,iommu-dma = "fastmap";
-			qcom,iommu-faults = "non-fatal", "HUPCF", "no-CFRE";
-			qcom,iommu-earlymap;
-		};
+	smmu_sde_unsec: qcom,smmu_sde_unsec_cb {
+		compatible = "qcom,smmu_sde_unsec";
+		iommus = <&apps_smmu 0x800 0x2>;
+		qcom,iommu-dma = "fastmap";
+		qcom,iommu-faults = "non-fatal", "HUPCF", "no-CFRE";
+		qcom,iommu-earlymap;
+	};
 
-		smmu_sde_sec: qcom,smmu_sde_sec_cb {
-			compatible = "qcom,smmu_sde_sec";
-			iommus = <&apps_smmu 0x801 0x0>;
-			qcom,iommu-dma = "fastmap";
-			qcom,iommu-faults = "non-fatal", "HUPCF", "no-CFRE";
-		};
+	smmu_sde_sec: qcom,smmu_sde_sec_cb {
+		compatible = "qcom,smmu_sde_sec";
+		iommus = <&apps_smmu 0x801 0x0>;
+		qcom,iommu-dma = "fastmap";
+		qcom,iommu-faults = "non-fatal", "HUPCF", "no-CFRE";
 	};
 
 	mdss_dsi0: qcom,mdss_dsi_ctrl0@ae94000 {
