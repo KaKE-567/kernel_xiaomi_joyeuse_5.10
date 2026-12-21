@@ -634,7 +634,7 @@ static struct gdsc mdss_gdsc = {
 	.flags = HW_CTRL,
 };
 
-static struct gdsc *disp_cc_sc7180_gdscs[] = {
+static struct gdsc *disp_cc_sc7180_gdscs[] __maybe_unused = {
 	[MDSS_GDSC] = &mdss_gdsc,
 };
 
