@@ -593,4 +593,29 @@
 	status = "okay";
 };
 
+/*
+ * Disable sc7180 deep PSCI CPU power-down states with local-timer-stop:
+ * on SM7125/atoll they power off CPU7 (swapper/7) at t=1s without wakeup,
+ * causing permanent workqueue lockup + RCU stall on CPU7. Safe WFI stays active.
+ */
+&LITTLE_CPU_SLEEP_0 {
+	status = "disabled";
+};
+
+&LITTLE_CPU_SLEEP_1 {
+	status = "disabled";
+};
+
+&BIG_CPU_SLEEP_0 {
+	status = "disabled";
+};
+
+&BIG_CPU_SLEEP_1 {
+	status = "disabled";
+};
+
+&CLUSTER_SLEEP_0 {
+	status = "disabled";
+};
+
 #include "atoll-5.10-display-gpu.dtsi"
