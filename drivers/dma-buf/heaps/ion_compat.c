@@ -30,12 +30,20 @@ struct ion_compat_heap_desc {
 };
 
 static const struct ion_compat_heap_desc ion_heaps[] = {
-	{ "system",     ION_HEAP_TYPE_SYSTEM, 0,  "qcom,system",     "system" },
+	/* Stock SM7125 4.14 ION heap IDs (from live /soc/qcom,ion DT) */
+	{ "qseecom",    ION_HEAP_TYPE_DMA,    27, "qcom,qseecom",    "qcom,qseecom-ta" },
+	{ "qseecom_ta", ION_HEAP_TYPE_DMA,    19, "qcom,qseecom-ta", "qcom,qseecom" },
 	{ "system",     ION_HEAP_TYPE_SYSTEM, 25, "qcom,system",     "system" },
-	{ "qseecom",    ION_HEAP_TYPE_DMA,    7,  "qcom,qseecom",    "qcom,system" },
+	{ "adsp",       ION_HEAP_TYPE_DMA,    22, "qcom,adsp",       "qcom,qseecom" },
+	{ "audio",      ION_HEAP_TYPE_DMA,    28, "qcom,adsp",       "qcom,qseecom" },
+	{ "secure_disp", ION_HEAP_TYPE_DMA,   10, "qcom,adsp",       "qcom,system" },
+	{ "cp_mm",      ION_HEAP_TYPE_SYSTEM, 9,  "qcom,system",     "system" },
+	/* Qualcomm 5.10 msm_ion_ids.h heap IDs */
+	{ "system",     ION_HEAP_TYPE_SYSTEM, 0,  "qcom,system",     "system" },
+	{ "qseecom",    ION_HEAP_TYPE_DMA,    7,  "qcom,qseecom",    "qcom,qseecom-ta" },
 	{ "qseecom_ta", ION_HEAP_TYPE_DMA,    1,  "qcom,qseecom-ta", "qcom,qseecom" },
-	{ "adsp",       ION_HEAP_TYPE_DMA,    4,  "qcom,adsp",       "qcom,system" },
-	{ "audio",      ION_HEAP_TYPE_DMA,    8,  "qcom,adsp",       "qcom,system" },
+	{ "adsp",       ION_HEAP_TYPE_DMA,    4,  "qcom,adsp",       "qcom,qseecom" },
+	{ "audio",      ION_HEAP_TYPE_DMA,    8,  "qcom,adsp",       "qcom,qseecom" },
 	{ "camera",     ION_HEAP_TYPE_SYSTEM, 2,  "qcom,system",     "system" },
 	{ "display",    ION_HEAP_TYPE_SYSTEM, 3,  "qcom,system",     "system" },
 };

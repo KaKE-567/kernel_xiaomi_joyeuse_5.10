@@ -456,8 +456,10 @@
 		status = "okay";
 	};
 
-	qcom_smcinvoke: qcom,smcinvoke {
+	qcom_smcinvoke: smcinvoke@82200000 {
 		compatible = "qcom,smcinvoke";
+		reg = <0x0 0x82200000 0x0 0x2200000>;
+		reg-names = "secapp-region";
 		status = "okay";
 	};
 
@@ -467,12 +469,14 @@
 		qseecom_heap: qseecom_heap {
 			qcom,dma-heap-name = "qcom,qseecom";
 			qcom,dma-heap-type = <2>; /* HEAP_TYPE_CMA */
+			qcom,uncached-heap;
 			memory-region = <&linux_cma>;
 		};
 
 		qseecom_ta_heap: qseecom_ta_heap {
 			qcom,dma-heap-name = "qcom,qseecom-ta";
 			qcom,dma-heap-type = <2>; /* HEAP_TYPE_CMA */
+			qcom,uncached-heap;
 			memory-region = <&qseecom_ta_mem>;
 		};
 
