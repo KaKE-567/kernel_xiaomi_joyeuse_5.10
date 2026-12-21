@@ -296,11 +296,11 @@ static void boot_diag_fn(struct work_struct *work)
 		return;
 	}
 
-	if (boot_diag_rounds < 2) {
-		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(40000));
+	if (boot_diag_rounds < 3) {
+		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(50000));
 	} else {
-		pr_emerg("DIAG: no system_server by ~75s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
-		panic("BOOT_DIAG_75S_NO_SYSTEM_SERVER");
+		pr_emerg("DIAG: no system_server by ~145s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
+		panic("BOOT_DIAG_145S_NO_SYSTEM_SERVER");
 	}
 }
 
@@ -313,7 +313,7 @@ static int __init ion_compat_init(void)
 	else
 		pr_info("registered /dev/ion compatibility bridge over DMA-BUF heaps\n");
 	INIT_DELAYED_WORK(&boot_diag_work, boot_diag_fn);
-	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(35000));
+	schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(45000));
 	return ret;
 }
 late_initcall(ion_compat_init);
