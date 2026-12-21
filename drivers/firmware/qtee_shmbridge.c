@@ -432,6 +432,13 @@ static int qtee_shmbridge_init(struct platform_device *pdev)
 	mutex_init(&bridge_list_head.lock);
 	INIT_LIST_HEAD(&bridge_list_head.head);
 
+	if (of_property_read_bool((&pdev->dev)->of_node,
+				  "qcom,no-shmbridge-hyp")) {
+		pr_info("shmbridge hyp disabled by DT; keeping default genpool for qseecom\n");
+		qtee_shmbridge_enabled = false;
+		return 0;
+	}
+
 	/* temporarily disable shm bridge mechanism */
 	ret = qtee_shmbridge_enable(true);
 	if (ret) {
