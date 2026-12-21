@@ -456,6 +456,33 @@
 		status = "okay";
 	};
 
+	qcom_smcinvoke: qcom,smcinvoke {
+		compatible = "qcom,smcinvoke";
+		status = "okay";
+	};
+
+	qcom_dma_heaps: qcom,dma-heaps {
+		compatible = "qcom,dma-heaps";
+
+		qseecom_heap: qseecom_heap {
+			qcom,dma-heap-name = "qcom,qseecom";
+			qcom,dma-heap-type = <2>; /* HEAP_TYPE_CMA */
+			memory-region = <&linux_cma>;
+		};
+
+		qseecom_ta_heap: qseecom_ta_heap {
+			qcom,dma-heap-name = "qcom,qseecom-ta";
+			qcom,dma-heap-type = <2>; /* HEAP_TYPE_CMA */
+			memory-region = <&qseecom_ta_mem>;
+		};
+
+		adsp_heap: adsp_heap {
+			qcom,dma-heap-name = "qcom,adsp";
+			qcom,dma-heap-type = <2>; /* HEAP_TYPE_CMA */
+			memory-region = <&adsp_mem>;
+		};
+	};
+
 	fpc1020 {
 		compatible = "fpc,fpc1020";
 		status = "okay";

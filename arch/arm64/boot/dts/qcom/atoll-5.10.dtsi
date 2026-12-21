@@ -893,6 +893,8 @@
 			qcom,disk-encrypt-pipe-pair = <2>;
 			qcom,support-fde;
 			qcom,no-clock-support;
+			qcom,appsbl-qseecom-support;
+			qcom,commonlib64-loaded-by-uefi;
 			status = "okay";
 		};
 
