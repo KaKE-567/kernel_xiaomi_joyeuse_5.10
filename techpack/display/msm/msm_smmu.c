@@ -534,6 +534,15 @@ static int msm_smmu_probe(struct platform_device *pdev)
 	iommu_set_fault_handler(client->domain,
 			msm_smmu_fault_handler, (void *)client);
 
+	if (!domain->secure &&
+	    of_device_is_compatible(pdev->dev.of_node, "qcom,smmu_sde_unsec")) {
+		int splash_rc = iommu_map(client->domain, 0x9c000000,
+					  0x9c000000, 0x01700000,
+					  IOMMU_READ | IOMMU_WRITE);
+		DRM_INFO("1:1 mapped cont_splash 0x9c000000 (23MB) in %s: rc=%d\n",
+			 domain->label, splash_rc);
+	}
+
 	DRM_INFO("Created domain %s, secure=%d\n",
 			domain->label, domain->secure);
 
