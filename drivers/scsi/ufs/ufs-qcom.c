@@ -4997,12 +4997,18 @@ static void ufs_qcom_register_hooks(void)
 #ifdef CONFIG_ARM_QCOM_CPUFREQ_HW
 static int ufs_cpufreq_status(void)
 {
+	static bool deferred_once;
 	struct cpufreq_policy *policy;
 
 	policy = cpufreq_cpu_get(0);
 	if (!policy) {
-		dev_warn(dev, "cpufreq not probed yet, defer once\n");
-		return -EPROBE_DEFER;
+		if (!deferred_once) {
+			deferred_once = true;
+			pr_warn("ufs-qcom: cpufreq not probed yet, defer once\n");
+			return -EPROBE_DEFER;
+		}
+		pr_warn("ufs-qcom: cpufreq still unavailable, continuing UFS probe\n");
+		return 0;
 	}
 
 	cpufreq_cpu_put(policy);
