@@ -532,6 +532,8 @@
 
 		qcom,idle-timeout = <64>;
 		qcom,no-nap;
+		qcom,gpu-quirk-hfi-use-reg;
+		qcom,gpu-quirk-secvid-set-once;
 		qcom,highest-bank-bit = <14>;
 		qcom,min-access-length = <32>;
 		qcom,ubwc-mode = <2>;

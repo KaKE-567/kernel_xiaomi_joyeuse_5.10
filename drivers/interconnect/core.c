@@ -1108,29 +1108,8 @@ static int of_count_icc_providers(struct device_node *np)
 
 void icc_sync_state(struct device *dev)
 {
-	struct icc_provider *p;
-	struct icc_node *n;
-	static int count;
-
-	count++;
-
-	if (count < providers_count)
-		return;
-
-	mutex_lock(&icc_lock);
-	synced_state = true;
-	list_for_each_entry(p, &icc_providers, provider_list) {
-		dev_dbg(p->dev, "interconnect provider is in synced state\n");
-		list_for_each_entry(n, &p->nodes, node_list) {
-			if (n->init_avg || n->init_peak) {
-				n->init_avg = 0;
-				n->init_peak = 0;
-				aggregate_requests(n);
-				p->set(n, n);
-			}
-		}
-	}
-	mutex_unlock(&icc_lock);
+	/* Keep boot-time interconnect bandwidth (DDR/LLCC/L3/NoC) active */
+	return;
 }
 EXPORT_SYMBOL_GPL(icc_sync_state);
 

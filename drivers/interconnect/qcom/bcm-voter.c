@@ -119,12 +119,16 @@ static void bcm_aggregate(struct qcom_icc_bcm *bcm, bool init)
 			bcm->vote_y[QCOM_ICC_BUCKET_AMC] = 16000;
 			bcm->vote_y[QCOM_ICC_BUCKET_WAKE] = 16000;
 			bcm->vote_y[QCOM_ICC_BUCKET_SLEEP] = 16000;
-		} else if (bcm->vote_x[QCOM_ICC_BUCKET_AMC] == 0 &&
-			   bcm->vote_y[QCOM_ICC_BUCKET_AMC] == 0) {
-			bcm->vote_x[QCOM_ICC_BUCKET_AMC] = 1;
-			bcm->vote_x[QCOM_ICC_BUCKET_WAKE] = 1;
-			bcm->vote_y[QCOM_ICC_BUCKET_AMC] = 1;
-			bcm->vote_y[QCOM_ICC_BUCKET_WAKE] = 1;
+		} else {
+			/* Keep DDR/LLCC/SNOC/CNOC keepalive BCMs at full speed when active */
+			if (bcm->vote_x[QCOM_ICC_BUCKET_AMC] < 16000)
+				bcm->vote_x[QCOM_ICC_BUCKET_AMC] = 16000;
+			if (bcm->vote_x[QCOM_ICC_BUCKET_WAKE] < 16000)
+				bcm->vote_x[QCOM_ICC_BUCKET_WAKE] = 16000;
+			if (bcm->vote_y[QCOM_ICC_BUCKET_AMC] < 16000)
+				bcm->vote_y[QCOM_ICC_BUCKET_AMC] = 16000;
+			if (bcm->vote_y[QCOM_ICC_BUCKET_WAKE] < 16000)
+				bcm->vote_y[QCOM_ICC_BUCKET_WAKE] = 16000;
 		}
 	}
 }

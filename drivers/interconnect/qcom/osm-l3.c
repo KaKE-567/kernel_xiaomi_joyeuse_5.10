@@ -297,6 +297,9 @@ static int qcom_osm_l3_probe(struct platform_device *pdev)
 	}
 	data->num_nodes = num_nodes;
 
+	if (qp->max_state > 0)
+		writel_relaxed(qp->max_state - 1, qp->base + qp->reg_perf_state);
+
 	platform_set_drvdata(pdev, qp);
 
 	return 0;

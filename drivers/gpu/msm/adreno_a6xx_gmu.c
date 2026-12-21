@@ -3189,31 +3189,47 @@ static int a6xx_first_boot(struct adreno_device *adreno_dev)
 		return 0;
 	}
 
+	dev_info(device->dev, "a6xx_first_boot: start\n");
 	ret = a6xx_ringbuffer_init(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: ringbuffer_init failed %d\n", ret);
 		return ret;
+	}
 
 	ret = a6xx_microcode_read(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: microcode_read failed %d\n", ret);
 		return ret;
+	}
 
 	ret = a6xx_init(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: a6xx_init failed %d\n", ret);
 		return ret;
+	}
 
 	ret = a6xx_gmu_init(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: gmu_init failed %d\n", ret);
 		return ret;
+	}
 
 	kgsl_pwrctrl_request_state(device, KGSL_STATE_ACTIVE);
 
+	dev_info(device->dev, "a6xx_first_boot: calling a6xx_gmu_first_boot\n");
 	ret = a6xx_gmu_first_boot(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: gmu_first_boot failed %d\n", ret);
 		return ret;
+	}
 
+	dev_info(device->dev, "a6xx_first_boot: calling a6xx_gpu_boot\n");
 	ret = a6xx_gpu_boot(adreno_dev);
-	if (ret)
+	if (ret) {
+		dev_err(device->dev, "a6xx_first_boot: gpu_boot failed %d\n", ret);
 		return ret;
+	}
+	dev_info(device->dev, "a6xx_first_boot: GPU+GMU booted OK!\n");
 
 	adreno_get_bus_counters(adreno_dev);
 
