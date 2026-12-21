@@ -180,7 +180,7 @@ static struct gdsc gx_gdsc = {
 	.flags = CLAMP_IO,
 };
 
-static struct gdsc *gpu_cc_sc7180_gdscs[] = {
+static struct gdsc *gpu_cc_sc7180_gdscs[] __maybe_unused = {
 	[CX_GDSC] = &cx_gdsc,
 	[GX_GDSC] = &gx_gdsc,
 };
