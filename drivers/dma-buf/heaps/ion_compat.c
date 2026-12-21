@@ -230,6 +230,8 @@ static void boot_diag_fn(struct work_struct *work)
 	struct task_struct *init_task_p = NULL;
 	struct task_struct *km_task_p = NULL;
 	struct task_struct *qs_task_p = NULL;
+	struct task_struct *sf_task_p = NULL;
+	bool has_system_server = false;
 
 	pr_emerg("=== BOOT_DIAG #%d ===\n", ++boot_diag_rounds);
 	qseecom_diag_dump();
@@ -252,6 +254,10 @@ static void boot_diag_fn(struct work_struct *work)
 			km_task_p = p;
 		if (strstr(p->comm, "qseecom"))
 			qs_task_p = p;
+		if (strstr(p->comm, "surfaceflinger"))
+			sf_task_p = p;
+		if (strstr(p->comm, "system_server"))
+			has_system_server = true;
 		if (p->pid == 1 ||
 		    strstr(p->comm, "vold") ||
 		    strstr(p->comm, "keymaster") ||
@@ -259,6 +265,9 @@ static void boot_diag_fn(struct work_struct *work)
 		    strstr(p->comm, "qseecom") ||
 		    strstr(p->comm, "vdc") ||
 		    strstr(p->comm, "surfaceflinger") ||
+		    strstr(p->comm, "composer") ||
+		    strstr(p->comm, "bootanim") ||
+		    strstr(p->comm, "system_server") ||
 		    strstr(p->comm, "zygote")) {
 			pr_emerg("DIAG_PROC: pid=%d state=%ld comm=%s\n",
 				 p->pid, p->state, p->comm);
@@ -276,10 +285,23 @@ static void boot_diag_fn(struct work_struct *work)
 		pr_emerg("DIAG_STACK pid=%d (%s):\n", qs_task_p->pid, qs_task_p->comm);
 		show_stack(qs_task_p, NULL, KERN_EMERG);
 	}
+	if (sf_task_p) {
+		pr_emerg("DIAG_STACK pid=%d (%s):\n", sf_task_p->pid, sf_task_p->comm);
+		show_stack(sf_task_p, NULL, KERN_EMERG);
+	}
 	rcu_read_unlock();
 
-	if (boot_diag_rounds < 4)
-		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(25000));
+	if (has_system_server) {
+		pr_emerg("DIAG: system_server is ALIVE, disabling auto-ramoops panic\n");
+		return;
+	}
+
+	if (boot_diag_rounds < 2) {
+		schedule_delayed_work(&boot_diag_work, msecs_to_jiffies(20000));
+	} else {
+		pr_emerg("DIAG: no system_server by ~50s, triggering warm-reboot panic to preserve console-ramoops-0!\n");
+		panic("BOOT_DIAG_50S_NO_SYSTEM_SERVER");
+	}
 }
 
 static int __init ion_compat_init(void)
