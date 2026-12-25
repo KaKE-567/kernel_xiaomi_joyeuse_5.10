@@ -20,6 +20,9 @@ jobs:
       SUBARCH: arm64
       KBUILD_BUILD_USER: gki-audit
       KBUILD_BUILD_HOST: miatoll-kmi
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 8G
+      CCACHE_SLOPPINESS: time_macros,file_macro
 
     steps:
       - name: Checkout source
@@ -31,8 +34,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            bc bison build-essential clang flex git lld llvm \
+            bc bison build-essential ccache clang flex git lld llvm \
             cpio curl libelf-dev libssl-dev pahole python3 rsync xz-utils lz4
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-gki-kmi-audit-${{ github.sha }}
+          restore-keys: |
+            ccache-gki-kmi-audit-
 
       - name: Build combined android12-5.10 KMI symbol list
         run: |
@@ -115,10 +126,18 @@ jobs:
           cp out-gki/.config report/gki.config
 
           make -j"$(nproc)" O=out-gki ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            TECHPACK=n KCFLAGS="-Wno-error" \
+            CC="ccache clang" TECHPACK=n KCFLAGS="-Wno-error" \
             Image Image.gz Image.lz4 2>&1 | tee report/build-gki.log
 
-          cp out-gki/Module.symvers report/gki-Module.symvers
+          if [ -f out-gki/vmlinux.symvers ]; then
+            cp out-gki/vmlinux.symvers report/gki-Module.symvers
+          elif [ -f out-gki/Module.symvers ]; then
+            cp out-gki/Module.symvers report/gki-Module.symvers
+          else
+            echo "::error::Neither vmlinux.symvers nor Module.symvers found in out-gki/"
+            ls -la out-gki/
+            exit 1
+          fi
           python3 - <<'PY'
           import os, struct, pathlib
           img = pathlib.Path("out-gki/arch/arm64/boot/Image")
@@ -128,7 +147,7 @@ jobs:
           gz_mb = os.path.getsize("out-gki/arch/arm64/boot/Image.gz") / 1048576.0
           lz4_mb = os.path.getsize("out-gki/arch/arm64/boot/Image.lz4") / 1048576.0
           i_mb = img_sz / 1048576.0
-          sym_cnt = sum(1 for _ in open("out-gki/Module.symvers"))
+          sym_cnt = sum(1 for _ in open("report/gki-Module.symvers"))
           info = (
               f"Pure GKI vmlinux (non-LTO, no-debug, KMI-trimmed)\n"
               f"  Image file   : {f_mb:.2f} MiB (ABL guardrail <= 34.50 MiB)\n"
@@ -255,13 +274,17 @@ jobs:
           make O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           cp out-mod/.config report/mod.config
 
-          # Prepare mod build tree reusing GKI vmlinux Module.symvers
+          # Prepare mod build tree reusing GKI vmlinux.symvers
+          scripts/config --file out-mod/.config --disable TRIM_UNUSED_KSYMS
+          make O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp out-mod/.config report/mod.config
           make -j"$(nproc)" O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            KCFLAGS="-Wno-error" modules_prepare 2>&1 | tee report/build-mods-prepare.log
-          cp out-gki/Module.symvers out-mod/Module.symvers
+            CC="ccache clang" KCFLAGS="-Wno-error" modules_prepare 2>&1 | tee report/build-mods-prepare.log
+          cp report/gki-Module.symvers out-mod/vmlinux.symvers
+          cp report/gki-Module.symvers out-mod/Module.symvers
           # Compile all =m modules, continue past errors so we collect EVERY failure & .ko!
           make -j"$(nproc)" -k O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            KCFLAGS="-Wno-error" KBUILD_MODPOST_WARN=1 \
+            CC="ccache clang" KCFLAGS="-Wno-error" KBUILD_MODPOST_WARN=1 \
             modules 2>&1 | tee report/build-mods.log || true
 
       - name: Stage 3 - Analyze .ko modules vs pure GKI KMI symbols
@@ -368,6 +391,13 @@ jobs:
           pathlib.Path("report/SUMMARY.md").write_text("\n".join(summary) + "\n")
           print("\n".join(summary))
           PY
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-gki-kmi-audit-${{ github.sha }}
 
       - name: Upload KMI audit report
         if: always()
