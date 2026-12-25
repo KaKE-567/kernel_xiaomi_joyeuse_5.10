@@ -1,0 +1,207 @@
+name: Build joyeuse 5.10 (Official clang-r416183b + ThinLTO + CFI + SCS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - joyeuse-5.10-cfi-lto
+    paths:
+      - .github/workflows/build-cfi-lto.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: joyeuse-5.10-cfi-lto-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      CLANG_DIR: /tmp/clang-r416183b
+      KBUILD_BUILD_USER: joyeuse
+      KBUILD_BUILD_HOST: gki-cfi-lto
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio curl device-tree-compiler flex git \
+            jq libelf-dev libssl-dev libstdc++6 pahole python3 rsync \
+            xz-utils zip zlib1g-dev binutils-aarch64-linux-gnu
+
+      - name: Restore official Google clang-r416183b cache
+        id: clang_cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/clang-r416183b
+          key: aosp-clang-r416183b-android-12.0.0_r3
+
+      - name: Download official Google clang-r416183b
+        if: steps.clang_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$CLANG_DIR"
+          curl -fSL --retry 3 \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-12.0.0_r3/clang-r416183b.tar.gz" \
+            -o /tmp/clang-r416183b.tar.gz
+          tar -xzf /tmp/clang-r416183b.tar.gz -C "$CLANG_DIR"
+          rm -f /tmp/clang-r416183b.tar.gz
+
+      - name: Verify clang-r416183b toolchain
+        run: |
+          echo "$CLANG_DIR/bin" >> "$GITHUB_PATH"
+          export PATH="$CLANG_DIR/bin:$PATH"
+          clang --version
+          ld.lld --version
+          llvm-ar --version
+
+      - name: Configure (gki_defconfig + joyeuse_5.10.config + ThinLTO + CFI + SCS)
+        run: |
+          set -euo pipefail
+          mkdir -p out logs dist/kernel dist/dtbs dist/anykernel3
+          export PATH="$CLANG_DIR/bin:$PATH"
+          MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-"
+
+          make $MAKE_ARGS gki_defconfig
+          scripts/kconfig/merge_config.sh -m -O out \
+            out/.config arch/arm64/configs/vendor/joyeuse_5.10.config
+
+          # Enable Google GKI-style hardening/ABI flags needed by paradise-loader.sh
+          scripts/config --file out/.config \
+            --disable LTO_NONE \
+            --disable LTO_CLANG_FULL \
+            --enable LTO_CLANG_THIN \
+            --enable CFI_CLANG \
+            --enable SHADOW_CALL_STACK \
+            --enable KALLSYMS \
+            --enable KPROBES \
+            --enable HAVE_KPROBES \
+            --enable MODULES \
+            --enable MODVERSIONS \
+            --enable MODULE_UNLOAD \
+            --disable WERROR \
+            --set-str LOCALVERSION "-joyeuse-5.10-cfi-lto"
+
+          make $MAKE_ARGS olddefconfig
+
+          echo "=== Verifying key flags ==="
+          grep -E "^(# )?CONFIG_(LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_)" out/.config | tee logs/key-flags.txt
+          cp out/.config logs/config
+          cp out/.config dist/kernel/config
+
+      - name: Stage 1 - Compile Image + Image.gz (clang-r416183b + ThinLTO + CFI + SCS)
+        id: build_image
+        run: |
+          set -o pipefail
+          export PATH="$CLANG_DIR/bin:$PATH"
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-Wno-error -Oz" \
+            Image Image.gz \
+            2>&1 | tee logs/build-image.log
+
+          test -s out/arch/arm64/boot/Image
+          test -s out/arch/arm64/boot/Image.gz
+          cp out/System.map logs/System.map
+          cp out/vmlinux.symvers logs/vmlinux.symvers || true
+
+          python3 - <<'PY' | tee logs/image-size.txt
+          import os, struct
+          raw = open("out/arch/arm64/boot/Image", "rb").read(64)
+          _, _, text_off, img_sz, flags = struct.unpack_from("<IIQQQ", raw, 0)
+          f_mb = os.path.getsize("out/arch/arm64/boot/Image") / 1048576.0
+          gz_mb = os.path.getsize("out/arch/arm64/boot/Image.gz") / 1048576.0
+          i_mb = img_sz / 1048576.0
+          print(f"clang-r416183b + ThinLTO + CFI + SCS:")
+          print(f"  Image file  : {f_mb:.2f} MiB (ABL limit <= 34.50 MiB)")
+          print(f"  header size : {i_mb:.2f} MiB (0x{img_sz:x}, ABL limit <= 37.50 MiB)")
+          print(f"  Image.gz    : {gz_mb:.2f} MiB")
+          print(f"  text_offset : 0x{text_off:x}, flags=0x{flags:x}")
+          if f_mb > 34.5 or i_mb > 37.5:
+              print("::warning::Image exceeds joyeuse ABL guardrail! Need to trim size before flashing.")
+          PY
+
+          echo "=== Paradise-loader.sh critical symbol check ===" | tee logs/paradise-symcheck.txt
+          for sym in __cfi_slowpath register_kprobe unregister_kprobe __irq_regs __stack_chk_guard __symbol_get __symbol_put drm_client_release drm_object_property_get_value; do
+            in_exp=$(grep -w "$sym" out/vmlinux.symvers 2>/dev/null | head -n 1 || true)
+            in_map=$(grep -w "$sym" out/System.map 2>/dev/null | head -n 1 || true)
+            echo "  $sym -> EXPORT:${in_exp:+YES}  SYSMAP:${in_map:+YES}" | tee -a logs/paradise-symcheck.txt
+          done
+
+          cp out/arch/arm64/boot/Image dist/kernel/
+          cp out/arch/arm64/boot/Image.gz dist/kernel/
+          cp out/System.map dist/kernel/
+          cp out/vmlinux.symvers dist/kernel/ || true
+          cat out/include/config/kernel.release > dist/kernel/kernel.release
+          ls -lh dist/kernel/
+
+      - name: Save Stage 1 Artifact (Image + Image.gz + config + System.map)
+        if: steps.build_image.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-cfi-lto-image-${{ github.run_number }}
+          path: dist/kernel/
+          retention-days: 30
+
+      - name: Stage 2 - Compile DTBs and build dtbo.img
+        id: build_dtbs
+        if: steps.build_image.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          export PATH="$CLANG_DIR/bin:$PATH"
+          make -k -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+            qcom/cust-atoll-ab.dtb qcom/joyeuse-atoll-ab-idp-overlay.dtbo \
+            2>&1 | tee logs/build-dtbs.log
+
+          DTB="out/arch/arm64/boot/dts/qcom/cust-atoll-ab.dtb"
+          DTBO="out/arch/arm64/boot/dts/qcom/joyeuse-atoll-ab-idp-overlay.dtbo"
+          test -s "$DTB" && test -s "$DTBO"
+          cp "$DTB" dist/dtbs/cust-atoll-ab.dtb
+          cp "$DTBO" dist/dtbs/joyeuse-atoll-ab-idp-overlay.dtbo
+
+          curl -fsSL 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT' \
+            | base64 --decode > /tmp/mkdtboimg.py
+          python3 /tmp/mkdtboimg.py create dist/dtbs/dtbo.img --page_size=4096 "$DTBO"
+          ls -lh dist/dtbs/
+
+      - name: Stage 3 - Package AnyKernel3 ZIP
+        if: steps.build_image.outcome == 'success' && steps.build_dtbs.outcome == 'success'
+        run: |
+          set -euo pipefail
+          KREL="$(cat dist/kernel/kernel.release)"
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git /tmp/ak3
+          rm -rf /tmp/ak3/.git /tmp/ak3/README.md
+          cp ci/anykernel.sh /tmp/ak3/anykernel.sh
+          chmod +x /tmp/ak3/anykernel.sh
+          cp dist/kernel/Image.gz /tmp/ak3/Image.gz
+          cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3/dtb
+          cp dist/dtbs/dtbo.img /tmp/ak3/dtbo.img
+          (cd /tmp/ak3 && zip -r9 "$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-${KREL}.zip" .)
+          ls -lh dist/anykernel3/
+
+      - name: Upload AnyKernel3 ZIP
+        if: steps.build_image.outcome == 'success' && steps.build_dtbs.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-cfi-lto-anykernel3-${{ github.run_number }}
+          path: dist/anykernel3/
+          retention-days: 30
+
+      - name: Always upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-cfi-lto-logs-${{ github.run_number }}
+          path: logs/
+          retention-days: 30
