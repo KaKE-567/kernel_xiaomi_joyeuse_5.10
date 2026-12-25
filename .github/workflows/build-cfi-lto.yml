@@ -35,6 +35,12 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Integrate latest official KernelSU (v3.3.2)
+        run: |
+          set -euo pipefail
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/v3.3.2/kernel/setup.sh" | bash -s v3.3.2
+          ls -la drivers/kernelsu/
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -114,6 +120,8 @@ jobs:
             --enable SHADOW_CALL_STACK \
             --enable KALLSYMS \
             --enable KPROBES \
+            --enable KSU \
+            --disable KSU_SUSFS \
             --enable HAVE_KPROBES \
             --enable MODULES \
             --enable MODVERSIONS \
@@ -193,7 +201,7 @@ jobs:
           make $MAKE_ARGS olddefconfig
 
           echo "=== Verifying key flags ==="
-          grep -E "^(# )?CONFIG_(LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
+          grep -E "^(# )?CONFIG_(KSU$|LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
           cp out/.config logs/config
           cp out/.config dist/kernel/config
 
@@ -286,7 +294,7 @@ jobs:
           cp dist/kernel/Image.gz /tmp/ak3/Image.gz
           cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3/dtb
           cp dist/dtbs/dtbo.img /tmp/ak3/dtbo.img
-          ZIP_PATH="$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-joyeuse-5.10-cfi-lto-${{ github.run_number }}.zip"
+          ZIP_PATH="$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-joyeuse-5.10-ksu-cfi-lto-${{ github.run_number }}.zip"
           (cd /tmp/ak3 && zip -r9 "$ZIP_PATH" .)
           echo "=== AnyKernel3 ZIP contents (matching full49 layout) ==="
           unzip -l "$ZIP_PATH"
