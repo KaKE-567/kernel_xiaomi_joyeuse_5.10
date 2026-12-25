@@ -172,7 +172,7 @@ jobs:
             --disable RD_LZMA \
             --disable RD_XZ \
             --disable RD_LZO \
-            --disable KSU_SUSFS_ENABLE_LOG \
+            --enable KSU_SUSFS_ENABLE_LOG \
             --disable PROFILING \
             --disable CRYPTO_ZSTD \
             --disable ETHERNET \
