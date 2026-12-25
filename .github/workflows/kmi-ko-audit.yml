@@ -115,7 +115,7 @@ jobs:
           cp out-gki/.config report/gki.config
 
           make -j"$(nproc)" O=out-gki ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            KCFLAGS="-Wno-error" \
+            TECHPACK=n KCFLAGS="-Wno-error" \
             Image Image.gz Image.lz4 2>&1 | tee report/build-gki.log
 
           cp out-gki/Module.symvers report/gki-Module.symvers
@@ -201,7 +201,7 @@ jobs:
               "CONFIG_SC_GCC_7180", "CONFIG_SC_DISPCC_7180", "CONFIG_SC_GPUCC_7180",
               "CONFIG_SC_CAMCC_7180", "CONFIG_SC_LPASS_CORECC_7180",
               "CONFIG_SC_MSS_7180", "CONFIG_SC_VIDEOCC_7180",
-              "CONFIG_QCOM_RPMH", "CONFIG_QCOM_COMMAND_DB", "CONFIG_QCOM_SMEM",
+              "CONFIG_QCOM_SCM", "CONFIG_QCOM_RPMH", "CONFIG_QCOM_COMMAND_DB", "CONFIG_QCOM_SMEM",
               "CONFIG_QCOM_PDC", "CONFIG_REGULATOR_QCOM_RPMH", "CONFIG_QCOM_GDSC_REGULATOR",
               "CONFIG_QCOM_MDSS_PLL", "CONFIG_QSEECOM", "CONFIG_QCOM_IOMMU_UTIL",
               "CONFIG_QCOM_MEM_BUF", "CONFIG_QCOM_MEM_BUF_DEV",
