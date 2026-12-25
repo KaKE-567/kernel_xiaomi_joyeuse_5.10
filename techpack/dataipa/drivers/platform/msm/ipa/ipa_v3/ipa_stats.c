@@ -1325,7 +1325,7 @@ success:
 	return 0;
 }
 
-static int ipa_get_mhip_inst_stats(unsigned long arg)
+static int __maybe_unused ipa_get_mhip_inst_stats(unsigned long arg)
 {
 	struct ipa_lnx_mhip_inst_stats *mhip_stats;
 	int i, j;
