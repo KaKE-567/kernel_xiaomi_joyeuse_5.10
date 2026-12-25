@@ -25,6 +25,9 @@ jobs:
       CLANG_DIR: /tmp/clang-r416183b
       KBUILD_BUILD_USER: joyeuse
       KBUILD_BUILD_HOST: gki-cfi-lto
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 8G
+      CCACHE_SLOPPINESS: time_macros,file_macro
 
     steps:
       - name: Checkout kernel source
@@ -38,11 +41,11 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential cpio curl device-tree-compiler flex git \
             jq libelf-dev libssl-dev libstdc++6 pahole python3 rsync \
-            xz-utils zip zlib1g-dev binutils-aarch64-linux-gnu
+            xz-utils zip zlib1g-dev binutils-aarch64-linux-gnu ccache
 
       - name: Restore official Google clang-r416183b cache
         id: clang_cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/clang-r416183b
           key: aosp-clang-r416183b-android-12.0.0_r3
@@ -57,6 +60,21 @@ jobs:
             -o /tmp/clang-r416183b.tar.gz
           tar -xzf /tmp/clang-r416183b.tar.gz -C "$CLANG_DIR"
           rm -f /tmp/clang-r416183b.tar.gz
+
+      - name: Save clang-r416183b cache immediately
+        if: steps.clang_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/clang-r416183b
+          key: aosp-clang-r416183b-android-12.0.0_r3
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-joyeuse-cfi-lto-${{ github.sha }}
+          restore-keys: |
+            ccache-joyeuse-cfi-lto-
 
       - name: Verify clang-r416183b toolchain
         run: |
@@ -106,7 +124,7 @@ jobs:
           set -o pipefail
           export PATH="$CLANG_DIR/bin:$PATH"
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
-            KCFLAGS="-Wno-error -Oz" \
+            CC="ccache clang" KCFLAGS="-Wno-error -Wno-unused-function -Oz" \
             Image Image.gz \
             2>&1 | tee logs/build-image.log
 
@@ -197,6 +215,13 @@ jobs:
           name: joyeuse-5.10-cfi-lto-anykernel3-${{ github.run_number }}
           path: dist/anykernel3/
           retention-days: 30
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ccache
+          key: ccache-joyeuse-cfi-lto-${{ github.sha }}
 
       - name: Always upload logs
         if: always()
