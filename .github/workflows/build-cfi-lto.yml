@@ -91,7 +91,7 @@ jobs:
           ld.lld --version
           llvm-ar --version
 
-      - name: Configure (gki_defconfig + joyeuse_5.10.config + ThinLTO + CFI + SCS)
+      - name: Configure (gki_defconfig + joyeuse_5.10.config + FullLTO + CFI + SCS)
         run: |
           set -euo pipefail
           mkdir -p out logs dist/kernel dist/dtbs dist/anykernel3
@@ -147,7 +147,7 @@ jobs:
           cp out/.config logs/config
           cp out/.config dist/kernel/config
 
-      - name: Stage 1 - Compile Image + Image.gz (clang-r416183b + ThinLTO + CFI + SCS)
+      - name: Stage 1 - Compile Image + Image.gz (clang-r416183b + FullLTO + CFI + SCS)
         id: build_image
         run: |
           set -o pipefail
