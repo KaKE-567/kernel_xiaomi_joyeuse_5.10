@@ -13,7 +13,7 @@
 
 #include <linux/init.h>
 #include <linux/kernel.h>
-#include <linux/pm_wakeup.h>
+#include <linux/device.h>
 
 static int __init joyeuse_nosuspend_init(void)
 {
