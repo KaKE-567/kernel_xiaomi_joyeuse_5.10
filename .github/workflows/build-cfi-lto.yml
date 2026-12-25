@@ -137,7 +137,12 @@ jobs:
             --disable MEDIA_USB_SUPPORT \
             --disable USB_VIDEO_CLASS \
             --disable NETWORK_FILESYSTEMS \
-            --disable FTRACE \
+            --enable FTRACE \
+            --disable FUNCTION_TRACER \
+            --disable KPROBE_EVENTS \
+            --disable UPROBE_EVENTS \
+            --disable BPF_EVENTS \
+            --disable HIST_TRIGGERS \
             --set-str LOCALVERSION "-joyeuse-5.10-cfi-lto"
 
           make $MAKE_ARGS olddefconfig
