@@ -122,6 +122,8 @@ jobs:
             --enable EFI_PARTITION \
             --disable WERROR \
             --disable JOYEUSE_BOOT_DIAG \
+            --set-val RCU_PANIC_ON_STALL 0 \
+            --set-val RCU_CPU_STALL_TIMEOUT 60 \
             --disable VIDEO_QCOM_VENUS \
             --disable EFI \
             --disable EFI_STUB \
