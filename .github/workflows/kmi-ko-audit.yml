@@ -230,9 +230,9 @@ jobs:
               "CONFIG_REGULATOR_PROXY_CONSUMER", "CONFIG_QCOM_LAZY_MAPPING",
               "CONFIG_SPMI_MSM_PMIC_ARB", "CONFIG_MMC_SDHCI_MSM",
               "CONFIG_QCOM_SECURE_BUFFER", "CONFIG_MSM_ADSPRPC", "CONFIG_RMNET",
-              "CONFIG_QCOM_DMABUF_HEAPS", "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM",
-              "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM_UNCACHED", "CONFIG_QCOM_DMABUF_HEAPS_CMA",
-              "CONFIG_QCOM_DMABUF_HEAPS_CARVEOUT",
+              "CONFIG_QCOM_DMABUF_HEAPS", ,
+              ,
+              ,
               "CONFIG_TOUCHSCREEN_FTS_SPI", "CONFIG_FINGERPRINT_FPC1020",
               "CONFIG_NFC_QTI_I2C", "CONFIG_MFD_I2C_PMIC", "CONFIG_QPNP_REVID",
               "CONFIG_QPNP_PBS", "CONFIG_REGULATOR_QPNP_LCDB", "CONFIG_REGULATOR_REFGEN",
@@ -241,7 +241,7 @@ jobs:
               "CONFIG_LEDS_QPNP_VIBRATOR_LDO", "CONFIG_INPUT_QPNP_POWER_ON",
               "CONFIG_INPUT_QCOM_HV_HAPTICS", "CONFIG_USB_PD_POLICY", "CONFIG_QPNP_USB_PDPHY",
               "CONFIG_QCOM_POWER_SUPPLY", "CONFIG_QPNP_QG", "CONFIG_QPNP_SMB5",
-              "CONFIG_SMB1398_CHARGER", "CONFIG_ICNSS2", "CONFIG_ICNSS2_QMI",
+              "CONFIG_SMB1398_CHARGER", "CONFIG_ICNSS2", ,
               "CONFIG_CNSS_UTILS", "CONFIG_CNSS_GENL", "CONFIG_WCNSS_MEM_PRE_ALLOC",
               "CONFIG_SLIMBUS", "CONFIG_SLIM_QCOM_CTRL", "CONFIG_SLIM_QCOM_NGD_CTRL",
               "CONFIG_IR_SPI",
@@ -266,6 +266,51 @@ jobs:
               line = f"{sym}=m"
               if line not in out_lines:
                   out_lines.append(line)
+          # Keep bool sub-options of tristate drivers enabled as =y (Kconfig drops =m on bools!)
+          force_y = [
+              "CONFIG_ICNSS2_QMI",
+              "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM",
+              "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM_UNCACHED",
+              "CONFIG_QCOM_DMABUF_HEAPS_CMA",
+              "CONFIG_QCOM_DMABUF_HEAPS_CARVEOUT",
+              "CONFIG_QCOM_KGSL_PROCESS_RECLAIM",
+              "CONFIG_ARM_SMMU_QCOM",
+              "CONFIG_BT_HCIUART_QCA",
+              "CONFIG_BT_QCA",
+              "CONFIG_DRM_MSM_REGISTER_LOGGING",
+              "CONFIG_VIRT_DRIVERS",
+              "CONFIG_GUNYAH_DRIVERS",
+              "CONFIG_GH_MSGQ",
+              "CONFIG_GH_RM_DRV",
+              "CONFIG_QCOM_MEM_BUF",
+              "CONFIG_QCOM_MEM_BUF_DEV",
+              "CONFIG_QCOM_IPCC",
+              "CONFIG_QCOM_LMH",
+              "CONFIG_QCOM_GPI_DMA",
+              "CONFIG_SW_SYNC",
+              "CONFIG_GPIO_SYSFS",
+              "CONFIG_SERIAL_QCOM_GENI_CONSOLE",
+              "CONFIG_USB_CONFIGFS_F_MTP",
+              "CONFIG_USB_CONFIGFS_F_PTP",
+              "CONFIG_QCOM_POWER_SUPPLY",
+              "CONFIG_QPNP_QG",
+              "CONFIG_QPNP_SMB5",
+              "CONFIG_SMB1398_CHARGER",
+              "CONFIG_TOUCHSCREEN_FTS_SPI",
+              "CONFIG_FINGERPRINT_FPC1020",
+              "CONFIG_QCOM_SMCINVOKE",
+              "CONFIG_QCOM_MDSS_PLL",
+              "CONFIG_QCOM_IOMMU",
+              "CONFIG_IOMMU_IO_PGTABLE_FAST",
+          ]
+          # Replace any =m emitted for force_y items with =y
+          out_map = {}
+          for l in out_lines:
+              k, v = l.split("=", 1)
+              out_map[k] = v
+          for sym in force_y:
+              out_map[sym] = "y"
+          out_lines = [f"{k}={v}" for k, v in out_map.items()]
           pathlib.Path("report/mod_fragment.config").write_text("\n".join(out_lines) + "\n")
           print(f"Generated mod_fragment.config with {len(out_lines)} =m entries")
           PY
@@ -313,6 +358,17 @@ jobs:
 
           # Gather built .ko files and their exported/undefined symbols
           kos = sorted(pathlib.Path("out-mod").rglob("*.ko"))
+          scan_mode = ".ko"
+          if not kos:
+              # Fallback: scan linked modpost inputs (*.o listed in build-mods.log as LD [M])
+              scan_mode = "LD[M] .o (fallback)"
+              for line in pathlib.Path("report/build-mods.log").read_text(errors="ignore").splitlines():
+                  m = re.match(r"\s*LD \[M\]\s+(\S+\.o)", line)
+                  if m:
+                      p = pathlib.Path("out-mod") / m.group(1)
+                      if p.exists():
+                          kos.append(p)
+              kos = sorted(set(kos))
           ko_exports = {}
           ko_undefs = {}
           all_ko_exports = set()
@@ -373,7 +429,7 @@ jobs:
               f"- Dropped/unset (missing deps): **{len(unset)}**",
               "",
               "## Built `.ko` Modules & Symbol Audit",
-              f"- Built `.ko` files: **{len(kos)}**",
+              f"- Built `{scan_mode}` files audited: **{len(kos)}**",
               f"- Symbols exported by built `.ko`s: **{len(all_ko_exports)}**",
               f"- Unique unresolved symbols missing from GKI KMI & `.ko`s: **{len(missing_by_sym)}**",
               f"- Compile / modpost error lines: **{len(errs)}**",
