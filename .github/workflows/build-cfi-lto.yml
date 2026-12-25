@@ -143,6 +143,46 @@ jobs:
             --disable UPROBE_EVENTS \
             --disable BPF_EVENTS \
             --disable HIST_TRIGGERS \
+            --disable DRM_MSM_REGISTER_LOGGING \
+            --disable DRM_MSM_HDMI_HDCP \
+            --disable DRM_MSM_GPU_STATE \
+            --disable DRM_MSM_DSI_28NM_PHY \
+            --disable DRM_MSM_DSI_20NM_PHY \
+            --disable DRM_MSM_DSI_28NM_8960_PHY \
+            --disable DRM_MSM_DSI_14NM_PHY \
+            --disable DRM_MSM_DSI_7NM_PHY \
+            --disable MEDIA_CEC_SUPPORT \
+            --disable MEDIA_CEC_RC \
+            --disable VIDEO_IR_I2C \
+            --disable INPUT_MOUSE \
+            --disable SERIO \
+            --disable SERIO_SERPORT \
+            --disable SERIO_LIBPS2 \
+            --disable SND_RAWMIDI \
+            --disable SND_SPI \
+            --disable USB_NET_AX8817X \
+            --disable USB_NET_AX88179_178A \
+            --disable USB_NET_CDCETHER \
+            --disable USB_NET_CDC_EEM \
+            --disable USB_NET_CDC_NCM \
+            --disable USB_NET_AQC111 \
+            --disable USB_ACM \
+            --disable USB_UAS \
+            --disable RD_BZIP2 \
+            --disable RD_LZMA \
+            --disable RD_XZ \
+            --disable RD_LZO \
+            --disable KSU_SUSFS_ENABLE_LOG \
+            --disable PROFILING \
+            --disable CRYPTO_ZSTD \
+            --disable ETHERNET \
+            --disable RFKILL_LEDS \
+            --disable DEBUG_FS_ALLOW_ALL \
+            --disable BSD_PROCESS_ACCT \
+            --disable SLUB_DEBUG \
+            --disable KUNIT \
+            --disable PRINTK_INDEX \
+            --disable MAGIC_SYSRQ \
             --set-str LOCALVERSION "-joyeuse-5.10-cfi-lto"
 
           make $MAKE_ARGS olddefconfig
@@ -181,6 +221,8 @@ jobs:
           print(f"  text_offset : 0x{text_off:x}, flags=0x{flags:x}")
           if f_mb > 34.5 or i_mb > 37.5:
               print("::warning::Image exceeds joyeuse ABL guardrail! Need to trim size before flashing.")
+          else:
+              print("PASS: Image fits BOTH ABL guardrails (file <= 34.50 MiB, header <= 37.50 MiB)!")
           PY
 
           echo "=== Paradise-loader.sh critical symbol check ===" | tee logs/paradise-symcheck.txt
