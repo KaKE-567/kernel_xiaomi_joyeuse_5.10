@@ -1,0 +1,378 @@
+name: GKI 5.10 KMI .ko Audit (joyeuse / miatoll)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - gki-kmi-audit
+    paths:
+      - .github/workflows/kmi-ko-audit.yml
+
+permissions:
+  contents: read
+
+jobs:
+  kmi-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      KBUILD_BUILD_USER: gki-audit
+      KBUILD_BUILD_HOST: miatoll-kmi
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential clang flex git lld llvm \
+            cpio curl libelf-dev libssl-dev pahole python3 rsync xz-utils lz4
+
+      - name: Build combined android12-5.10 KMI symbol list
+        run: |
+          set -euo pipefail
+          mkdir -p report out-gki out-mod
+          # Same symbol list set as build.config.gki.aarch64
+          python3 - <<'PY'
+          import pathlib, re
+          lists = [
+              "android/abi_gki_aarch64",
+              "android/abi_gki_aarch64_type_visibility",
+              "android/abi_gki_aarch64_arg",
+              "android/abi_gki_aarch64_core",
+              "android/abi_gki_aarch64_db845c",
+              "android/abi_gki_aarch64_exynos",
+              "android/abi_gki_aarch64_exynosauto",
+              "android/abi_gki_aarch64_fips140",
+              "android/abi_gki_aarch64_galaxy",
+              "android/abi_gki_aarch64_generic",
+              "android/abi_gki_aarch64_hikey960",
+              "android/abi_gki_aarch64_honor",
+              "android/abi_gki_aarch64_imx",
+              "android/abi_gki_aarch64_lenovo",
+              "android/abi_gki_aarch64_moto",
+              "android/abi_gki_aarch64_mtk",
+              "android/abi_gki_aarch64_nothing",
+              "android/abi_gki_aarch64_oplus",
+              "android/abi_gki_aarch64_qcom",
+              "android/abi_gki_aarch64_rockchip",
+              "android/abi_gki_aarch64_sunmi",
+              "android/abi_gki_aarch64_transsion",
+              "android/abi_gki_aarch64_tuxera",
+              "android/abi_gki_aarch64_unisoc",
+              "android/abi_gki_aarch64_virtual_device",
+              "android/abi_gki_aarch64_vivo",
+              "android/abi_gki_aarch64_xiaomi",
+              "android/abi_gki_aarch64_zebra",
+              "android/abi_gki_aarch64_asus",
+          ]
+          syms = set()
+          used = []
+          for p in lists:
+              f = pathlib.Path(p)
+              if not f.exists():
+                  continue
+              used.append(p)
+              for line in f.read_text(errors="ignore").splitlines():
+                  s = line.strip()
+                  if not s or s.startswith("[") or s.startswith("#") or ":" in s:
+                      continue
+                  if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", s):
+                      syms.add(s)
+          out = pathlib.Path("report/kmi_whitelist.txt")
+          out.write_text("\n".join(sorted(syms)) + "\n")
+          print(f"Combined {len(used)} KMI symbol lists -> {len(syms)} unique symbols")
+          PY
+
+      - name: Stage 1 - Build pure GKI 5.10 vmlinux + KMI Module.symvers
+        run: |
+          set -euo pipefail
+          make O=out-gki ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- gki_defconfig
+          # Use fast non-LTO/no-debug profile so runner finishes quickly,
+          # while trimming exports to the EXACT android12-5.10 KMI whitelist.
+          # Also disable joyeuse-only hacks if any defaulted on.
+          scripts/config --file out-gki/.config \
+            --disable LTO_CLANG_FULL \
+            --disable LTO_CLANG_THIN \
+            --enable LTO_NONE \
+            --disable CFI_CLANG \
+            --disable DEBUG_INFO \
+            --disable DEBUG_INFO_BTF \
+            --disable JOYEUSE_BOOT_DIAG \
+            --disable JOYEUSE_HIDE_HW_CODECS \
+            --disable JOYEUSE_SUBSYS_COMPAT \
+            --disable KSU_SUSFS \
+            --disable WERROR \
+            --enable TRIM_UNUSED_KSYMS \
+            --set-str UNUSED_KSYMS_WHITELIST "$PWD/report/kmi_whitelist.txt"
+          make O=out-gki ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp out-gki/.config report/gki.config
+
+          make -j"$(nproc)" O=out-gki ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-Wno-error" \
+            Image Image.gz Image.lz4 2>&1 | tee report/build-gki.log
+
+          cp out-gki/Module.symvers report/gki-Module.symvers
+          python3 - <<'PY'
+          import os, struct, pathlib
+          img = pathlib.Path("out-gki/arch/arm64/boot/Image")
+          raw = img.read_bytes()[:64]
+          _, _, text_off, img_sz, flags = struct.unpack_from("<IIQQQ", raw, 0)
+          f_mb = img.stat().st_size / 1048576.0
+          gz_mb = os.path.getsize("out-gki/arch/arm64/boot/Image.gz") / 1048576.0
+          lz4_mb = os.path.getsize("out-gki/arch/arm64/boot/Image.lz4") / 1048576.0
+          i_mb = img_sz / 1048576.0
+          sym_cnt = sum(1 for _ in open("out-gki/Module.symvers"))
+          info = (
+              f"Pure GKI vmlinux (non-LTO, no-debug, KMI-trimmed)\n"
+              f"  Image file   : {f_mb:.2f} MiB (ABL guardrail <= 34.50 MiB)\n"
+              f"  header size  : {i_mb:.2f} MiB (0x{img_sz:x}, ABL guardrail <= 37.50 MiB)\n"
+              f"  Image.gz     : {gz_mb:.2f} MiB\n"
+              f"  Image.lz4    : {lz4_mb:.2f} MiB\n"
+              f"  text_offset  : 0x{text_off:x}, flags=0x{flags:x}\n"
+              f"  KMI exports  : {sym_cnt}\n"
+          )
+          print(info)
+          pathlib.Path("report/gki-sizes.txt").write_text(info)
+          PY
+
+      - name: Stage 2 - Build joyeuse drivers as .ko modules against pure GKI config
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # Start from pure GKI config, then flip hardware/joyeuse drivers to =m
+          cp out-gki/.config out-mod/.config
+
+          # Generate module fragment: convert non-core joyeuse =y lines to =m
+          python3 - <<'PY'
+          import pathlib, re
+          gki_cfg = set(
+              l.split("=")[0]
+              for l in pathlib.Path("out-gki/.config").read_text().splitlines()
+              if l.endswith("=y")
+          )
+          skip_prefixes = (
+              "CONFIG_LOCALVERSION", "CONFIG_LTO_", "CONFIG_CFI_", "CONFIG_DEBUG_",
+              "CONFIG_TRIM_", "CONFIG_CC_OPTIMIZE", "CONFIG_IKHEADERS", "CONFIG_KVM",
+              "CONFIG_RANDOMIZE_", "CONFIG_RELOCATABLE", "CONFIG_RELR", "CONFIG_ARM64_",
+              "CONFIG_WERROR", "CONFIG_PAGE_", "CONFIG_KFENCE", "CONFIG_ANDROID_",
+              "CONFIG_FTRACE", "CONFIG_NR_CPUS", "CONFIG_MEMORY_HOT", "CONFIG_KALLSYMS",
+              "CONFIG_KPROBES", "CONFIG_HAVE_KPROBES", "CONFIG_IKCONFIG", "CONFIG_BUILD_",
+              "CONFIG_KSU_", "CONFIG_PSTORE", "CONFIG_PRINTK_", "CONFIG_PANIC_",
+              "CONFIG_RCU_", "CONFIG_RD_", "CONFIG_SOFTLOCKUP_", "CONFIG_CMDLINE",
+              "CONFIG_JOYEUSE_BOOT_DIAG", "CONFIG_JOYEUSE_HIDE_HW_CODECS",
+              "CONFIG_ASHMEM", "CONFIG_BPF", "CONFIG_CGROUP_", "CONFIG_NETFILTER_",
+              "CONFIG_NET_CLS_", "CONFIG_NET_ACT_", "CONFIG_OVERLAY_FS", "CONFIG_TMPFS",
+              "CONFIG_EROFS_", "CONFIG_F2FS_", "CONFIG_EXT4_", "CONFIG_FS_ENCRYPTION",
+              "CONFIG_BLK_INLINE_", "CONFIG_DM_", "CONFIG_SECURITY_", "CONFIG_AUDIT",
+              "CONFIG_PSI", "CONFIG_MEMCG", "CONFIG_SCHED_", "CONFIG_CPUSETS",
+              "CONFIG_LOG_BUF_SHIFT", "CONFIG_VT", "CONFIG_FRAMEBUFFER_CONSOLE",
+              "CONFIG_FONTS", "CONFIG_FONT_", "CONFIG_FB_SIMPLE", "CONFIG_CFG80211",
+              "CONFIG_WEXT_", "CONFIG_NL80211_", "CONFIG_BT", "CONFIG_SOUND",
+              "CONFIG_SND", "CONFIG_MEDIA_SUPPORT", "CONFIG_MEDIA_CAMERA_SUPPORT",
+              "CONFIG_MEDIA_PLATFORM_SUPPORT", "CONFIG_V4L_", "CONFIG_MEDIA_CONTROLLER",
+              "CONFIG_VIDEO_DEV", "CONFIG_VIDEO_V4L2", "CONFIG_V4L2_", "CONFIG_VIDEOBUF2_",
+              "CONFIG_INPUT_TOUCHSCREEN", "CONFIG_BACKLIGHT_CLASS_DEVICE",
+              "CONFIG_LEDS_CLASS", "CONFIG_LEDS_TRIGGER_", "CONFIG_IIO", "CONFIG_EXTCON",
+              "CONFIG_TYPEC", "CONFIG_PWM", "CONFIG_RC_CORE", "CONFIG_STAGING",
+              "CONFIG_ZSMALLOC", "CONFIG_ZRAM", "CONFIG_CRYPTO_", "CONFIG_WIREGUARD",
+              "CONFIG_TCP_CONG_", "CONFIG_WLAN_OPEN_SOURCE", "CONFIG_QCA_CLD_WLAN_PROFILE",
+              "CONFIG_REMOTEPROC", "CONFIG_RPMSG", "CONFIG_FB",
+          )
+          # Explicitly test these as =m even if they share a prefix above
+          force_m = {
+              "CONFIG_BT_HCIUART", "CONFIG_BT_HCIUART_H4", "CONFIG_BT_HCIUART_QCA",
+              "CONFIG_BT_QCA", "CONFIG_MSM_BT_POWER", "CONFIG_QCA_CLD_WLAN",
+              "CONFIG_RPMSG_QCOM_SMD", "CONFIG_RPMSG_QCOM_GLINK_SMEM",
+              "CONFIG_RPMSG_QCOM_GLINK_RPM", "CONFIG_QRTR", "CONFIG_QRTR_SMD",
+              "CONFIG_QRTR_TUN", "CONFIG_QCOM_MDT_LOADER", "CONFIG_QCOM_Q6V5_COMMON",
+              "CONFIG_QCOM_Q6V5_PAS", "CONFIG_QCOM_SYSMON", "CONFIG_QCOM_PIL_INFO",
+              "CONFIG_JOYEUSE_SUBSYS_COMPAT", "CONFIG_DRM_MSM", "CONFIG_QCOM_KGSL",
+              "CONFIG_ARM_SMMU", "CONFIG_ARM_SMMU_QCOM", "CONFIG_ARM_QCOM_CPUFREQ_HW",
+              "CONFIG_SCSI_UFS_QCOM", "CONFIG_PHY_QCOM_UFS", "CONFIG_PHY_QCOM_UFS_V3",
+              "CONFIG_USB_DWC3_QCOM", "CONFIG_PHY_QCOM_QUSB2",
+              "CONFIG_PINCTRL_MSM", "CONFIG_PINCTRL_SC7180",
+              "CONFIG_SC_GCC_7180", "CONFIG_SC_DISPCC_7180", "CONFIG_SC_GPUCC_7180",
+              "CONFIG_SC_CAMCC_7180", "CONFIG_SC_LPASS_CORECC_7180",
+              "CONFIG_SC_MSS_7180", "CONFIG_SC_VIDEOCC_7180",
+              "CONFIG_QCOM_RPMH", "CONFIG_QCOM_COMMAND_DB", "CONFIG_QCOM_SMEM",
+              "CONFIG_QCOM_PDC", "CONFIG_REGULATOR_QCOM_RPMH", "CONFIG_QCOM_GDSC_REGULATOR",
+              "CONFIG_QCOM_MDSS_PLL", "CONFIG_QSEECOM", "CONFIG_QCOM_IOMMU_UTIL",
+              "CONFIG_QCOM_MEM_BUF", "CONFIG_QCOM_MEM_BUF_DEV",
+              "CONFIG_INTERCONNECT_QCOM_SC7180", "CONFIG_QCOM_CLK_RPMH",
+              "CONFIG_SND_SOC_TAS2562", "CONFIG_VIDEO_QCOM_VENUS",
+              "CONFIG_MSM_CDSP_LOADER", "CONFIG_UIO_MSM_SHAREDMEM", "CONFIG_RTC_DRV_PM8XXX",
+              "CONFIG_REGULATOR_PROXY_CONSUMER", "CONFIG_QCOM_LAZY_MAPPING",
+              "CONFIG_SPMI_MSM_PMIC_ARB", "CONFIG_MMC_SDHCI_MSM",
+              "CONFIG_QCOM_SECURE_BUFFER", "CONFIG_MSM_ADSPRPC", "CONFIG_RMNET",
+              "CONFIG_QCOM_DMABUF_HEAPS", "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM",
+              "CONFIG_QCOM_DMABUF_HEAPS_SYSTEM_UNCACHED", "CONFIG_QCOM_DMABUF_HEAPS_CMA",
+              "CONFIG_QCOM_DMABUF_HEAPS_CARVEOUT",
+              "CONFIG_TOUCHSCREEN_FTS_SPI", "CONFIG_FINGERPRINT_FPC1020",
+              "CONFIG_NFC_QTI_I2C", "CONFIG_MFD_I2C_PMIC", "CONFIG_QPNP_REVID",
+              "CONFIG_QPNP_PBS", "CONFIG_REGULATOR_QPNP_LCDB", "CONFIG_REGULATOR_REFGEN",
+              "CONFIG_BACKLIGHT_QCOM_SPMI_WLED", "CONFIG_LEDS_QPNP_FLASH_V2",
+              "CONFIG_LEDS_QTI_TRI_LED", "CONFIG_PWM_QTI_LPG", "CONFIG_AW8624_HAPTIC",
+              "CONFIG_LEDS_QPNP_VIBRATOR_LDO", "CONFIG_INPUT_QPNP_POWER_ON",
+              "CONFIG_INPUT_QCOM_HV_HAPTICS", "CONFIG_USB_PD_POLICY", "CONFIG_QPNP_USB_PDPHY",
+              "CONFIG_QCOM_POWER_SUPPLY", "CONFIG_QPNP_QG", "CONFIG_QPNP_SMB5",
+              "CONFIG_SMB1398_CHARGER", "CONFIG_ICNSS2", "CONFIG_ICNSS2_QMI",
+              "CONFIG_CNSS_UTILS", "CONFIG_CNSS_GENL", "CONFIG_WCNSS_MEM_PRE_ALLOC",
+              "CONFIG_SLIMBUS", "CONFIG_SLIM_QCOM_CTRL", "CONFIG_SLIM_QCOM_NGD_CTRL",
+              "CONFIG_IR_SPI",
+          }
+          out_lines = []
+          for line in pathlib.Path("arch/arm64/configs/vendor/joyeuse_5.10.config").read_text().splitlines():
+              m = re.match(r"^(CONFIG_[A-Z0-9_]+)=y$", line)
+              if not m:
+                  if line.startswith("CONFIG_QCA_CLD_WLAN_PROFILE="):
+                      out_lines.append(line)
+                  continue
+              sym = m.group(1)
+              if sym in force_m:
+                  out_lines.append(f"{sym}=m")
+              elif sym in gki_cfg:
+                  continue
+              elif sym.startswith(skip_prefixes):
+                  continue
+              else:
+                  out_lines.append(f"{sym}=m")
+          for sym in sorted(force_m):
+              line = f"{sym}=m"
+              if line not in out_lines:
+                  out_lines.append(line)
+          pathlib.Path("report/mod_fragment.config").write_text("\n".join(out_lines) + "\n")
+          print(f"Generated mod_fragment.config with {len(out_lines)} =m entries")
+          PY
+
+          scripts/kconfig/merge_config.sh -m -O out-mod out-mod/.config report/mod_fragment.config
+          make O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp out-mod/.config report/mod.config
+
+          # Prepare mod build tree reusing GKI vmlinux Module.symvers
+          make -j"$(nproc)" O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-Wno-error" modules_prepare 2>&1 | tee report/build-mods-prepare.log
+          cp out-gki/Module.symvers out-mod/Module.symvers
+          # Compile all =m modules, continue past errors so we collect EVERY failure & .ko!
+          make -j"$(nproc)" -k O=out-mod ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- \
+            KCFLAGS="-Wno-error" KBUILD_MODPOST_WARN=1 \
+            modules 2>&1 | tee report/build-mods.log || true
+
+      - name: Stage 3 - Analyze .ko modules vs pure GKI KMI symbols
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, re, collections
+
+          gki_syms = set()
+          for l in pathlib.Path("report/gki-Module.symvers").read_text().splitlines():
+              parts = l.split()
+              if len(parts) >= 2:
+                  gki_syms.add(parts[1])
+
+          kmi_list = set(l.strip() for l in pathlib.Path("report/kmi_whitelist.txt").read_text().splitlines() if l.strip())
+
+          # Check which requested =m symbols ended up =y (bool), =m (module), or unset
+          mod_cfg = {}
+          for l in pathlib.Path("report/mod.config").read_text().splitlines():
+              if "=" in l and l.startswith("CONFIG_"):
+                  k, v = l.split("=", 1)
+                  mod_cfg[k] = v
+          req = [l.split("=")[0] for l in pathlib.Path("report/mod_fragment.config").read_text().splitlines() if l.endswith("=m")]
+          as_m = sorted(s for s in req if mod_cfg.get(s) == "m")
+          as_y = sorted(s for s in req if mod_cfg.get(s) == "y")
+          unset = sorted(s for s in req if mod_cfg.get(s) not in ("m", "y"))
+
+          # Gather built .ko files and their exported/undefined symbols
+          kos = sorted(pathlib.Path("out-mod").rglob("*.ko"))
+          ko_exports = {}
+          ko_undefs = {}
+          all_ko_exports = set()
+          for ko in kos:
+              out = subprocess.run(["llvm-nm", str(ko)], text=True, capture_output=True).stdout
+              exps, undefs = set(), set()
+              for line in out.splitlines():
+                  parts = line.split()
+                  if len(parts) == 2 and parts[0] == "U":
+                      undefs.add(parts[1])
+                  elif len(parts) >= 3 and parts[1] in ("T", "D", "R", "B", "t", "d", "r", "b"):
+                      if parts[2].startswith("__ksymtab_"):
+                          exps.add(parts[2][len("__ksymtab_"):])
+              ko_exports[str(ko)] = exps
+              ko_undefs[str(ko)] = undefs
+              all_ko_exports |= exps
+
+          # Classify unresolved symbols
+          missing_by_sym = collections.defaultdict(list)
+          for ko, undefs in ko_undefs.items():
+              rel = ko.replace("out-mod/", "")
+              for sym in sorted(undefs):
+                  if sym in gki_syms or sym in all_ko_exports:
+                      continue
+                  missing_by_sym[sym].append(rel)
+
+          # Check compile errors in build-mods.log
+          errs = []
+          for line in pathlib.Path("report/build-mods.log").read_text(errors="ignore").splitlines():
+              if ": error:" in line or "undefined!" in line or "ERROR: modpost:" in line:
+                  errs.append(line)
+
+          pathlib.Path("report/built-kos.txt").write_text(
+              "\n".join(f"{str(k).replace('out-mod/','')} ({k.stat().st_size//1024} KiB)" for k in kos) + "\n"
+          )
+          pathlib.Path("report/bool-only-drivers.txt").write_text("\n".join(as_y) + "\n")
+          pathlib.Path("report/unset-drivers.txt").write_text("\n".join(unset) + "\n")
+          pathlib.Path("report/compile-errors.txt").write_text("\n".join(errs[:500]) + "\n")
+          miss_lines = []
+          for sym, mods in sorted(missing_by_sym.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+              tag = "IN_KMI_LIST_BUT_NOT_BUILT" if sym in kmi_list else "NOT_IN_GKI_KMI"
+              miss_lines.append(f"{sym} [{tag}] ({len(mods)} .ko): {', '.join(mods[:5])}{'...' if len(mods)>5 else ''}")
+          pathlib.Path("report/missing-kmi-symbols.txt").write_text("\n".join(miss_lines) + "\n")
+
+          gki_sizes = pathlib.Path("report/gki-sizes.txt").read_text() if pathlib.Path("report/gki-sizes.txt").exists() else ""
+          summary = [
+              "# GKI 5.10 KMI `.ko` Audit Report (joyeuse / miatoll)",
+              "",
+              "## Pure GKI Image Sizes",
+              "```text",
+              gki_sizes.strip(),
+              "```",
+              "",
+              "## Module Config Breakdown",
+              f"- Requested as `=m`: **{len(req)}**",
+              f"- Resolved as `=m` (tristate): **{len(as_m)}**",
+              f"- Forced `=y` (Kconfig is `bool` or selected by built-in): **{len(as_y)}**",
+              f"- Dropped/unset (missing deps): **{len(unset)}**",
+              "",
+              "## Built `.ko` Modules & Symbol Audit",
+              f"- Built `.ko` files: **{len(kos)}**",
+              f"- Symbols exported by built `.ko`s: **{len(all_ko_exports)}**",
+              f"- Unique unresolved symbols missing from GKI KMI & `.ko`s: **{len(missing_by_sym)}**",
+              f"- Compile / modpost error lines: **{len(errs)}**",
+              "",
+              "### Top 40 Missing Symbols",
+              "```text",
+              *miss_lines[:40],
+              "```",
+              "",
+              "### Drivers Forced `=y` (not `tristate`)",
+              "```text",
+              *as_y[:60],
+              "```",
+          ]
+          pathlib.Path("report/SUMMARY.md").write_text("\n".join(summary) + "\n")
+          print("\n".join(summary))
+          PY
+
+      - name: Upload KMI audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gki-kmi-audit-report-${{ github.run_number }}
+          path: report/
+          retention-days: 30
