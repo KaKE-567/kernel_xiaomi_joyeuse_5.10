@@ -222,7 +222,7 @@ config JOYEUSE_HIDE_HW_CODECS
 	  msm_vidc is missing.
 
 config JOYEUSE_SUBSYS_COMPAT
-	bool "4.14 subsystem restart interface on top of remoteproc"
+	tristate "4.14 subsystem restart interface on top of remoteproc"
 	depends on REMOTEPROC
 	help
 	  /dev/subsys_* and /sys/bus/msm_subsys for the vendor programs of
