@@ -234,8 +234,10 @@ static inline int mdss_pll_div_prepare(struct clk_hw *hw)
 {
 	struct clk_hw *parent_hw = clk_hw_get_parent(hw);
 	/* Restore the divider's value */
-	return hw->init->ops->set_rate(hw, clk_hw_get_rate(hw),
+	if (hw->init && hw->init->ops && hw->init->ops->set_rate)
+		return hw->init->ops->set_rate(hw, clk_hw_get_rate(hw),
 				clk_hw_get_rate(parent_hw));
+	return 0;
 }
 
 static inline int mdss_set_mux_sel(void *context, unsigned int reg,

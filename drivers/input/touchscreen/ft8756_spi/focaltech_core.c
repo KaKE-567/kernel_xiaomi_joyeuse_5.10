@@ -701,6 +701,22 @@ static int fts_read_parse_touchdata(struct fts_ts_data *data)
 		return -EIO;
 	}
 
+	{
+		static int dbg_cnt;
+		static unsigned long dbg_last;
+
+		if (dbg_cnt < 15 && time_after(jiffies, dbg_last + HZ)) {
+			dbg_last = jiffies;
+			dbg_cnt++;
+			FTS_INFO("pkt#%d pnum=%d tp=%d e0[id=%d flg=%d x=%d y=%d a=%d p=%d] raw=%02x %02x %02x %02x %02x %02x %02x %02x %02x",
+				dbg_cnt, data->point_num, data->touch_point,
+				events[0].id, events[0].flag, events[0].x, events[0].y,
+				events[0].area, events[0].p,
+				buf[1], buf[2], buf[3], buf[4], buf[5],
+				buf[6], buf[7], buf[8], buf[9]);
+		}
+	}
+
 	return 0;
 }
 
@@ -1272,6 +1288,36 @@ static void fts_resume_work(struct work_struct *work)
 
 	fts_ts_resume(ts_data->dev);
 }
+
+void joyeuse_ts_reset_high(void)
+{
+	struct fts_ts_data *ts_data = fts_data;
+
+	if (!ts_data || !ts_data->pdata)
+		return;
+	if (gpio_is_valid(ts_data->pdata->reset_gpio))
+		gpio_direction_output(ts_data->pdata->reset_gpio, 1);
+}
+EXPORT_SYMBOL_GPL(joyeuse_ts_reset_high);
+
+void joyeuse_ts_blank_notify(bool blank)
+{
+	struct fts_ts_data *ts_data = fts_data;
+
+	if (!ts_data || !ts_data->dev)
+		return;
+
+	if (blank) {
+		if (ts_data->ts_workqueue)
+			cancel_work_sync(&ts_data->resume_work);
+		fts_ts_suspend(ts_data->dev);
+	} else if (ts_data->ts_workqueue) {
+		queue_work(ts_data->ts_workqueue, &ts_data->resume_work);
+	} else {
+		fts_ts_resume(ts_data->dev);
+	}
+}
+EXPORT_SYMBOL_GPL(joyeuse_ts_blank_notify);
 
 static int fb_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
 {

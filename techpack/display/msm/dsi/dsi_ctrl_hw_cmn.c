@@ -953,6 +953,8 @@ void dsi_ctrl_hw_cmn_kickoff_fifo_command(struct dsi_ctrl_hw *ctrl,
 		reg &= ~BIT(26);
 
 	reg |= BIT(28);
+	reg &= ~BIT(24);
+	reg &= ~BIT(29);
 
 	DSI_W32(ctrl, DSI_COMMAND_MODE_DMA_CTRL, reg);
 

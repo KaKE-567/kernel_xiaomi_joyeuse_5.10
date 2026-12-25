@@ -24,6 +24,7 @@
 
 	aliases {
 		serial0 = &uart8;
+		hsuart0 = &uart3;
 		ufshc1 = &ufshc_mem;
 	};
 
@@ -128,13 +129,13 @@
 		vreg_l10a_1p8: ldo10 {
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1832000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l11a_1p8: ldo11 {
 			regulator-min-microvolt = <1696000>;
 			regulator-max-microvolt = <1904000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l12a_1p8: ldo12 {
@@ -158,7 +159,7 @@
 		vreg_l15a_1p8: ldo15 {
 			regulator-min-microvolt = <1696000>;
 			regulator-max-microvolt = <1904000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l16a_2p7: ldo16 {
@@ -170,13 +171,13 @@
 		vreg_l17a_3p0: ldo17 {
 			regulator-min-microvolt = <2920000>;
 			regulator-max-microvolt = <3232000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l18a_2p8: ldo18 {
 			regulator-min-microvolt = <1696000>;
 			regulator-max-microvolt = <1904000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l19a_2p9: ldo19 {
@@ -210,7 +211,7 @@
 		vreg_l3c_1p2: ldo3 {
 			regulator-min-microvolt = <1144000>;
 			regulator-max-microvolt = <1304000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l4c_1p8: ldo4 {
@@ -311,6 +312,32 @@
 			input-enable;
 		};
 	};
+
+	ts_active: ts-active {
+		pinmux {
+			pins = "gpio8", "gpio9";
+			function = "gpio";
+		};
+		pinconf {
+			pins = "gpio8", "gpio9";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&pm6150_pwrkey {
+	qcom,log-kpd-event;
+};
+
+&pm6150_pon {
+	pm6150_resin: resin {
+		compatible = "qcom,pm8941-resin";
+		interrupts = <0x0 0x8 1 IRQ_TYPE_EDGE_BOTH>;
+		debounce = <15625>;
+		bias-pull-up;
+		linux,code = <KEY_VOLUMEDOWN>;
+	};
 };
 
 &pm6150_lsid0 {
@@ -359,7 +386,7 @@
 		};
 	};
 
-	pm6150l_wled: wled@d800 {
+	pm6150l_wled: qcom,wled@d800 {
 		compatible = "qcom,pm6150l-spmi-wled";
 		reg = <0xd800>, <0xd900>;
 		reg-names = "wled-ctrl-base", "wled-sink-base";
@@ -371,6 +398,10 @@
 		interrupt-names = "ovp-irq", "sc-irq", "pre-flash-irq", "flash-irq";
 		qcom,pmic-revid = <&pm6150l_revid>;
 		qcom,string-cfg = <7>;
+		qcom,fs-current-limit = <25000>;
+		qcom,ovp = <22000>;
+		qcom,cabc-sel = <1>;
+		qcom,en-cabc;
 		qcom,auto-calibration;
 		status = "okay";
 	};
@@ -413,7 +444,10 @@
 		status = "okay";
 		compatible = "focaltech,fts";
 		reg = <0>;
-		spi-max-frequency = <10000000>;
+		spi-max-frequency = <8000000>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_active>;
 
 		touch_vddio-supply = <&vreg_l18a_2p8>;
 		touch_lab-supply = <&lcdb_ldo_vreg>;
@@ -432,14 +466,169 @@
 &i2c4 {
 	status = "okay";
 
-	tas2562: tas2562@4c {
-		#sound-dai-cells = <0>;
-		compatible = "ti,tas2562";
-		reg = <0x4c>;
-		shutdown-gpios = <&tlmm 51 GPIO_ACTIVE_HIGH>;
-		ti,imon-slot-no = <0>;
-		ti,vmon-slot-no = <2>;
-		status = "okay";
+	aw8624_haptic@5a {
+		compatible = "awinic,aw8624_haptic";
+		reg = <0x5a>;
+		reset-gpio = <&tlmm 52 0>;
+		irq-gpio = <&tlmm 26 0>;
+		vib_mode = <0>; /* 0: RAM mode 1:CONT mode*/
+		vib_f0_pre = <2050>;
+		vib_f0_cali_percen = <7>;
+		vib_cont_drv_lev = <100>;
+		vib_cont_drv_lvl_ov = <105>;
+		vib_cont_td = <0xF06C>;
+		vib_cont_zc_thr = <0x08F8>;
+		vib_cont_num_brk = <3>;
+		vib_f0_coeff = <260>; /*Don't modify it*/
+		vib_f0_trace_parameter = <9 3 1 31>;
+		vib_bemf_config = <0x10 0x08 0x23 0xf8>;
+		vib_sw_brake = <0x2c>;
+		vib_tset = <0x11>;
+		vib_func_parameter1 = <1>;
+		vib_r_spare = <0x68>;
+		vib_effect_id_boundary = <10>;
+		vib_gain_flag = <1>;
+		vib_effect_max = <170>;
+		vib_trig_config = <0 1 0 1 2
+				0 1 0 1 2
+				0 1 0 1 2>;
+		vib_bst_vol_default = <0x1b>;
+		vib_bst_vol_ram = <0x1b>;
+		vib_bst_vol_rtp = <0x16>;
+		vib_rtp_time = <20 20 20 20 20 20 20 20 20000 15000
+				 15000 20000 25000 15000 30000 25000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000 20000 20000 20000 20000 20000
+				 20000 20000 20000 20000 20000>;
+		pinctrl-names = "aw8624_reset_reset","aw8624_reset_active","aw8624_interrupt_active";
+		pinctrl-0 = <&aw8624_reset_low>;
+		pinctrl-1 = <&aw8624_reset_high>;
+		pinctrl-2 = <&aw8624_irq>;
+
+		wf_0 {
+			/*CLICK*/
+			qcom,effect-id = <0>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <40000>;
+		};
+		wf_1 {
+			/*DOUBLE CLICK*/
+			qcom,effect-id = <1>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = [03 01 00 00];
+			qcom,wf-play-rate-us = <40000>;
+		};
+		wf_2 {
+			/*TICK*/
+			qcom,effect-id = <2>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <40000>;
+		};
+		wf_3 {
+			/*THUD*/
+			qcom,effect-id = <3>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <30000>;
+		};
+		wf_4 {
+			/*POP*/
+			qcom,effect-id = <4>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <30000>;
+		};
+		wf_5 {
+			/*HEAVY CLICK*/
+			qcom,effect-id = <5>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [7e 7e 7e];
+			qcom,wf-brake-pattern = [03 03 01 00];
+			qcom,wf-play-rate-us = <40000>;
+		};
+		wf_6 {
+			/*CLICK*/
+			qcom,effect-id = <6>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <25000>;
+		};
+		wf_7 {
+			/*DOUBLE CLICK*/
+			qcom,effect-id = <7>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = [03 01 00 00];
+			qcom,wf-play-rate-us = <25000>;
+		};
+		wf_8 {
+			/*TICK*/
+			qcom,effect-id = <8>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [7e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <35000>;
+		};
+		wf_9 {
+			/*THUD*/
+			qcom,effect-id = <9>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <15000>;
+		};
+		wf_10 {
+			/*POP*/
+			qcom,effect-id = <10>;
+			qcom,wf-vmax-mv = <3600>;
+			qcom,wf-pattern = [3e 3e];
+			qcom,wf-brake-pattern = [02 01 00 00];
+			qcom,wf-play-rate-us = <15000>;
+		};
+	};
+};
+
+&tlmm {
+	aw8624_reset_low: aw8624-reset-low {
+		pins = "gpio52";
+		function = "gpio";
+		drive-strength = <2>;
+		output-low;
+	};
+
+	aw8624_reset_high: aw8624-reset-high {
+		pins = "gpio52";
+		function = "gpio";
+		drive-strength = <2>;
+		output-high;
+	};
+
+	aw8624_irq: aw8624-irq {
+		pins = "gpio26";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
 	};
 };
 
@@ -543,8 +732,19 @@
 	status = "disabled";
 };
 
+/* SD card slot */
 &sdhc_2 {
-	status = "disabled";
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&sdc2_on>;
+	pinctrl-1 = <&sdc2_off>;
+	vdd-supply = <&vreg_l9c_2p9>;
+	qcom,vdd-voltage-level = <2960000 2960000>;
+	qcom,vdd-current-level = <0 800000>;
+	vdd-io-supply = <&vreg_l6c_2p9>;
+	qcom,vdd-io-voltage-level = <1800000 2950000>;
+	qcom,vdd-io-current-level = <0 22000>;
+	cd-gpios = <&tlmm 69 GPIO_ACTIVE_LOW>;
+	status = "okay";
 };
 
 &usb_1 {
@@ -610,17 +810,22 @@
 
 &wifi {
 	compatible = "qcom,icnss";
-	qcom,wlan-msa-memory = <0x200000>;
-	vdd-cx-mx-supply = <&vreg_l4a_0p8>;
+	reg = <0 0x18800000 0 0x800000>,
+	      <0 0xb0000000 0 0x10000>;
+	reg-names = "membase", "smmu_iova_ipa";
+	qcom,iommu-dma-addr-pool = <0 0xa0000000 0 0x10000000>;
+	qcom,wlan-msa-fixed-region = <&wlan_mem>;
+	qcom,hyp_disabled;
+	qcom,wlan;	/* the memory pools of cnss_prealloc */
+	vdd-cx-mx-supply = <&vreg_l9a_0p6>;
 	vdd-1.8-xo-supply = <&vreg_l1c_1p8>;
 	vdd-1.3-rfa-supply = <&vreg_l2c_1p3>;
 	vdd-3.3-ch0-supply = <&vreg_l10c_3p3>;
 	vdd-3.3-ch1-supply = <&vreg_l11c_3p3>;
+	qcom,vdd-cx-mx-config = <640000 640000>;
+	qcom,vdd-3.3-ch0-config = <3000000 3312000>;
+	qcom,vdd-3.3-ch1-config = <3000000 3312000>;
 	status = "okay";
-};
-
-&remoteproc_mpss {
-	status = "disabled";
 };
 
 &qseecom {
@@ -659,3 +864,8 @@
 };
 
 #include "atoll-5.10-display-gpu.dtsi"
+#include "atoll-5.10-battery.dtsi"
+#include "atoll-5.10-rproc.dtsi"
+#include "atoll-5.10-audio.dtsi"
+#include "atoll-5.10-periph.dtsi"
+#include "atoll-5.10-camera.dtsi"

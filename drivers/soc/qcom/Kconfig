@@ -212,6 +212,31 @@ config QCOM_RIMPS
 	 the subsystems.
 	 If unsure, say n.
 
+config JOYEUSE_HIDE_HW_CODECS
+	bool "Hide the hardware video codec service of joyeuse"
+	depends on ARCH_QCOM
+	help
+	  The vendor image of joyeuse declares a codec service that needs the
+	  msm_vidc driver. Without the driver the service crashes and Android
+	  waits for it, the internal storage is not mounted. Say Y as long as
+	  msm_vidc is missing.
+
+config JOYEUSE_SUBSYS_COMPAT
+	bool "4.14 subsystem restart interface on top of remoteproc"
+	depends on REMOTEPROC
+	help
+	  /dev/subsys_* and /sys/bus/msm_subsys for the vendor programs of
+	  Android ROMs that were made for the 4.14 kernel of SM7125.
+
+config JOYEUSE_BOOT_DIAG
+	bool "Temporary boot profiler for the joyeuse 5.10 bring-up"
+	depends on ARM64 && PERF_EVENTS && QCOM_DMABUF_HEAPS=y && QSEECOM=y && INPUT=y
+	help
+	  Samples all CPUs during boot, measures the real CPU clock, DRAM,
+	  wakeup and RCU latency, and panics on purpose to save the log in
+	  pstore if system_server does not start. Debug aid only: say N once
+	  the device boots to the desktop.
+
 config QCOM_LLCC
 	tristate "Qualcomm Technologies, Inc. LLCC driver"
 	depends on ARCH_QCOM || COMPILE_TEST

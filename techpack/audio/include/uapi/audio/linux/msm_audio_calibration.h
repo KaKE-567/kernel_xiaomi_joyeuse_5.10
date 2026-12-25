@@ -126,7 +126,7 @@ enum {
 #define TOPOLOGY_SPECIFIC_CHANNEL_INFO
 #define MSM_SPKR_PROT_SPV3
 #define MSM_SPKR_PROT_SPV4
-#define MSM_CMA_MEM_ALLOC
+/* MSM_CMA_MEM_ALLOC is not defined: the ACDB loader of this vendor (4.14) has no cma_mem */
 
 enum {
 	VERSION_0_0,

@@ -305,6 +305,11 @@ static size_t ramoops_write_kmsg_hdr(struct persistent_ram_zone *prz,
 	return len;
 }
 
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+/* Bytes in the dmesg record that is being filled live, 0 if there is none */
+static size_t jdiag_live_used;
+#endif
+
 static int notrace ramoops_pstore_write(struct pstore_record *record)
 {
 	struct ramoops_context *cxt = record->psi->data;
@@ -384,6 +389,10 @@ static int notrace ramoops_pstore_write(struct pstore_record *record)
 	if (size + hlen > prz->buffer_size)
 		size = prz->buffer_size - hlen;
 	persistent_ram_write(prz, record->buf, size);
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+	if (jdiag_live_used)
+		jdiag_live_used = hlen + size;
+#endif
 
 	cxt->dump_write_cnt = (cxt->dump_write_cnt + 1) % cxt->max_dump_cnt;
 
@@ -963,6 +972,50 @@ static void __init ramoops_register_dummy(void)
 		dummy = NULL;
 	}
 }
+
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+/*
+ * Temporary bring-up aid: fill the dmesg record while the kernel runs, so that
+ * a hang without a panic leaves a log too. The record looks like a normal
+ * crash dump to the kernel that reads it later.
+ */
+bool jdiag_ramoops_start(const char *build);
+void jdiag_ramoops_write(const char *s, size_t len);
+
+bool jdiag_ramoops_start(const char *build)
+{
+	struct pstore_record record = { };
+	struct persistent_ram_zone *prz;
+	size_t old;
+
+	if (!oops_cxt.dprzs)
+		return false;
+	prz = oops_cxt.dprzs[0];
+
+	/* Rebooted after a panic of this very build: its report is worth more */
+	old = persistent_ram_old_size(prz);
+	if (old && strnstr(persistent_ram_old(prz), " Part1\n",
+			   min_t(size_t, old, 128)) &&
+	    strnstr(persistent_ram_old(prz), build, old))
+		return false;
+
+	persistent_ram_zap(prz);
+	ktime_get_real_ts64(&record.time);
+	jdiag_live_used = ramoops_write_kmsg_hdr(prz, &record);
+	return true;
+}
+
+void notrace jdiag_ramoops_write(const char *s, size_t len)
+{
+	struct persistent_ram_zone *prz = oops_cxt.dprzs[0];
+
+	/* Never wrap around: the header has to stay at the start */
+	if (!jdiag_live_used || jdiag_live_used + len > prz->buffer_size)
+		return;
+	jdiag_live_used += len;
+	persistent_ram_write(prz, s, len);
+}
+#endif
 
 static int __init ramoops_init(void)
 {

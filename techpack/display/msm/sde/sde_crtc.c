@@ -3736,6 +3736,12 @@ static void sde_crtc_atomic_begin(struct drm_crtc *crtc,
 	_sde_crtc_dest_scaler_setup(crtc);
 	sde_cp_crtc_apply_noise(crtc, old_state);
 
+	/* cancel the idle notify delayed work */
+	if (sde_encoder_check_curr_mode(sde_crtc->mixers[0].encoder,
+				MSM_DISPLAY_VIDEO_MODE) &&
+		kthread_cancel_delayed_work_sync(&sde_crtc->idle_notify_work))
+		SDE_DEBUG("idle notify work cancelled\n");
+
 	if (crtc->state->mode_changed || sde_kms->perf.catalog->uidle_cfg.dirty)
 		sde_core_perf_crtc_update_uidle(crtc, true);
 
@@ -3785,7 +3791,7 @@ static void sde_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct msm_drm_private *priv;
 	struct sde_crtc_state *cstate;
 	struct sde_kms *sde_kms;
-	int i;
+	int i, idle_time;
 
 	if (!crtc || !crtc->dev || !crtc->dev->dev_private) {
 		SDE_ERROR("invalid crtc\n");
@@ -3858,6 +3864,18 @@ static void sde_crtc_atomic_flush(struct drm_crtc *crtc,
 
 	/* wait for acquire fences before anything else is done */
 	_sde_crtc_wait_for_fences(crtc);
+
+	/* schedule the idle notify delayed work */
+	idle_time = sde_crtc_get_property(cstate, CRTC_PROP_IDLE_TIMEOUT);
+	if (idle_time && crtc->index < ARRAY_SIZE(priv->event_thread) &&
+			sde_encoder_check_curr_mode(sde_crtc->mixers[0].encoder,
+				MSM_DISPLAY_VIDEO_MODE)) {
+		kthread_queue_delayed_work(
+				&priv->event_thread[crtc->index].worker,
+				&sde_crtc->idle_notify_work,
+				msecs_to_jiffies(idle_time));
+		SDE_DEBUG("schedule idle notify work in %dms\n", idle_time);
+	}
 
 	if (!cstate->rsc_update) {
 		drm_for_each_encoder_mask(encoder, dev,
@@ -4650,6 +4668,7 @@ static void sde_crtc_disable(struct drm_crtc *crtc)
 	mutex_lock(&sde_crtc->crtc_lock);
 
 	kthread_cancel_delayed_work_sync(&sde_crtc->static_cache_read_work);
+	kthread_cancel_delayed_work_sync(&sde_crtc->idle_notify_work);
 
 	SDE_EVT32(DRMID(crtc), sde_crtc->enabled, crtc->state->active,
 			crtc->state->enable, sde_crtc->cached_encoder_mask);
@@ -5841,6 +5860,65 @@ static void sde_crtc_install_dest_scale_properties(struct sde_crtc *sde_crtc,
 	}
 }
 
+/*
+ * User space written for 4.14 reads the bandwidth and line width limits of
+ * concurrent use cases from the capabilities blob. Pass them on from the
+ * device tree in the same format.
+ */
+static void sde_crtc_install_limits(struct sde_kms *sde_kms,
+		struct sde_kms_info *info)
+{
+	struct device_node *limits, *node;
+
+	limits = of_get_child_by_name(sde_kms->dev->dev->of_node,
+			"qcom,sde-limits");
+	if (!limits)
+		return;
+
+	for_each_child_of_node(limits, node) {
+		int cases = of_property_count_strings(node,
+				"qcom,sde-limit-cases");
+		int values = of_property_count_u32_elems(node,
+				"qcom,sde-limit-values") / 2;
+		const char *name, *usecase;
+		u32 val, limit;
+		int i;
+
+		if (cases <= 0 || values <= 0 || of_property_read_string(node,
+				"qcom,sde-limit-name", &name)) {
+			SDE_ERROR("invalid limits in %pOF\n", node);
+			continue;
+		}
+
+		sde_kms_info_add_keyint(info, name, cases);
+		for (i = 0; i < cases; i++) {
+			if (of_property_read_string_index(node,
+					"qcom,sde-limit-cases", i, &usecase) ||
+				of_property_read_u32_index(node,
+					"qcom,sde-limit-ids", i, &val))
+				break;
+			sde_kms_info_add_keyint(info, usecase, val);
+		}
+
+		if (!strcmp(name, "sspp_linewidth_usecases"))
+			sde_kms_info_add_keyint(info,
+					"sspp_linewidth_values", values);
+		else if (!strcmp(name, "sde_bwlimit_usecases"))
+			sde_kms_info_add_keyint(info,
+					"sde_bwlimit_values", values);
+
+		for (i = 0; i < values; i++) {
+			of_property_read_u32_index(node,
+				"qcom,sde-limit-values", i * 2, &val);
+			of_property_read_u32_index(node,
+				"qcom,sde-limit-values", i * 2 + 1, &limit);
+			sde_kms_info_add_keyint(info, "limit_usecase", val);
+			sde_kms_info_add_keyint(info, "limit_value", limit);
+		}
+	}
+	of_node_put(limits);
+}
+
 static void sde_crtc_install_perf_properties(struct sde_crtc *sde_crtc,
 		struct sde_kms *sde_kms, struct sde_mdss_cfg *catalog,
 		struct sde_kms_info *info)
@@ -5881,6 +5959,9 @@ static void sde_crtc_install_perf_properties(struct sde_crtc *sde_crtc,
 			"rot_clk", 0, 0, U64_MAX,
 			sde_kms->perf.max_core_clk_rate,
 			CRTC_PROP_ROT_CLK);
+	msm_property_install_range(&sde_crtc->property_info,
+			"idle_time", 0, 0, U64_MAX, 0,
+			CRTC_PROP_IDLE_TIMEOUT);
 
 	if (catalog->perf.max_bw_low)
 		sde_kms_info_add_keyint(info, "max_bandwidth_low",
@@ -5900,6 +5981,8 @@ static void sde_crtc_install_perf_properties(struct sde_crtc *sde_crtc,
 	if (sde_kms->perf.max_core_clk_rate)
 		sde_kms_info_add_keyint(info, "max_mdp_clk",
 				sde_kms->perf.max_core_clk_rate);
+
+	sde_crtc_install_limits(sde_kms, info);
 }
 
 static void sde_crtc_setup_capabilities_blob(struct sde_kms_info *info,
@@ -7388,6 +7471,25 @@ void sde_crtc_cancel_delayed_work(struct drm_crtc *crtc)
 	SDE_EVT32(DRMID(crtc), cache_status);
 }
 
+/*
+ * __sde_crtc_idle_notify_work - signal idle timeout to user space
+ */
+static void __sde_crtc_idle_notify_work(struct kthread_work *work)
+{
+	struct sde_crtc *sde_crtc = container_of(work, struct sde_crtc,
+				idle_notify_work.work);
+	struct drm_crtc *crtc = &sde_crtc->base;
+	struct drm_event event;
+	int ret = 0;
+
+	event.type = DRM_EVENT_IDLE_NOTIFY;
+	event.length = sizeof(u32);
+	msm_mode_object_event_notify(&crtc->base, crtc->dev, &event,
+			(u8 *)&ret);
+
+	SDE_DEBUG("crtc[%d]: idle timeout notified\n", crtc->base.id);
+}
+
 /* initialize crtc */
 struct drm_crtc *sde_crtc_init(struct drm_device *dev, struct drm_plane *plane)
 {
@@ -7490,6 +7592,8 @@ struct drm_crtc *sde_crtc_init(struct drm_device *dev, struct drm_plane *plane)
 		sde_crtc->new_perf.llcc_active[i] = false;
 	}
 
+	kthread_init_delayed_work(&sde_crtc->idle_notify_work,
+			__sde_crtc_idle_notify_work);
 	kthread_init_delayed_work(&sde_crtc->static_cache_read_work,
 			__sde_crtc_static_cache_read_work);
 

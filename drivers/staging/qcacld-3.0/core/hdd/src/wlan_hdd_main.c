@@ -19271,6 +19271,24 @@ static int hdd_module_init(void)
 }
 #endif
 #else
+/*
+ * joyeuse: the user space of the 4.14 kernel does not know boot_wlan, there the
+ * built-in driver loads by itself. Do the same shortly after boot, when the
+ * platform driver has its regulators; firmware and settings are read later,
+ * when the modem reports that the WLAN firmware is ready.
+ */
+static void wlan_autoload_fn(struct work_struct *work)
+{
+	if (!wlan_loader || wlan_loader->loaded_state)
+		return;
+	if (hdd_driver_load()) {
+		pr_err("wlan: automatic load failed\n");
+		return;
+	}
+	wlan_loader->loaded_state = MODULE_INITIALIZED;
+}
+static DECLARE_DELAYED_WORK(wlan_autoload_work, wlan_autoload_fn);
+
 static int __init hdd_module_init(void)
 {
 	int ret = -EINVAL;
@@ -19278,6 +19296,8 @@ static int __init hdd_module_init(void)
 	ret = wlan_init_sysfs();
 	if (ret)
 		hdd_err("Failed to create sysfs entry");
+	else
+		schedule_delayed_work(&wlan_autoload_work, 6 * HZ);
 
 	return ret;
 }

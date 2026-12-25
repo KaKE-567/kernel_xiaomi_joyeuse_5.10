@@ -2722,7 +2722,7 @@ static void cam_vfe_bus_update_ubwc_meta_addr(
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Failed to get HW version rc: %d", rc);
 		goto end;
-	} else if ((camera_hw_version < CAM_CPAS_TITAN_170_V100) ||
+	} else if ((camera_hw_version < CAM_CPAS_TITAN_150_V110) ||
 		(camera_hw_version > CAM_CPAS_TITAN_175_V130)) {
 		CAM_ERR(CAM_ISP, "Invalid HW version: %d",
 			camera_hw_version);
@@ -2732,6 +2732,7 @@ static void cam_vfe_bus_update_ubwc_meta_addr(
 	switch (camera_hw_version) {
 	case CAM_CPAS_TITAN_170_V100:
 	case CAM_CPAS_TITAN_170_V110:
+	case CAM_CPAS_TITAN_150_V110:
 	case CAM_CPAS_TITAN_170_V120:
 	case CAM_CPAS_TITAN_170_V200:
 		ubwc_regs =
@@ -2912,7 +2913,8 @@ static int cam_vfe_bus_update_ubwc_legacy_regs(
 	CAM_DBG(CAM_ISP, "WM %d ubwc meta offset 0x%x",
 		wm_data->index, reg_val_pair[*j-1]);
 
-	if (camera_hw_version == CAM_CPAS_TITAN_170_V110) {
+	if (camera_hw_version == CAM_CPAS_TITAN_170_V110 ||
+		camera_hw_version == CAM_CPAS_TITAN_150_V110) {
 		switch (wm_data->format) {
 		case CAM_FORMAT_UBWC_TP10:
 			ubwc_bw_limit = 0x8 | BIT(0);
@@ -2964,6 +2966,7 @@ static int cam_vfe_bus_update_ubwc_regs(
 	switch (camera_hw_version) {
 	case CAM_CPAS_TITAN_170_V100:
 	case CAM_CPAS_TITAN_170_V110:
+	case CAM_CPAS_TITAN_150_V110:
 	case CAM_CPAS_TITAN_170_V120:
 	case CAM_CPAS_TITAN_170_V200:
 		rc = cam_vfe_bus_update_ubwc_legacy_regs(

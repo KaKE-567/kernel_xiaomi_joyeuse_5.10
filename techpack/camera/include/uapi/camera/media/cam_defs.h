@@ -22,7 +22,7 @@
 #define CAM_SD_SHUTDOWN                         (CAM_COMMON_OPCODE_BASE + 0x7)
 #define CAM_FLUSH_REQ                           (CAM_COMMON_OPCODE_BASE + 0x8)
 #define CAM_QUERY_CAP_V2                        (CAM_COMMON_OPCODE_BASE + 0x9)
-#define CAM_COMMON_OPCODE_MAX                   (CAM_COMMON_OPCODE_BASE + 0xa)
+#define CAM_COMMON_OPCODE_MAX                   (CAM_COMMON_OPCODE_BASE + 0x9)
 
 #define CAM_COMMON_OPCODE_BASE_v2           0x150
 #define CAM_ACQUIRE_HW                      (CAM_COMMON_OPCODE_BASE_v2 + 0x1)
@@ -895,13 +895,14 @@ struct cam_reg_dump_input_info {
  * @dev_handle     : Device Handle
  */
 struct cam_dump_req_cmd {
-	__u64           issue_req_id;
-	__kernel_size_t offset;
-	__u32           buf_handle;
-	__u32           error_type;
+	__s64           issue_req_id;
 	__s32           session_handle;
 	__s32           link_hdl;
 	__s32           dev_handle;
+	__u32           error_type;
+	__u32           buf_handle;
+	__s32           offset;
+	__u32           reserved;
 };
 
 #endif /* __UAPI_CAM_DEFS_H__ */

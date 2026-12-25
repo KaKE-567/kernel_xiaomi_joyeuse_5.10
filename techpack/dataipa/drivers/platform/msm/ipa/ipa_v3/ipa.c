@@ -10622,6 +10622,19 @@ static int get_ipa_dts_configuration(struct platform_device *pdev,
 	return 0;
 }
 
+/* base and size of the address pool, written with one or with two cells each */
+static int ipa3_get_addr_pool(struct device_node *np, u32 *pool)
+{
+	static const char name[] = "qcom,iommu-dma-addr-pool";
+	int ret;
+
+	if (of_property_count_u32_elems(np, name) != 4)
+		return of_property_read_u32_array(np, name, pool, 2);
+
+	ret = of_property_read_u32_index(np, name, 1, &pool[0]);
+	return ret ?: of_property_read_u32_index(np, name, 3, &pool[1]);
+}
+
 static int ipa_smmu_perph_cb_probe(struct device *dev,
 	enum ipa_smmu_cb_type cb_type)
 {
@@ -10655,9 +10668,7 @@ static int ipa_smmu_perph_cb_probe(struct device *dev,
 	cb->valid = true;
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
-	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
-			iova_ap_mapping, 2) == 0) {
+	if (ipa3_get_addr_pool(dev->of_node, iova_ap_mapping) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
 		cb->va_end   = cb->va_start + cb->va_size;
@@ -10770,9 +10781,7 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 	cb->valid = true;
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
-	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
-			iova_ap_mapping, 2) == 0) {
+	if (ipa3_get_addr_pool(dev->of_node, iova_ap_mapping) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
 		cb->va_end   = cb->va_start + cb->va_size;
@@ -10887,9 +10896,7 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 	cb->valid = true;
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
-	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
-			iova_ap_mapping, 2) == 0) {
+	if (ipa3_get_addr_pool(dev->of_node, iova_ap_mapping) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
 		cb->va_end   = cb->va_start + cb->va_size;
@@ -11042,9 +11049,7 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 	cb->valid = true;
 
 	cb->va_start = cb->va_end  = cb->va_size = 0;
-	if (of_property_read_u32_array(
-			dev->of_node, "qcom,iommu-dma-addr-pool",
-			iova_ap_mapping, 2) == 0) {
+	if (ipa3_get_addr_pool(dev->of_node, iova_ap_mapping) == 0) {
 		cb->va_start = iova_ap_mapping[0];
 		cb->va_size  = iova_ap_mapping[1];
 		cb->va_end   = cb->va_start + cb->va_size;

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config AW8624_HAPTIC
+	tristate "Awinic AW8624 haptic driver"
+	depends on I2C && INPUT && LEDS_CLASS
+	help
+	  Say Y here if your phone has the Awinic AW8624 haptic controller
+	  (Xiaomi SM7125 phones). The driver offers force feedback input.

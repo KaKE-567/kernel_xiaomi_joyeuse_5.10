@@ -16,6 +16,7 @@
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw_intf.h"
 #include "cam_cpas_hw.h"
+#include <linux/interconnect-provider.h>
 #include "cam_cpas_soc.h"
 #include "cam_compat.h"
 
@@ -188,6 +189,27 @@ static int cam_cpas_update_camnoc_node(struct cam_cpas *cpas_core,
 	return 0;
 }
 
+/*
+ * The interconnect tables of SM7125 number their nodes per provider and the
+ * specifier has a tag cell, so ask the provider for the global node id.
+ */
+static int cam_cpas_icc_node_id(struct of_phandle_args *args, uint32_t *id)
+{
+	struct icc_node_data *data;
+
+	if (args->args_count == 1) {
+		*id = args->args[0];
+		return 0;
+	}
+
+	data = of_icc_get_from_provider(args);
+	if (IS_ERR(data))
+		return PTR_ERR(data);
+	*id = data->node->id;
+	kfree(data);
+	return 0;
+}
+
 static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 	struct cam_cpas_private_soc *soc_private, struct cam_cpas_tree_node *curr_node_ptr,
 	struct device_node *mnoc_node, int *mnoc_idx)
@@ -240,14 +262,13 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 			}
 
 			of_node_put(src_args.np);
-			if (src_args.args_count != 1) {
-				CAM_ERR(CAM_CPAS, "Invalid number of axi src args: %d",
-					src_args.args_count);
-				return -EINVAL;
+			rc = cam_cpas_icc_node_id(&src_args,
+				&cpas_core->axi_port[*mnoc_idx].bus_client.common_data.src_id);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "no bus node for the source, rc=%d", rc);
+				return rc;
 			}
 
-			cpas_core->axi_port[*mnoc_idx].bus_client.common_data.src_id =
-				src_args.args[0];
 
 			rc = of_parse_phandle_with_args(mnoc_node, "interconnects",
 				"#interconnect-cells", ((2 * i) + 1), &dst_args);
@@ -257,14 +278,13 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 			}
 
 			of_node_put(dst_args.np);
-			if (dst_args.args_count != 1) {
-				CAM_ERR(CAM_CPAS, "Invalid number of axi dst args: %d",
-					dst_args.args_count);
-				return -EINVAL;
+			rc = cam_cpas_icc_node_id(&dst_args,
+				&cpas_core->axi_port[*mnoc_idx].bus_client.common_data.dst_id);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "no bus node for the destination, rc=%d", rc);
+				return rc;
 			}
 
-			cpas_core->axi_port[*mnoc_idx].bus_client.common_data.dst_id =
-				dst_args.args[0];
 			cpas_core->axi_port[*mnoc_idx].bus_client.common_data.num_usecases = 2;
 			cpas_core->axi_port[*mnoc_idx].axi_port_name =
 				cpas_core->axi_port[*mnoc_idx].bus_client.common_data.name;
@@ -1021,14 +1041,13 @@ int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 		}
 
 		of_node_put(src_args.np);
-		if (src_args.args_count != 1) {
-			CAM_ERR(CAM_CPAS,
-				"Invalid number of ahb src args: %d",
-				src_args.args_count);
-			return -EINVAL;
+		rc = cam_cpas_icc_node_id(&src_args,
+			&cpas_core->ahb_bus_client.common_data.src_id);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "no bus node for the source, rc=%d", rc);
+			return rc;
 		}
 
-		cpas_core->ahb_bus_client.common_data.src_id = src_args.args[0];
 
 		rc = of_parse_phandle_with_args(of_node, "interconnects",
 			"#interconnect-cells", 1, &dst_args);
@@ -1040,14 +1059,13 @@ int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 		}
 
 		of_node_put(dst_args.np);
-		if (dst_args.args_count != 1) {
-			CAM_ERR(CAM_CPAS,
-				"Invalid number of ahb dst args: %d",
-				dst_args.args_count);
-			return -EINVAL;
+		rc = cam_cpas_icc_node_id(&dst_args,
+			&cpas_core->ahb_bus_client.common_data.dst_id);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "no bus node for the destination, rc=%d", rc);
+			return rc;
 		}
 
-		cpas_core->ahb_bus_client.common_data.dst_id = dst_args.args[0];
 
 		rc = of_property_read_u32(of_node, "cam-ahb-num-cases",
 			&cpas_core->ahb_bus_client.common_data.num_usecases);

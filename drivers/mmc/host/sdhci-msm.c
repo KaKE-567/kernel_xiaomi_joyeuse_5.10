@@ -4371,7 +4371,11 @@ static void sdhci_msm_qos_init(struct sdhci_msm_host *msm_host)
 	msm_host->sdhci_qos = qr;
 
 	/* find numbers of qos child node present */
-	qr->num_groups = of_get_available_child_count(np);
+	for_each_available_child_of_node(np, group_node) {
+		/* an OPP table is a child node as well */
+		if (of_property_read_bool(group_node, "mask"))
+			qr->num_groups++;
+	}
 	dev_dbg(&pdev->dev, "num-groups: %d\n", qr->num_groups);
 	if (!qr->num_groups) {
 		dev_err(&pdev->dev, "QoS groups undefined\n");

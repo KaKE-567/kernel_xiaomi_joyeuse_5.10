@@ -46,7 +46,7 @@
  * It includes both session and device handles
  */
 #define CAM_REQ_MGR_MAX_HANDLES           64
-#define CAM_REQ_MGR_MAX_HANDLES_V2        256
+#define CAM_REQ_MGR_MAX_HANDLES_V2        128
 #define MAX_LINKS_PER_SESSION             2
 
 /* Interval for cam_info_rate_limit_custom() */
@@ -217,8 +217,6 @@ struct cam_req_mgr_sched_request {
 	__s32 link_hdl;
 	__s32 bubble_enable;
 	__s32 sync_mode;
-	__s32 additional_timeout;
-	__s32 reserved;
 	__s64 req_id;
 };
 
@@ -297,7 +295,6 @@ struct cam_req_mgr_link_control {
 	__s32 session_hdl;
 	__s32 num_links;
 	__s32 reserved;
-	__s32 init_timeout[MAX_LINKS_PER_SESSION];
 	__s32 link_hdls[MAX_LINKS_PER_SESSION];
 };
 
@@ -371,12 +368,12 @@ struct cam_req_mgr_link_properties {
 #define CAM_MEM_FLAG_CACHE                      (1<<10)
 #define CAM_MEM_FLAG_HW_SHARED_ACCESS           (1<<11)
 #define CAM_MEM_FLAG_CDSP_OUTPUT                (1<<12)
-#define CAM_MEM_FLAG_DISABLE_DELAYED_UNMAP      (1<<13)
+#define CAM_MEM_FLAG_DISABLE_DELAYED_UNMAP      (1<<18)
 #define CAM_MEM_FLAG_KMD_DEBUG_FLAG             (1<<14)
 #define CAM_MEM_FLAG_EVA_NOPIXEL                (1<<15)
 #define CAM_MEM_FLAG_HW_AND_CDM_OR_SHARED       (1<<16)
 #define CAM_MEM_FLAG_UBWC_P_HEAP                (1<<17)
-#define CAM_MEM_FLAG_CP_PIXEL                   (1<<18)
+#define CAM_MEM_FLAG_CP_PIXEL                   (1<<13)
 
 
 #define CAM_MEM_MMU_MAX_HANDLE                  16

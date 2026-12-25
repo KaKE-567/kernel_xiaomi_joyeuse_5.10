@@ -1666,6 +1666,10 @@ static void scm_stat_del(struct sock *sk, struct sk_buff *skb)
  *	Send AF_UNIX data.
  */
 
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+void jdiag_unix_dgram(struct dentry *dest, const u8 *data, size_t len);
+#endif
+
 static int unix_dgram_sendmsg(struct socket *sock, struct msghdr *msg,
 			      size_t len)
 {
@@ -1738,6 +1742,12 @@ static int unix_dgram_sendmsg(struct socket *sock, struct msghdr *msg,
 	err = skb_copy_datagram_from_iter(skb, 0, &msg->msg_iter, len);
 	if (err)
 		goto out_free;
+
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+	if (other && unix_sk(other)->path.dentry)
+		jdiag_unix_dgram(unix_sk(other)->path.dentry, skb->data,
+				 skb_headlen(skb));
+#endif
 
 	timeo = sock_sndtimeo(sk, msg->msg_flags & MSG_DONTWAIT);
 

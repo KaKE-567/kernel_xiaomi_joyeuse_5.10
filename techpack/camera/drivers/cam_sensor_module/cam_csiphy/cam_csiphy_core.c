@@ -754,8 +754,7 @@ static int __cam_csiphy_parse_lane_info_cmd_buf(
 		}
 	}
 
-	preamble_en = (cam_cmd_csiphy_info->mipi_flags &
-		PREAMBLE_PATTEN_CAL_MASK);
+	preamble_en = 0;	/* no MIPI flags in the interface of this HAL */
 
 	/* Cannot support CPHY combo mode with One sensor setting
 	 * preamble enable and second/third sensor is without
@@ -783,8 +782,7 @@ static int __cam_csiphy_parse_lane_info_cmd_buf(
 		cam_cmd_csiphy_info->data_rate;
 	csiphy_dev->csiphy_info[index].secure_mode =
 		cam_cmd_csiphy_info->secure_mode;
-	csiphy_dev->csiphy_info[index].mipi_flags =
-		(cam_cmd_csiphy_info->mipi_flags & SKEW_CAL_MASK);
+	csiphy_dev->csiphy_info[index].mipi_flags = 0;
 
 	lane_assign = csiphy_dev->csiphy_info[index].lane_assign;
 	lane_cnt = csiphy_dev->csiphy_info[index].lane_cnt;
@@ -1594,8 +1592,7 @@ static int32_t cam_csiphy_external_cmd(struct csiphy_device *csiphy_dev,
 			cam_cmd_csiphy_info.settle_time;
 		csiphy_dev->csiphy_info[index].data_rate =
 			cam_cmd_csiphy_info.data_rate;
-		csiphy_dev->csiphy_info[index].force_hs_mode =
-			cam_cmd_csiphy_info.force_hs_mode;
+		csiphy_dev->csiphy_info[index].force_hs_mode = 0;
 
 		lane_assign = csiphy_dev->csiphy_info[index].lane_assign;
 		lane_cnt = csiphy_dev->csiphy_info[index].lane_cnt;
@@ -2156,6 +2153,10 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 				"Failed copying from User");
 			goto release_mutex;
 		}
+
+		/* one reserved word in the interface of the 4.14 HAL */
+		csiphy_acq_params.cphy_dphy_combo_mode = 0;
+		csiphy_acq_params.csiphy_3phase = 0;
 
 		if (csiphy_acq_params.combo_mode &&
 			csiphy_acq_params.cphy_dphy_combo_mode) {

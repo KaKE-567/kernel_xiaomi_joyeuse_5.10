@@ -4235,10 +4235,20 @@ static int icnss_smmu_dt_parse(struct icnss_priv *priv)
 	struct resource *res;
 	u32 addr_win[2];
 
-	ret = of_property_read_u32_array(dev->of_node,
-					 "qcom,iommu-dma-addr-pool",
-					 addr_win,
-					 ARRAY_SIZE(addr_win));
+	/* one or two cells for the base and for the size */
+	if (of_property_count_u32_elems(dev->of_node,
+					"qcom,iommu-dma-addr-pool") == 4) {
+		ret = of_property_read_u32_index(dev->of_node,
+				"qcom,iommu-dma-addr-pool", 1, &addr_win[0]);
+		if (!ret)
+			ret = of_property_read_u32_index(dev->of_node,
+				"qcom,iommu-dma-addr-pool", 3, &addr_win[1]);
+	} else {
+		ret = of_property_read_u32_array(dev->of_node,
+						 "qcom,iommu-dma-addr-pool",
+						 addr_win,
+						 ARRAY_SIZE(addr_win));
+	}
 
 	if (ret) {
 		icnss_pr_err("SMMU IOVA base not found\n");

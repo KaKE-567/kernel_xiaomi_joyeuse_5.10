@@ -391,7 +391,20 @@ static void dsi_ctrl_dma_cmd_wait_for_done(struct dsi_ctrl *dsi_ctrl)
 		} else {
 			SDE_EVT32(dsi_ctrl->cell_index, SDE_EVTLOG_ERROR);
 			DSI_CTRL_ERR(dsi_ctrl,
-					"Command transfer failed\n");
+					"Command transfer failed (ctrl=0x%x st=0x%x fifo=0x%x dma=0x%x off=0x%x len=0x%x trig=0x%x lane=0x%x lctrl=0x%x sched=0x%x int=0x%x clk=0x%x clkst=0x%x)\n",
+					DSI_R32(&dsi_ctrl->hw, 0x004),
+					DSI_R32(&dsi_ctrl->hw, 0x008),
+					DSI_R32(&dsi_ctrl->hw, 0x00c),
+					DSI_R32(&dsi_ctrl->hw, 0x03c),
+					DSI_R32(&dsi_ctrl->hw, 0x048),
+					DSI_R32(&dsi_ctrl->hw, 0x04c),
+					DSI_R32(&dsi_ctrl->hw, 0x084),
+					DSI_R32(&dsi_ctrl->hw, 0x0a8),
+					DSI_R32(&dsi_ctrl->hw, 0x0ac),
+					DSI_R32(&dsi_ctrl->hw, 0x100),
+					DSI_R32(&dsi_ctrl->hw, 0x110),
+					DSI_R32(&dsi_ctrl->hw, 0x11c),
+					DSI_R32(&dsi_ctrl->hw, 0x120));
 		}
 		dsi_ctrl_disable_status_interrupt(dsi_ctrl,
 					DSI_SINT_CMD_MODE_DMA_DONE);
@@ -447,6 +460,9 @@ static void dsi_ctrl_post_cmd_transfer(struct dsi_ctrl *dsi_ctrl)
 	}
 
 	mutex_lock(&dsi_ctrl->ctrl_lock);
+
+	if (dsi_ctrl->pending_cmd_flags & DSI_CTRL_CMD_FIFO_STORE)
+		dsi_hw_ops.reset_cmd_fifo(&dsi_ctrl->hw);
 
 	if (dsi_ctrl->hw.reset_trig_ctrl)
 		dsi_hw_ops.reset_trig_ctrl(&dsi_ctrl->hw,
@@ -1484,7 +1500,8 @@ static void dsi_kickoff_msg_tx(struct dsi_ctrl *dsi_ctrl,
 		}
 
 
-		dsi_hw_ops.reset_cmd_fifo(&dsi_ctrl->hw);
+		if (!(flags & DSI_CTRL_CMD_FIFO_STORE))
+			dsi_hw_ops.reset_cmd_fifo(&dsi_ctrl->hw);
 
 		/*
 		 * DSI 2.2 needs a soft reset whenever we send non-embedded

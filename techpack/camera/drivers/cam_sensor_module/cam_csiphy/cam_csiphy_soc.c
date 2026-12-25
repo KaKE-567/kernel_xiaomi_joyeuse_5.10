@@ -6,6 +6,7 @@
 
 #include "cam_csiphy_soc.h"
 #include "cam_csiphy_core.h"
+#include "include/cam_csiphy_1_2_2_hwreg.h"
 #include "include/cam_csiphy_1_2_3_hwreg.h"
 #include "include/cam_csiphy_2_1_0_hwreg.h"
 #include "include/cam_csiphy_2_1_1_hwreg.h"
@@ -294,7 +295,12 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 
 	csiphy_dev->prgm_cmn_reg_across_csiphy = (bool) is_regulator_enable_sync;
 
-	if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v1.2.3")) {
+	if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v1.2.2")) {
+		csiphy_dev->ctrl_reg = &ctrl_reg_1_2_2;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V122;
+		csiphy_dev->is_divisor_32_comp = false;
+		csiphy_dev->clk_lane = 0;
+	} else if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v1.2.3")) {
 		csiphy_dev->ctrl_reg = &ctrl_reg_1_2_3;
 		csiphy_dev->hw_version = CSIPHY_VERSION_V123;
 		csiphy_dev->is_divisor_32_comp = true;

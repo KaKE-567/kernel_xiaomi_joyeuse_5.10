@@ -168,6 +168,12 @@ void gmu_core_fault_snapshot(struct kgsl_device *device)
 {
 	const struct gmu_dev_ops *ops = GMU_DEVICE_OPS(device);
 
+	/* Only mark the fault, so that the failed boot is cleaned up */
+	if (ops && ops->skip_snapshot && ops->skip_snapshot(device)) {
+		device->gmu_fault = true;
+		return;
+	}
+
 	/* Send NMI first to halt GMU and capture the state close to the point of failure */
 	if (ops && ops->send_nmi)
 		ops->send_nmi(device, false);

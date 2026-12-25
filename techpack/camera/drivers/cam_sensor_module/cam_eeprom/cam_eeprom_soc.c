@@ -335,7 +335,9 @@ int cam_eeprom_parse_dt(struct cam_eeprom_ctrl_t *e_ctrl)
 		}
 
 		of_parent = of_get_parent(of_node);
-		if (of_property_read_u32(of_parent, "cell-index",
+		if (of_property_read_u32(of_node, "cci-device",
+				&e_ctrl->cci_num) < 0 &&
+			of_property_read_u32(of_parent, "cell-index",
 				&e_ctrl->cci_num) < 0)
 			/* Set default master 0 */
 			e_ctrl->cci_num = CCI_DEVICE_0;

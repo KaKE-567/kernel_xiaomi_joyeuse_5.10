@@ -25,7 +25,7 @@
 #define CAM_ISP_HW_IFE_LITE                     5
 #define CAM_ISP_HW_CSID_LITE                    6
 #define CAM_ISP_HW_SFE                          7
-#define CAM_ISP_HW_MAX                          8
+#define CAM_ISP_HW_MAX                          5
 
 /* Color Pattern */
 #define CAM_ISP_PATTERN_BAYER_RGRGRG            0
@@ -112,18 +112,19 @@
 #define CAM_ISP_GENERIC_BLOB_TYPE_UBWC_CONFIG               3
 #define CAM_ISP_GENERIC_BLOB_TYPE_CSID_CLOCK_CONFIG         4
 #define CAM_ISP_GENERIC_BLOB_TYPE_FE_CONFIG                 5
-#define CAM_ISP_GENERIC_BLOB_TYPE_UBWC_CONFIG_V2            6
+#define CAM_ISP_GENERIC_BLOB_TYPE_UBWC_CONFIG_V2            66
 #define CAM_ISP_GENERIC_BLOB_TYPE_IFE_CORE_CONFIG           7
 #define CAM_ISP_GENERIC_BLOB_TYPE_VFE_OUT_CONFIG            8
+#define CAM_ISP_GENERIC_BLOB_TYPE_BW_CONFIG_AB              6
 #define CAM_ISP_GENERIC_BLOB_TYPE_BW_CONFIG_V2              9
 #define CAM_ISP_GENERIC_BLOB_TYPE_DISCARD_INITIAL_FRAMES    10
 #define CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG   11
-#define CAM_ISP_GENERIC_BLOB_TYPE_CSID_QCFA_CONFIG          12
+#define CAM_ISP_GENERIC_BLOB_TYPE_CSID_QCFA_CONFIG          72
 #define CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_BLANKING_CONFIG    13
 #define CAM_ISP_GENERIC_BLOB_TYPE_TPG_CORE_CONFIG           14
 #define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH       15
 #define CAM_ISP_GENERIC_BLOB_TYPE_BW_LIMITER_CFG            16
-#define CAM_ISP_GENERIC_BLOB_TYPE_FPS_CONFIG                17
+#define CAM_ISP_GENERIC_BLOB_TYPE_FPS_CONFIG                12
 #define CAM_ISP_GENERIC_BLOB_TYPE_INIT_CONFIG               18
 #define CAM_ISP_GENERIC_BLOB_TYPE_RDI_LCR_CONFIG            19
 #define CAM_ISP_GENERIC_BLOB_TYPE_SFE_CLOCK_CONFIG          21
@@ -749,7 +750,7 @@ struct cam_isp_sensor_blanking_config {
 struct cam_isp_sensor_config {
 	struct cam_isp_sensor_dimension  ppp_path;
 	struct cam_isp_sensor_dimension  ipp_path;
-	struct cam_isp_sensor_dimension  rdi_path[CAM_IFE_CSID_RDI_MAX];
+	struct cam_isp_sensor_dimension  rdi_path[4];
 	__u32                   hbi;
 	__u32                   vbi;
 } __attribute__((packed));

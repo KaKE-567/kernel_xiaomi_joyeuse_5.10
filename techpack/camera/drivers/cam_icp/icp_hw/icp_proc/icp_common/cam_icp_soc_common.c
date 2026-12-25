@@ -47,7 +47,9 @@ static int cam_icp_soc_ubwc_config_get(struct device_node *np,
 	dev_type = icp_soc_info->dev_type;
 	ubwc_cfg_ext = &icp_soc_info->uconfig.ubwc_cfg_ext;
 
-	rc = __ubwc_config_get(np, "ubwc-ipe-fetch-cfg", ubwc_cfg_ext->ipe_fetch);
+	rc = of_property_read_bool(np, "ubwc-ipe-fetch-cfg") ?
+		__ubwc_config_get(np, "ubwc-ipe-fetch-cfg", ubwc_cfg_ext->ipe_fetch) :
+		-EINVAL;
 	if (rc) {
 		if (dev_type == CAM_ICP_DEV_ICP_V1) {
 			rc = __ubwc_config_get(np, "ubwc-cfg", icp_soc_info->uconfig.ubwc_cfg);

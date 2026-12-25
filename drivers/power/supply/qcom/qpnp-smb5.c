@@ -1361,6 +1361,81 @@ static const struct power_supply_desc batt_psy_desc = {
 	.property_is_writeable = smb5_batt_prop_is_writeable,
 };
 
+/*
+ * Properties of the 4.14 driver that 5.10 has no generic name for. The health
+ * service of LineageOS waits for one of them before system_server can start.
+ */
+static struct smb_charger *batt_dev_to_chg(struct device *dev)
+{
+	return power_supply_get_drvdata(dev_get_drvdata(dev));
+}
+
+static ssize_t charging_enabled_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = batt_dev_to_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 !get_effective_result(chg->chg_disable_votable));
+}
+
+static ssize_t charging_enabled_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct smb_charger *chg = batt_dev_to_chg(dev);
+	bool val;
+	int rc;
+
+	rc = kstrtobool(buf, &val);
+	if (rc)
+		return rc;
+	rc = vote(chg->chg_disable_votable, USER_VOTER, !val, 0);
+	if (rc < 0)
+		return rc;
+	power_supply_changed(chg->batt_psy);
+	return count;
+}
+static DEVICE_ATTR_RW(charging_enabled);
+
+static ssize_t input_suspend_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = batt_dev_to_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 get_client_vote(chg->usb_icl_votable, USER_VOTER) == 0);
+}
+
+static ssize_t input_suspend_store(struct device *dev,
+				   struct device_attribute *attr,
+				   const char *buf, size_t count)
+{
+	struct smb_charger *chg = batt_dev_to_chg(dev);
+	bool val;
+	int rc;
+
+	rc = kstrtobool(buf, &val);
+	if (rc)
+		return rc;
+	/* 0 mA from the input while suspended */
+	rc = vote(chg->usb_icl_votable, USER_VOTER, val, 0);
+	if (rc >= 0)
+		rc = vote(chg->dc_suspend_votable, USER_VOTER, val, 0);
+	if (rc < 0)
+		return rc;
+	power_supply_changed(chg->batt_psy);
+	return count;
+}
+static DEVICE_ATTR_RW(input_suspend);
+
+static struct attribute *smb5_batt_attrs[] = {
+	&dev_attr_charging_enabled.attr,
+	&dev_attr_input_suspend.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(smb5_batt);
+
 static int smb5_init_batt_psy(struct smb5 *chip)
 {
 	struct power_supply_config batt_cfg = {};
@@ -1369,6 +1444,7 @@ static int smb5_init_batt_psy(struct smb5 *chip)
 
 	batt_cfg.drv_data = chg;
 	batt_cfg.of_node = chg->dev->of_node;
+	batt_cfg.attr_grp = smb5_batt_groups;
 	chg->batt_psy = devm_power_supply_register(chg->dev,
 					   &batt_psy_desc,
 					   &batt_cfg);

@@ -1975,6 +1975,83 @@ replay:
 	kfree(replay);
 }
 
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+void kgsl_iommu_print_state(struct kgsl_device *device);
+
+/*
+ * The snapshot is lost with the next reboot, so print what is needed to see
+ * where the command processor is stuck. The registers are the ones that the
+ * snapshot reads as well.
+ */
+static void adreno_print_hang_state(struct kgsl_device *device)
+{
+	static const struct { u16 reg; char name[14]; } regs[] = {
+		{ 0x201, "rbbm_int0" }, { 0x210, "rbbm_status" },
+		{ 0x213, "rbbm_status3" }, { 0x800, "rb_base" },
+		{ 0x801, "rb_base_hi" }, { 0x802, "rb_cntl" },
+		{ 0x806, "rb_rptr" }, { 0x807, "rb_wptr" },
+		{ 0x821, "hw_fault" }, { 0x823, "int_status" },
+		{ 0x824, "protect" }, { 0x825, "cp_status1" },
+		{ 0x8a0, "ctxsw_cntl" }, { 0x8a1, "smmu_info_lo" },
+		{ 0x8a2, "smmu_info_hi" }, { 0x8ab, "ctxsw_level" },
+		{ 0x840, "misc_cntl" },
+	};
+	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
+	struct adreno_ringbuffer *rb;
+	static int count;
+	u32 v[8];
+	int i, j;
+
+	if (count++ >= 4 || !adreno_is_a6xx(adreno_dev) ||
+	    !adreno_gx_is_on(adreno_dev))
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(regs); i += 4) {
+		char line[160];
+		int n = 0;
+
+		for (j = i; j < min_t(int, i + 4, ARRAY_SIZE(regs)); j++) {
+			kgsl_regread(device, regs[j].reg, &v[0]);
+			n += scnprintf(line + n, sizeof(line) - n, " %s %x",
+				       regs[j].name, v[0]);
+		}
+		dev_err(device->dev, "hang:%s\n", line);
+	}
+
+	for (i = 0; i < 0x30; i += 8) {
+		for (j = 0; j < 8; j++) {
+			kgsl_regwrite(device, 0x908, i + j);
+			kgsl_regread(device, 0x909, &v[j]);
+		}
+		dev_err(device->dev, "hang: sqe %02x: %8ph %8ph %8ph %8ph\n", i,
+			&v[0], &v[2], &v[4], &v[6]);
+	}
+
+	dev_err(device->dev, "hang: preempt state %d cur rb %d next rb %d\n",
+		atomic_read(&adreno_dev->preempt.state),
+		adreno_dev->cur_rb ? adreno_dev->cur_rb->id : -1,
+		adreno_dev->next_rb ? adreno_dev->next_rb->id : -1);
+
+	kgsl_regread(device, 0x806, &v[0]);
+	FOR_EACH_RINGBUFFER(adreno_dev, rb, i) {
+		u32 *p = rb->buffer_desc->hostptr;
+		u32 from = v[0] >= 8 ? v[0] - 8 : 0;
+
+		dev_err(device->dev, "hang: rb%d wptr %x ts %u inflight %u\n",
+			rb->id, rb->wptr, rb->timestamp,
+			rb->dispatch_q.inflight);
+		for (j = from; j < from + 40 && j < KGSL_RB_DWORDS; j += 8)
+			dev_err(device->dev,
+				"hang: rb%d %04x: %08x %08x %08x %08x %08x %08x %08x %08x\n",
+				rb->id, j, p[j], p[j + 1], p[j + 2], p[j + 3],
+				p[j + 4], p[j + 5], p[j + 6], p[j + 7]);
+	}
+	kgsl_iommu_print_state(device);
+}
+#else
+static void adreno_print_hang_state(struct kgsl_device *device) { }
+#endif
+
 static void do_header_and_snapshot(struct kgsl_device *device, int fault,
 		struct adreno_ringbuffer *rb, struct kgsl_drawobj_cmd *cmdobj)
 {
@@ -1983,6 +2060,7 @@ static void do_header_and_snapshot(struct kgsl_device *device, int fault,
 	/* Always dump the snapshot on a non-drawobj failure */
 	if (cmdobj == NULL) {
 		adreno_fault_header(device, rb, NULL, fault);
+		adreno_print_hang_state(device);
 
 		/* GMU snapshot will also pull a full device snapshot */
 		if (fault & ADRENO_GMU_FAULT)
@@ -1998,6 +2076,7 @@ static void do_header_and_snapshot(struct kgsl_device *device, int fault,
 
 	/* Print the fault header */
 	adreno_fault_header(device, rb, cmdobj, fault);
+	adreno_print_hang_state(device);
 
 	if (!(drawobj->context->flags & KGSL_CONTEXT_NO_SNAPSHOT))
 		kgsl_device_snapshot(device, drawobj->context, NULL,

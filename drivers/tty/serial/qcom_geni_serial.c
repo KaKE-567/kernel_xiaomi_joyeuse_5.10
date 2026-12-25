@@ -1338,7 +1338,30 @@ static const struct uart_ops qcom_geni_console_pops = {
 	.pm = qcom_geni_serial_pm,
 };
 
+/*
+ * Clock votes of the Bluetooth HAL (4.14 numbers of the vendor driver). The
+ * clocks of this port stay on while it is open, so every vote succeeds.
+ */
+#define GENI_TIOCPMGET	0x544D
+#define GENI_TIOCPMPUT	0x544E
+#define GENI_TIOCPMACT	0x544F
+
+static int qcom_geni_serial_ioctl(struct uart_port *uport, unsigned int cmd,
+				  unsigned long arg)
+{
+	switch (cmd) {
+	case GENI_TIOCPMGET:
+	case GENI_TIOCPMPUT:
+		return 0;
+	case GENI_TIOCPMACT:
+		return 1;
+	default:
+		return -ENOIOCTLCMD;
+	}
+}
+
 static const struct uart_ops qcom_geni_uart_pops = {
+	.ioctl = qcom_geni_serial_ioctl,
 	.tx_empty = qcom_geni_serial_tx_empty,
 	.stop_tx = qcom_geni_serial_stop_tx,
 	.start_tx = qcom_geni_serial_start_tx,

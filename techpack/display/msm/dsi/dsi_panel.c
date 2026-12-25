@@ -352,6 +352,8 @@ static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 }
 
 
+void __weak joyeuse_ts_reset_high(void) {}
+
 static int dsi_panel_power_on(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -368,6 +370,9 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to set pinctrl, rc=%d\n", panel->name, rc);
 		goto error_disable_vregs;
 	}
+
+	/* In-cell FT8756 TDDI: release TP_RESET high BEFORE LCD reset & DSI_CMD_SET_ON */
+	joyeuse_ts_reset_high();
 
 	rc = dsi_panel_reset(panel);
 	if (rc) {
@@ -4837,6 +4842,8 @@ int dsi_panel_post_switch(struct dsi_panel *panel)
 	return rc;
 }
 
+void __weak joyeuse_ts_blank_notify(bool blank) {}
+
 int dsi_panel_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -4871,9 +4878,11 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = true;
+	DSI_INFO("[%s] panel enabled successfully\n", panel->name);
 
 error:
 	mutex_unlock(&panel->panel_lock);
+	joyeuse_ts_blank_notify(false);
 	return rc;
 }
 
@@ -4933,6 +4942,8 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+
+	joyeuse_ts_blank_notify(true);
 
 	mutex_lock(&panel->panel_lock);
 

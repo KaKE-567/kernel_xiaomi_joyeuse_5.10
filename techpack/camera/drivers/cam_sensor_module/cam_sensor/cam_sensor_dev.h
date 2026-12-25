@@ -128,6 +128,7 @@ struct cam_sensor_intr_t {
  * @is_res_info_updated: Indicate if resolution info is updated
  */
 struct cam_sensor_ctrl_t {
+	uint32_t                       operation_mode;
 	char                           device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
 	struct platform_device        *pdev;
 	struct cam_hw_soc_info         soc_info;

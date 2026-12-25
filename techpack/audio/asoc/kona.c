@@ -15,6 +15,8 @@
 #include <linux/input.h>
 #include <linux/of_device.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
+#include <linux/poll.h>
+#include <sound/info.h>
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -7163,6 +7165,19 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(tert_mi2s_tx_hostless),
 	},
+#ifdef CONFIG_SND_SOC_TAS2562_ALGO
+	/* same numbers as on the 4.14 card: the audio HAL opens devices by number */
+	{/* hw:x,33 */
+		.name = "TX4_CDC_DMA Hostless",
+		.stream_name = "TX4_CDC_DMA Hostless",
+		.dynamic = 1,
+		.dpcm_capture = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.ignore_suspend = 1,
+		SND_SOC_DAILINK_REG(tx4_cdcdma_hostless),
+	},
+#endif
 };
 
 static struct snd_soc_dai_link msm_bolero_fe_dai_links[] = {
@@ -7248,6 +7263,31 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.ops = &msm_cdc_dma_be_ops,
 		SND_SOC_DAILINK_REG(tx_cdcdma5_tx),
 	},
+#ifdef CONFIG_SND_SOC_TAS2562_ALGO
+	{/* hw:x,40 */
+		.name = "Tertiary MI2S RX_Hostless",
+		.stream_name = "Tertiary MI2S_RX Hostless Playback",
+		.dynamic = 1,
+		.dpcm_playback = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(tert_mi2s_rx_hostless),
+	},
+	{/* hw:x,41 */
+		.name = "CDC_DMA_2 Hostless",
+		.stream_name = "CDC_DMA_2 Hostless",
+		.dynamic = 1,
+		.dpcm_playback = 1,
+		.dpcm_capture = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(cdc_dma_2_hostless),
+	},
+#else
 	{/* hw:x,40 */
 		.name = MSM_DAILINK_NAME(Compress3),
 		.stream_name = "Compress3",
@@ -7261,6 +7301,7 @@ static struct snd_soc_dai_link msm_common_misc_fe_dai_links[] = {
 		.id = MSM_FRONTEND_DAI_MULTIMEDIA10,
 		SND_SOC_DAILINK_REG(multimedia10),
 	},
+#endif
 };
 
 static struct snd_soc_dai_link msm_common_be_dai_links[] = {
@@ -8612,6 +8653,55 @@ static void msm_i2s_auxpcm_deinit(void)
 	}
 }
 
+/* /proc/asound/card0/state of the 4.14 kernel, the audio HAL polls it */
+static bool kona_card_offline;
+static unsigned long kona_card_changed;
+static DECLARE_WAIT_QUEUE_HEAD(kona_card_wait);
+
+static void kona_card_set_offline(bool offline)
+{
+	WRITE_ONCE(kona_card_offline, offline);
+	smp_wmb();	/* the state is valid before the reader wakes up */
+	xchg(&kona_card_changed, 1);
+	wake_up_interruptible(&kona_card_wait);
+}
+
+static ssize_t kona_card_state_read(struct snd_info_entry *entry,
+		void *file_private_data, struct file *file,
+		char __user *buf, size_t count, loff_t pos)
+{
+	const char *s = READ_ONCE(kona_card_offline) ? "OFFLINE\n" : "ONLINE\n";
+
+	return simple_read_from_buffer(buf, count, &pos, s, strlen(s));
+}
+
+static __poll_t kona_card_state_poll(struct snd_info_entry *entry,
+		void *private_data, struct file *file, poll_table *wait)
+{
+	poll_wait(file, &kona_card_wait, wait);
+	return xchg(&kona_card_changed, 0) ?
+		EPOLLIN | EPOLLPRI | EPOLLRDNORM : 0;
+}
+
+static const struct snd_info_entry_ops kona_card_state_ops = {
+	.read = kona_card_state_read,
+	.poll = kona_card_state_poll,
+};
+
+static void kona_card_state_create(struct snd_card *card)
+{
+	struct snd_info_entry *entry;
+
+	entry = snd_info_create_card_entry(card, "state", card->proc_root);
+	if (!entry)
+		return;
+	entry->size = 16;
+	entry->content = SNDRV_INFO_CONTENT_DATA;
+	entry->c.ops = &kona_card_state_ops;
+	if (snd_info_register(entry))
+		snd_info_free_entry(entry);
+}
+
 static int kona_ssr_enable(struct device *dev, void *data)
 {
 	struct platform_device *pdev = to_platform_device(dev);
@@ -8630,6 +8720,7 @@ static int kona_ssr_enable(struct device *dev, void *data)
 	}
 
 	snd_card_notify_user(SND_CARD_STATUS_ONLINE);
+	kona_card_set_offline(false);
 	dev_dbg(dev, "%s: setting snd_card to ONLINE\n", __func__);
 
 err:
@@ -8648,6 +8739,7 @@ static void kona_ssr_disable(struct device *dev, void *data)
 
 	dev_dbg(dev, "%s: setting snd_card to OFFLINE\n", __func__);
 	snd_card_notify_user(SND_CARD_STATUS_OFFLINE);
+	kona_card_set_offline(true);
 
 	if (!strcmp(card->name, "kona-stub-snd-card")) {
 		/* TODO */
@@ -8771,6 +8863,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 			__func__, ret);
 		goto err;
 	}
+	kona_card_state_create(card->snd_card);
 	dev_info(&pdev->dev, "%s: Sound card %s registered\n",
 		 __func__, card->name);
 

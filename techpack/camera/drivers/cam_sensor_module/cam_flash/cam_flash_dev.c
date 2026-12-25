@@ -502,7 +502,9 @@ static int cam_flash_component_bind(struct device *dev,
 		}
 
 		of_parent = of_get_parent(pdev->dev.of_node);
-		if (of_property_read_u32(of_parent, "cell-index",
+		if (of_property_read_u32(pdev->dev.of_node, "cci-device",
+				&fctrl->cci_num) < 0 &&
+			of_property_read_u32(of_parent, "cell-index",
 				&fctrl->cci_num) < 0)
 		/* Set default master 0 */
 			fctrl->cci_num = CCI_DEVICE_0;

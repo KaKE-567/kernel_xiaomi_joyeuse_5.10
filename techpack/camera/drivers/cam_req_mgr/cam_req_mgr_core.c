@@ -113,6 +113,7 @@ static int __cam_req_mgr_setup_payload(struct cam_req_mgr_core_workq *workq)
 	if (!task_data) {
 		rc = -ENOMEM;
 	} else {
+		workq->payload_allocated = true;
 		for (i = 0; i < workq->task.num_task; i++)
 			workq->task.pool[i].payload = &task_data[i];
 	}
@@ -4910,7 +4911,7 @@ int cam_req_mgr_schedule_request(
 	sched->req_id = sched_req->req_id;
 	sched->sync_mode = sched_req->sync_mode;
 	sched->link_hdl = sched_req->link_hdl;
-	sched->additional_timeout = sched_req->additional_timeout;
+	sched->additional_timeout = 0; /* not in the interface of this HAL */
 	if (session->force_err_recovery == AUTO_RECOVERY) {
 		sched->bubble_enable = sched_req->bubble_enable;
 	} else {
@@ -5288,12 +5289,7 @@ int cam_req_mgr_link_control(struct cam_req_mgr_link_control *control)
 			spin_lock_bh(&link->link_state_spin_lock);
 			link->state = CAM_CRM_LINK_STATE_READY;
 			spin_unlock_bh(&link->link_state_spin_lock);
-			if (control->init_timeout[i])
-				link->skip_init_frame = true;
-			init_timeout = (2 * control->init_timeout[i]);
-			CAM_DBG(CAM_CRM,
-				"Activate link: 0x%x init_timeout: %d ms",
-				link->link_hdl, control->init_timeout[i]);
+			CAM_DBG(CAM_CRM, "Activate link: 0x%x", link->link_hdl);
 			/* Start SOF watchdog timer */
 			rc = crm_timer_init(&link->watchdog,
 				(init_timeout + CAM_REQ_MGR_WATCHDOG_TIMEOUT),

@@ -164,6 +164,7 @@ int cam_ife_notify_safe_lut_scm(bool safe_trigger)
 		case CAM_CPAS_TITAN_170_V100:
 		case CAM_CPAS_TITAN_170_V110:
 		case CAM_CPAS_TITAN_175_V100:
+		case CAM_CPAS_TITAN_150_V110:
 			CAM_ERR(CAM_ISP, "scm call to enable safe failed");
 			rc = -EINVAL;
 			break;
@@ -248,6 +249,7 @@ int cam_ife_notify_safe_lut_scm(bool safe_trigger)
 		case CAM_CPAS_TITAN_170_V100:
 		case CAM_CPAS_TITAN_170_V110:
 		case CAM_CPAS_TITAN_175_V100:
+		case CAM_CPAS_TITAN_150_V110:
 			CAM_ERR(CAM_ISP, "scm call to enable safe failed");
 			rc = -EINVAL;
 			break;

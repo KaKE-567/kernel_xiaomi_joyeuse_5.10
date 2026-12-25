@@ -918,8 +918,13 @@ static const struct adreno_a6xx_core adreno_gpu_core_a615 = {
 static const struct adreno_a6xx_core adreno_gpu_core_a618 = {
 	.base = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A618, 6, 1, 8, ANY_ID),
-		.features = ADRENO_PREEMPTION |
-			ADRENO_CONTENT_PROTECTION | ADRENO_IFPC |
+		/*
+		 * TODO: ADRENO_PREEMPTION. On SM7125 the CP hangs in the very
+		 * first switch to another ringbuffer (build 43): it has loaded
+		 * the write pointer of the new one and gets no further. The 4.14
+		 * driver also sets the counter address in the context record.
+		 */
+		.features = ADRENO_CONTENT_PROTECTION | ADRENO_IFPC |
 			ADRENO_IOCOHERENT,
 		.gpudev = &adreno_a630_gpudev.base,
 		.perfcounters = &adreno_a6xx_legacy_perfcounters,

@@ -656,11 +656,10 @@ static int cam_mem_mgr_get_dma_heaps(void)
 
 	tbl.secure_display_heap = dma_heap_find("qcom,display");
 	if (IS_ERR_OR_NULL(tbl.secure_display_heap)) {
-		rc = PTR_ERR(tbl.secure_display_heap);
-		CAM_ERR(CAM_MEM, "qcom,display heap not found, rc=%d",
-			rc);
+		/* only for protected buffers, this phone has no such heap */
+		CAM_DBG(CAM_MEM, "qcom,display heap not found, err=%d",
+			PTR_ERR(tbl.secure_display_heap));
 		tbl.secure_display_heap = NULL;
-		goto put_heaps;
 	}
 
 	tbl.camera_heap = dma_heap_find("qcom,camera");
@@ -673,8 +672,8 @@ static int cam_mem_mgr_get_dma_heaps(void)
 
 	tbl.secure_pixel_heap = dma_heap_find("qcom,secure-pixel");
 	if (IS_ERR_OR_NULL(tbl.secure_pixel_heap)) {
-		rc = PTR_ERR(tbl.secure_pixel_heap);
-		CAM_ERR(CAM_MEM, "qcom,secure-pixel heap not found, rc=%d", rc);
+		CAM_DBG(CAM_MEM, "qcom,secure-pixel heap not found, err=%d",
+			PTR_ERR(tbl.secure_pixel_heap));
 		tbl.secure_pixel_heap = NULL;
 	}
 

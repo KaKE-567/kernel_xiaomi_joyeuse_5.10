@@ -16,6 +16,7 @@
 #include "cam_cpas_soc.h"
 #include "cpastop100.h"
 #include "cpastop_v150_100.h"
+#include "cpastop_v150_110.h"
 #include "cpastop_v170_200.h"
 #include "cpastop_v170_110.h"
 #include "cpastop_v175_100.h"
@@ -65,7 +66,7 @@ static const uint32_t cam_cpas_hw_version_map
 	{
 		CAM_CPAS_TITAN_150_V100,
 		0,
-		0,
+		CAM_CPAS_TITAN_150_V110,
 		0,
 		0,
 		0,
@@ -365,14 +366,20 @@ static int cam_cpastop_get_hw_info(struct cam_hw_info *cpas_hw,
 	soc_info->hw_version = CAM_CPAS_TITAN_NONE;
 	rc = cam_cpas_translate_camera_cpas_version_id(cam_version,
 		cpas_version, &cam_version_id, &cpas_version_id);
-	if (rc) {
+	if (!rc)
+		soc_info->hw_version = cam_cpas_hw_version_map
+			[cam_version_id][cpas_version_id];
+
+	/* the device tree knows the chip when the registers are not in the table */
+	if (soc_info->hw_version == CAM_CPAS_TITAN_NONE &&
+	    of_property_read_u32(soc_info->dev->of_node, "qcom,cpas-hw-ver",
+				 &soc_info->hw_version)) {
 		CAM_ERR(CAM_CPAS, "Invalid Version, Camera: 0x%x CPAS: 0x%x",
 			cam_version, cpas_version);
 		return -EINVAL;
 	}
-
-	soc_info->hw_version =
-		cam_cpas_hw_version_map[cam_version_id][cpas_version_id];
+	CAM_INFO(CAM_CPAS, "camera 0x%x cpas 0x%x, using version 0x%x",
+		cam_version, cpas_version, soc_info->hw_version);
 	CAM_DBG(CAM_CPAS, "CPAS HW VERSION %x", soc_info->hw_version);
 
 	return 0;
@@ -1120,6 +1127,9 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 		break;
 	case CAM_CPAS_TITAN_150_V100:
 		camnoc_info = &cam150_cpas100_camnoc_info;
+		break;
+	case CAM_CPAS_TITAN_150_V110:
+		camnoc_info = &cam150_cpas110_camnoc_info;
 		break;
 	case CAM_CPAS_TITAN_480_V100:
 		camnoc_info = &cam480_cpas100_camnoc_info;

@@ -605,6 +605,10 @@ static int wled_update_status(struct backlight_device *bl)
 		}
 	}
 
+	if (!!brightness != wled->prev_state)
+		pr_info("wled: state %d -> %d (brightness=%u)\n",
+			wled->prev_state, !!brightness, brightness);
+
 	wled->prev_state = !!brightness;
 
 	if (is_wled4(wled)) {

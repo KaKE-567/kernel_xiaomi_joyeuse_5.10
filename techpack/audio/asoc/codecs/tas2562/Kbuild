@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# TI TAS2562 speaker amplifier with the smart amplifier interface in the DSP
+AUDIO_ROOT := $(srctree)/techpack/audio
+
+ccflags-y += -include $(AUDIO_ROOT)/config/atollautoconf.h
+ccflags-y += -DCONFIG_TAS2562_REGMAP -DCONFIG_TAS2562_CODEC
+ccflags-y += -I$(AUDIO_ROOT)/include/uapi/audio -I$(AUDIO_ROOT)/include
+ccflags-y += -Wno-error -Wno-strict-prototypes
+
+obj-$(CONFIG_SND_SOC_TAS2562_ALGO) += tas2562_dlkm.o
+tas2562_dlkm-y := tas2562-codec.o tas2562-regmap.o tas25xx-algo.o tas25xx-calib.o

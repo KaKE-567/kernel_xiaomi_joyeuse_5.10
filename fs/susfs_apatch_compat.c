@@ -12,6 +12,8 @@
 #include <linux/kernel.h>
 #include <linux/sched.h>
 #include <linux/sched/task.h>
+#include <linux/security.h>
+#include <linux/string.h>
 #include <linux/susfs.h>
 #include <linux/types.h>
 #include <linux/uaccess.h>
@@ -41,9 +43,41 @@ void initialize_fake_status(void)
 {
 }
 
+/*
+ * True only for processes of the root manager: APatch runs its daemon and every
+ * "su" session in u:r:magisk:s0, KernelSU in u:r:ksu:s0 or u:r:su:s0. uid 0
+ * alone is not enough: init, vold and apexd are uid 0 too, and everything they
+ * mount (/proc, /sys, /dev, /data) would be hidden from the applications.
+ */
 bool susfs_is_current_ksu_domain(void)
 {
-	return current_uid().val == 0 && !test_thread_flag(TIF_PROC_NO_SU);
+	static const char * const domain[] = { "u:r:magisk:", "u:r:ksu:", "u:r:su:" };
+	bool match = false;
+	char *ctx;
+	u32 sid, len;
+	int i;
+
+	if (current_uid().val != 0 || test_thread_flag(TIF_PROC_NO_SU))
+		return false;
+
+	/* SuSFS does its own work in kernel threads; pid 1 only mounts the root */
+	if (current->flags & PF_KTHREAD)
+		return system_state == SYSTEM_RUNNING && !is_global_init(current);
+
+	security_task_getsecid(current, &sid);
+	if (!sid)
+		return false;
+	if (sid == READ_ONCE(susfs_ksu_sid))
+		return true;
+	if (security_secid_to_secctx(sid, &ctx, &len))
+		return false;
+	for (i = 0; i < ARRAY_SIZE(domain) && !match; i++)
+		match = len > strlen(domain[i]) &&
+			!strncmp(ctx, domain[i], strlen(domain[i]));
+	security_release_secctx(ctx, len);
+	if (match)
+		WRITE_ONCE(susfs_ksu_sid, sid);
+	return match;
 }
 
 void setup_selinux(const char *domain, struct cred *cred)

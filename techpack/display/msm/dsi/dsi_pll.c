@@ -259,7 +259,14 @@ int dsi_pll_init(struct platform_device *pdev, struct dsi_pll_resource **pll)
 
 	label = of_get_property(pdev->dev.of_node, "pll-label", NULL);
 	if (!label) {
-		DSI_PLL_ERR(pll_res, "DSI pll label not specified\n");
+		/*
+		 * This driver only knows the 5nm PLL, which is also the value
+		 * of a zeroed revision. Without a label the PLL belongs to a
+		 * separate clock driver (10nm: mdss-dsi-pll-10nm.c) and is
+		 * switched by the clock framework together with its clocks.
+		 */
+		pll_res->pll_revision = DSI_PLL_10NM;
+		DSI_PLL_INFO(pll_res, "PLL is handled by the clock driver\n");
 		return 0;
 	}
 

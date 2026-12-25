@@ -440,7 +440,7 @@ static int32_t cam_eeprom_parse_memory_map(
 	struct cam_cmd_unconditional_wait *i2c_uncond_wait = NULL;
 	size_t                             validate_size = 0;
 
-	generic_op_code = cmm_hdr->fifth_byte;
+	generic_op_code = cmm_hdr->third_byte;
 
 	if (cmm_hdr->cmd_type == CAMERA_SENSOR_CMD_TYPE_I2C_RNDM_WR)
 		validate_size = sizeof(struct cam_cmd_i2c_random_wr);
@@ -799,7 +799,7 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 				goto end;
 			}
 			cmm_hdr = (struct common_header *)cmd_buf;
-			generic_op_code = cmm_hdr->fifth_byte;
+			generic_op_code = cmm_hdr->third_byte;
 
 			switch (cmm_hdr->cmd_type) {
 			case CAMERA_SENSOR_CMD_TYPE_I2C_INFO:

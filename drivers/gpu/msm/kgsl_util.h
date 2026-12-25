@@ -7,6 +7,10 @@
 #ifndef _KGSL_UTIL_H_
 #define _KGSL_UTIL_H_
 
+#include <linux/kernel.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
+
 #define KGSL_DRIVER "kgsl_driver"
 #define KGSL_ADRENO_DEVICE "kgsl_adreno_device"
 #define KGSL_A6XX_DEVICE "kgsl_a6xx_device"
@@ -187,5 +191,23 @@ void kgsl_qcom_va_md_register(struct kgsl_device *device);
  * @device: Pointer to kgsl device
  */
 void kgsl_qcom_va_md_unregister(struct kgsl_device *device);
+
+/*
+ * The Adreno library of this vendor passes structures that are larger than the
+ * kernel's and leaves garbage behind them. The 4.14 driver ignored that part,
+ * copy_struct_from_user() refuses the whole command (seen as EFAULT, after
+ * which SurfaceFlinger waits for ever for a frame that was never submitted).
+ */
+static inline int kgsl_copy_struct_from_user(void *dst, size_t ksize,
+		const void __user *src, size_t usize)
+{
+	size_t size = min(ksize, usize);
+
+	if (!size)
+		return -EINVAL;
+	if (size < ksize)
+		memset(dst + size, 0, ksize - size);
+	return copy_from_user(dst, src, size) ? -EFAULT : 0;
+}
 
 #endif

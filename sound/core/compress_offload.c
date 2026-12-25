@@ -32,6 +32,7 @@
 #include <sound/compress_params.h>
 #include <sound/compress_offload.h>
 #include <sound/compress_driver.h>
+#include "compress_abi414.h"
 
 #ifndef __GENKSYMS__
 #include <trace/hooks/snd_compr.h>
@@ -230,7 +231,8 @@ static inline size_t snd_compr_get_avail(struct snd_compr_stream *stream)
 static int
 snd_compr_ioctl_avail(struct snd_compr_stream *stream, unsigned long arg)
 {
-	struct snd_compr_avail ioctl_avail;
+	struct snd_compr_avail ioctl_avail = {0};
+	struct snd_compr_avail_414 avail_414;
 	size_t avail;
 
 	avail = snd_compr_calc_avail(stream, &ioctl_avail);
@@ -245,8 +247,9 @@ snd_compr_ioctl_avail(struct snd_compr_stream *stream, unsigned long arg)
 		break;
 	}
 
-	if (copy_to_user((__u64 __user *)arg,
-				&ioctl_avail, sizeof(ioctl_avail)))
+	avail_414.avail = ioctl_avail.avail;
+	snd_compr_tstamp_to_414(&avail_414.tstamp, &ioctl_avail.tstamp);
+	if (copy_to_user((__u64 __user *)arg, &avail_414, sizeof(avail_414)))
 		return -EFAULT;
 	return 0;
 }
@@ -600,7 +603,7 @@ snd_compr_set_params(struct snd_compr_stream *stream, unsigned long arg)
 		 * we should allow parameter change only when stream has been
 		 * opened not in other cases
 		 */
-		params = memdup_user((void __user *)arg, sizeof(*params));
+		params = snd_compr_params_from_414((void __user *)arg);
 		if (IS_ERR(params))
 			return PTR_ERR(params);
 
@@ -700,12 +703,15 @@ static inline int
 snd_compr_tstamp(struct snd_compr_stream *stream, unsigned long arg)
 {
 	struct snd_compr_tstamp tstamp = {0};
+	struct snd_compr_tstamp_414 tstamp_414;
 	int ret;
 
 	ret = snd_compr_update_tstamp(stream, &tstamp);
-	if (ret == 0)
-		ret = copy_to_user((struct snd_compr_tstamp __user *)arg,
-			&tstamp, sizeof(tstamp)) ? -EFAULT : 0;
+	if (ret == 0) {
+		snd_compr_tstamp_to_414(&tstamp_414, &tstamp);
+		ret = copy_to_user((void __user *)arg,
+			&tstamp_414, sizeof(tstamp_414)) ? -EFAULT : 0;
+	}
 	return ret;
 }
 

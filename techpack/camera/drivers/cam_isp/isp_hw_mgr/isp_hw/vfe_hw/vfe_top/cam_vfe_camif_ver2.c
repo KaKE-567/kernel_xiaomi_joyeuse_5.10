@@ -416,6 +416,7 @@ static int cam_vfe_camif_resource_start(
 	switch (soc_private->cpas_version) {
 	case CAM_CPAS_TITAN_170_V100:
 	case CAM_CPAS_TITAN_170_V110:
+	case CAM_CPAS_TITAN_150_V110:
 	case CAM_CPAS_TITAN_170_V120:
 	case CAM_CPAS_TITAN_170_V200:
 		cam_io_w_mb(rsrc_data->reg_data->epoch_line_cfg,

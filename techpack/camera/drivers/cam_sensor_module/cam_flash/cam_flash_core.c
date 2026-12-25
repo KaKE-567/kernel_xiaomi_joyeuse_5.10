@@ -1734,20 +1734,6 @@ int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 				"FLASH_CMD_TYPE op:%d, req:%lld",
 				flash_data->opcode, csl_packet->header.request_id);
 
-			if (flash_data->opcode ==
-				CAMERA_SENSOR_FLASH_OP_FIREDURATION) {
-				/* Active time for the preflash */
-				flash_data->flash_active_time_ms =
-				(flash_operation_info->time_on_duration_ns)
-					/ 1000000;
-				flash_data->flash_on_wait_time_ms =
-				(flash_operation_info->led_on_wait_time_ns)
-					/ 1000000;
-				CAM_DBG(CAM_FLASH,
-					"PRECISE FLASH: active wait tme:%llu duration: %llu",
-					flash_data->flash_on_wait_time_ms,
-					flash_data->flash_active_time_ms);
-			}
 		}
 		break;
 		default:

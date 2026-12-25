@@ -1088,6 +1088,36 @@ static int dsi_pll_enable(struct dsi_pll_vco_clk *vco)
 			rsc->slave->cached_cfg1 |= 0x3;
 	}
 
+	/*
+	 * After a DSI PHY SW reset, PHY_CMN_CLK_CFG0 resets to 0.
+	 * bit_clk_get_div()/pixel_clk_get_div() report 0 as divider-1 (CCF 0),
+	 * so regmap_update_bits() can skip writing 1 when the target divider
+	 * is 1, leaving a 0 nibble (disabled divider) in hardware.
+	 */
+	{
+		u32 cfg0 = MDSS_PLL_REG_R(rsc->phy_base, PHY_CMN_CLK_CFG0);
+		u32 fixed = cfg0;
+
+		if ((fixed & 0x0F) == 0)
+			fixed |= 0x01;
+		if ((fixed & 0xF0) == 0)
+			fixed |= 0x10;
+		if (fixed != cfg0)
+			MDSS_PLL_REG_W(rsc->phy_base, PHY_CMN_CLK_CFG0, fixed);
+		if (rsc->slave) {
+			cfg0 = MDSS_PLL_REG_R(rsc->slave->phy_base,
+					      PHY_CMN_CLK_CFG0);
+			fixed = cfg0;
+			if ((fixed & 0x0F) == 0)
+				fixed |= 0x01;
+			if ((fixed & 0xF0) == 0)
+				fixed |= 0x10;
+			if (fixed != cfg0)
+				MDSS_PLL_REG_W(rsc->slave->phy_base,
+					       PHY_CMN_CLK_CFG0, fixed);
+		}
+	}
+
 	phy_reg_update_bits_sub(rsc, PHY_CMN_CLK_CFG1, 0x03, rsc->cached_cfg1);
 	if (rsc->slave)
 		phy_reg_update_bits_sub(rsc->slave, PHY_CMN_CLK_CFG1,
@@ -1251,7 +1281,7 @@ static int vco_10nm_prepare(struct clk_hw *hw)
 
 	if ((pll->vco_cached_rate != 0) &&
 	    (pll->vco_cached_rate == clk_hw_get_rate(hw))) {
-		rc = hw->init->ops->set_rate(hw, pll->vco_cached_rate,
+		rc = vco_10nm_set_rate(hw, pll->vco_cached_rate,
 				pll->vco_cached_rate);
 		if (rc) {
 			pr_err("pll(%d) set_rate failed, rc=%d\n",

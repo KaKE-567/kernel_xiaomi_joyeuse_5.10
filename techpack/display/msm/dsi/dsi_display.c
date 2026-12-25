@@ -691,7 +691,10 @@ static void dsi_display_set_cmd_tx_ctrl_flags(struct dsi_display *display,
 		 *    tx is used.
 		 */
 		flags = DSI_CTRL_CMD_FETCH_MEMORY;
-		if (ctrl->ctrl->secure_mode) {
+		if (ctrl->ctrl->secure_mode ||
+		    (display->ctrl_count == 1 && !msg->rx_len &&
+		     !(msg->flags & MIPI_DSI_MSG_BATCH_COMMAND) &&
+		     (msg->tx_len + 4) <= DSI_CTRL_MAX_CMD_FIFO_STORE_SIZE)) {
 			flags &= ~DSI_CTRL_CMD_FETCH_MEMORY;
 			flags |= DSI_CTRL_CMD_FIFO_STORE;
 		} else if (msg->tx_len > DSI_EMBEDDED_MODE_DMA_MAX_SIZE_BYTES) {

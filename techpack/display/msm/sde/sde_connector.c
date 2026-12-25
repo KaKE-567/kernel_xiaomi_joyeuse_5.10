@@ -3135,7 +3135,8 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 		0x0, 0, MAX_BL_SCALE_LEVEL, MAX_BL_SCALE_LEVEL,
 		CONNECTOR_PROP_BL_SCALE);
 
-	msm_property_install_range(&c_conn->property_info, "sv_bl_scale",
+	/* The vendor HAL of 4.14 only knows the old name of this property */
+	msm_property_install_range(&c_conn->property_info, "ad_bl_scale",
 		0x0, 0, U32_MAX, MAX_SV_BL_SCALE_LEVEL,
 		CONNECTOR_PROP_SV_BL_SCALE);
 

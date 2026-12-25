@@ -206,6 +206,9 @@ static struct qcom_smmu *to_qcom_smmu(struct arm_smmu_device *smmu)
 static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
 	{ .compatible = "qcom,adreno" },
 	{ .compatible = "qcom,adreno-gmu" },
+	/* KGSL attaches its own domains, a default one must not come first */
+	{ .compatible = "qcom,gpu-gmu" },
+	{ .compatible = "qcom,smmu-kgsl-cb" },
 	{ .compatible = "qcom,mdp4" },
 	{ .compatible = "qcom,mdss" },
 	{ .compatible = "qcom,sc7180-mdss" },

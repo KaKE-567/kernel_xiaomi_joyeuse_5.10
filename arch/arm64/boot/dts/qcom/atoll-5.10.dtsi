@@ -169,12 +169,16 @@
 
 		cont_splash_memory: cont_splash_region@9c000000 {
 			reg = <0x0 0x9c000000 0x0 0x01700000>;
-			no-map;
+			label = "cont_splash_region";
 		};
 
+		/*
+		 * Not no-map: the PLL driver gives these pages back to the
+		 * kernel, which then needs them in its linear mapping.
+		 */
 		dfps_data_memory: dfps_data_region@9d700000 {
 			reg = <0x0 0x9d700000 0x0 0x00100000>;
-			no-map;
+			label = "dfps_data_region";
 		};
 
 		ramoops_mem: ramoops@9d800000 {
@@ -1875,6 +1879,12 @@
 					       "gpio55", "gpio56";
 					function = "qup15";
 				};
+				pinconf {
+					pins = "gpio53", "gpio54",
+					       "gpio55", "gpio56";
+					drive-strength = <6>;
+					bias-disable;
+				};
 			};
 
 			qup_uart0_default: qup-uart0-default {
@@ -2202,7 +2212,8 @@
 		};
 
 		adreno_smmu: iommu@5040000 {
-			compatible = "qcom,sc7180-smmu-v2", "qcom,smmu-v2";
+			compatible = "qcom,sc7180-smmu-v2", "qcom,adreno-smmu",
+				     "qcom,smmu-v2";
 			reg = <0 0x05040000 0 0x10000>;
 			#iommu-cells = <1>;
 			#global-interrupts = <2>;
@@ -3297,7 +3308,8 @@
 			#power-domain-cells = <1>;
 		};
 
-		spmi_bus: spmi@c440000 {
+		/* The ROM labels sysfs files by path: keep the stock node name */
+		spmi_bus: qcom,spmi@c440000 {
 			compatible = "qcom,spmi-pmic-arb";
 			reg = <0 0x0c440000 0 0x1100>,
 			      <0 0x0c600000 0 0x2000000>,
@@ -3319,6 +3331,7 @@
 		apps_smmu: iommu@15000000 {
 			compatible = "qcom,sc7180-smmu-500", "arm,mmu-500";
 			reg = <0 0x15000000 0 0x100000>;
+			qcom,handoff-smrs = <0x800 0x2>;
 			#iommu-cells = <2>;
 			#global-interrupts = <1>;
 			interrupts = <GIC_SPI 65 IRQ_TYPE_LEVEL_HIGH>,
@@ -3598,7 +3611,7 @@
 			#freq-domain-cells = <1>;
 		};
 
-		wifi: wifi@18800000 {
+		wifi: qcom,icnss@18800000 {
 			compatible = "qcom,wcn3990-wifi";
 			reg = <0 0x18800000 0 0x800000>;
 			reg-names = "membase";

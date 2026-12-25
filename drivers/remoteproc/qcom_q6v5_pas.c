@@ -66,6 +66,7 @@ struct adsp_data {
 	unsigned int smem_host_id;
 	const char *qmp_name;
 	int ssctl_id;
+	bool recovery;	/* a failed start or a crash is not a kernel panic */
 };
 
 struct qcom_adsp {
@@ -397,9 +398,13 @@ static int adsp_start(struct rproc *rproc)
 	scm_pas_enable_bw();
 	trace_rproc_qcom_event(dev_name(adsp->dev), "Q6_auth_reset", "enter");
 	ret = qcom_scm_pas_auth_and_reset(adsp->pas_id);
-	if (ret)
+	if (ret && rproc->recovery_disabled)
 		panic("Panicking, auth and reset failed for remoteproc %s\n", rproc->name);
 	scm_pas_disable_bw();
+	if (ret) {
+		dev_err(adsp->dev, "auth and reset failed: %d\n", ret);
+		goto disable_regs;
+	}
 	trace_rproc_qcom_event(dev_name(adsp->dev), "Q6_auth_reset", "exit");
 
 	if (!timeout_disabled) {
@@ -408,6 +413,7 @@ static int adsp_start(struct rproc *rproc)
 			panic("Panicking, remoteproc %s failed to bootup.\n", adsp->rproc->name);
 		} else if (ret == -ETIMEDOUT) {
 			dev_err(adsp->dev, "start timed out\n");
+			qcom_scm_pas_shutdown(adsp->pas_id);
 			goto disable_regs;
 		}
 	}
@@ -466,7 +472,7 @@ static int adsp_stop(struct rproc *rproc)
 		ret = qcom_scm_pas_shutdown_retry(adsp->pas_id);
 	else
 		ret = qcom_scm_pas_shutdown(adsp->pas_id);
-	if (ret)
+	if (ret && rproc->recovery_disabled)
 		panic("Panicking, remoteproc %s failed to shutdown.\n", rproc->name);
 
 	scm_pas_disable_bw();
@@ -755,7 +761,7 @@ static int adsp_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
-	rproc->recovery_disabled = true;
+	rproc->recovery_disabled = !desc->recovery;
 	rproc->auto_boot = desc->auto_boot;
 	if (desc->uses_elf64)
 		rproc_coredump_set_elf_info(rproc, ELFCLASS64, EM_NONE);
@@ -1427,7 +1433,62 @@ static const struct adsp_data neo_wpss_resource = {
 	.ssctl_id = 0x19,
 };
 
+/* SM7125: the rails and SMEM items of the stock 4.14 device tree. init starts them. */
+static const struct adsp_data atoll_adsp_resource = {
+	.crash_reason_smem = 423,
+	.firmware_name = "adsp.mdt",
+	.pas_id = 1,
+	.auto_boot = false,
+	.proxy_pd_names = (char*[]){
+		"lcx",
+		"lmx",
+		NULL
+	},
+	.qmp_name = "adsp",
+	.ssr_name = "lpass",
+	.sysmon_name = "adsp",
+	.ssctl_id = 0x14,
+	.recovery = true,
+};
+
+static const struct adsp_data atoll_cdsp_resource = {
+	.crash_reason_smem = 601,
+	.firmware_name = "cdsp.mdt",
+	.pas_id = 18,
+	.auto_boot = false,
+	.proxy_pd_names = (char*[]){
+		"cx",
+		"mx",
+		NULL
+	},
+	.qmp_name = "cdsp",
+	.ssr_name = "cdsp",
+	.sysmon_name = "cdsp",
+	.ssctl_id = 0x17,
+	.recovery = true,
+};
+
+static const struct adsp_data atoll_mpss_resource = {
+	.crash_reason_smem = 421,
+	.firmware_name = "modem.mdt",
+	.pas_id = 4,
+	.auto_boot = false,
+	.proxy_pd_names = (char*[]){
+		"cx",
+		"mss",
+		NULL
+	},
+	.qmp_name = "modem",
+	.ssr_name = "mpss",
+	.sysmon_name = "modem",
+	.ssctl_id = 0x12,
+	.recovery = true,
+};
+
 static const struct of_device_id adsp_of_match[] = {
+	{ .compatible = "qcom,atoll-adsp-pas", .data = &atoll_adsp_resource},
+	{ .compatible = "qcom,atoll-cdsp-pas", .data = &atoll_cdsp_resource},
+	{ .compatible = "qcom,atoll-mpss-pas", .data = &atoll_mpss_resource},
 	{ .compatible = "qcom,msm8974-adsp-pil", .data = &adsp_resource_init},
 	{ .compatible = "qcom,msm8996-adsp-pil", .data = &adsp_resource_init},
 	{ .compatible = "qcom,msm8996-slpi-pil", .data = &slpi_resource_init},

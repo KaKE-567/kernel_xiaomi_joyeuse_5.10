@@ -324,8 +324,12 @@ void cam_req_mgr_workq_destroy(struct cam_req_mgr_core_workq **crm_workq)
 			destroy_workqueue(job);
 			WORKQ_ACQUIRE_LOCK(workq, flags);
 		}
-		/* Destroy workq payload data */
-		kfree(workq->task.pool[0].payload);
+		/*
+		 * Only the request manager allocates its payloads. Those of
+		 * ICP, JPEG and LRME are arrays inside of other objects.
+		 */
+		if (workq->payload_allocated)
+			kfree(workq->task.pool[0].payload);
 		workq->task.pool[0].payload = NULL;
 		kfree(workq->task.pool);
 

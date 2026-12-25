@@ -45,6 +45,7 @@
 #include "sde_kms.h"
 #include "sde_core_irq.h"
 #include "sde_formats.h"
+#include "sde_hw_intf.h"
 #include "sde_hw_vbif.h"
 #include "sde_vbif.h"
 #include "sde_encoder.h"
@@ -1145,6 +1146,17 @@ int sde_kms_vm_trusted_prepare_commit(struct sde_kms *sde_kms,
 	return 0;
 }
 
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+/* Name the steps of the first commits, so that a hang can be located */
+#define sde_kms_boot_step(_step) do { \
+	static atomic_t _left = ATOMIC_INIT(4); \
+	if (atomic_dec_if_positive(&_left) >= 0) \
+		pr_info("sde commit step: %s\n", _step); \
+} while (0)
+#else
+#define sde_kms_boot_step(_step) do { } while (0)
+#endif
+
 static void sde_kms_prepare_commit(struct msm_kms *kms,
 		struct drm_atomic_state *state)
 {
@@ -1167,6 +1179,7 @@ static void sde_kms_prepare_commit(struct msm_kms *kms,
 	priv = dev->dev_private;
 
 	SDE_ATRACE_BEGIN("prepare_commit");
+	sde_kms_boot_step("prepare");
 	rc = pm_runtime_get_sync(sde_kms->dev->dev);
 	if (rc < 0) {
 		SDE_ERROR("failed to enable power resources %d\n", rc);
@@ -1228,6 +1241,7 @@ static void sde_kms_commit(struct msm_kms *kms,
 	}
 
 	SDE_ATRACE_BEGIN("sde_kms_commit");
+	sde_kms_boot_step("kickoff");
 	for_each_old_crtc_in_state(old_state, crtc, old_crtc_state, i) {
 		if (crtc->state->active) {
 			SDE_EVT32(DRMID(crtc), old_state);
@@ -1509,6 +1523,7 @@ static void sde_kms_complete_commit(struct msm_kms *kms,
 	if (!sde_kms->dev || !sde_kms->dev->dev_private)
 		return;
 	priv = sde_kms->dev->dev_private;
+	sde_kms_boot_step("complete");
 
 	if (!sde_kms_power_resource_is_enabled(sde_kms->dev)) {
 		SDE_ERROR("power resource is not enabled\n");
@@ -1576,6 +1591,7 @@ static void sde_kms_wait_for_commit_done(struct msm_kms *kms,
 	}
 
 	dev = crtc->dev;
+	sde_kms_boot_step("wait");
 
 	if (!crtc->state->enable) {
 		SDE_DEBUG("[crtc:%d] not enable\n", crtc->base.id);
@@ -4671,6 +4687,40 @@ static int _sde_kms_get_demura_plane_data(struct sde_splash_data *data)
 	return ret;
 }
 
+/*
+ * The bootloader leaves the video mode panel scanning out. Removing clocks and
+ * GDSC underneath an active fetch can strand its reads in the NoC, so without a
+ * splash handoff stop the timing engines before the buffer is unmapped and the
+ * MDSS is powered down for the first time.
+ */
+static void _sde_kms_stop_boot_scanout(struct sde_kms *sde_kms)
+{
+	struct sde_rm_hw_iter iter;
+	struct intf_status st;
+	bool stopped = false;
+
+	sde_rm_init_hw_iter(&iter, 0, SDE_HW_BLK_INTF);
+	while (sde_rm_get_hw(&sde_kms->rm, &iter)) {
+		struct sde_hw_intf *intf = (struct sde_hw_intf *)iter.hw;
+
+		if (!intf || !intf->ops.get_status || !intf->ops.enable_timing)
+			continue;
+		memset(&st, 0, sizeof(st));
+		intf->ops.get_status(intf, &st);
+		DRM_INFO("boot scanout: intf%d en=%d frame=%u line=%u\n",
+				intf->idx - INTF_0, st.is_en, st.frame_count,
+				st.line_count);
+		if (!st.is_en)
+			continue;
+		intf->ops.enable_timing(intf, 0);
+		stopped = true;
+	}
+
+	/* The disable takes effect at the end of the frame, 60 Hz panel */
+	if (stopped)
+		msleep(50);
+}
+
 static int _sde_kms_get_splash_data(struct sde_splash_data *data)
 {
 	int i = 0;
@@ -4696,7 +4746,13 @@ static int _sde_kms_get_splash_data(struct sde_splash_data *data)
 
 	node = of_find_node_by_name(parent, node_name);
 	if (!node) {
-		SDE_DEBUG("failed to find node %s\n", node_name);
+		/* name used by 4.14 era device trees and bootloaders */
+		node_name = "cont_splash_region";
+		parent = of_find_node_by_path("/reserved-memory");
+		node = of_find_node_by_name(parent, node_name);
+	}
+	if (!node) {
+		SDE_ERROR("no splash region in reserved-memory\n");
 		return -EINVAL;
 	}
 
@@ -4952,9 +5008,11 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 			 * free splash region on resource init failure and
 			 * cont-splash disabled case
 			 */
-			if (!display->cont_splash_enabled || ret)
+			if (!display->cont_splash_enabled || ret) {
+				_sde_kms_stop_boot_scanout(sde_kms);
 				_sde_kms_free_splash_display_data(
 						sde_kms, display);
+			}
 		}
 	}
 
@@ -5177,8 +5235,11 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 			sde_kms_handle_power_event, sde_kms, "kms");
 
 	if (sde_kms->splash_data.num_splash_displays) {
-		SDE_DEBUG("Skipping MDP Resources disable\n");
+		DRM_INFO("boot splash is active, keeping MDSS powered\n");
 	} else {
+		DRM_INFO("no splash handoff (regions=%u)\n",
+				sde_kms->splash_data.num_splash_regions);
+		_sde_kms_stop_boot_scanout(sde_kms);
 		for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++)
 			sde_power_data_bus_set_quota(&priv->phandle, i,
 				SDE_POWER_HANDLE_ENABLE_BUS_AB_QUOTA,

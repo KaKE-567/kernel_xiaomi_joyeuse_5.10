@@ -551,6 +551,26 @@ fw_get_filesystem_firmware(struct device *device, struct fw_priv *fw_priv,
 							       file_size_ptr,
 							       READING_FIRMWARE);
 			revert_creds(old_cred);
+			if (rc == -EACCES) {
+				/*
+				 * /vendor/firmware_mnt belongs to user system
+				 * and the policy gives the kernel no
+				 * CAP_DAC_OVERRIDE: read as the owner.
+				 */
+				struct cred *owner = prepare_kernel_cred(NULL);
+
+				if (owner) {
+					owner->fsuid = KUIDT_INIT(1000);
+					owner->fsgid = KGIDT_INIT(1000);
+					old_cred = override_creds(owner);
+					rc = kernel_read_file_from_path_initns(path,
+							fw_priv->offset, &buffer,
+							msize, file_size_ptr,
+							READING_FIRMWARE);
+					revert_creds(old_cred);
+					put_cred(owner);
+				}
+			}
 		}
 		if (rc < 0) {
 			if (rc != -ENOENT)

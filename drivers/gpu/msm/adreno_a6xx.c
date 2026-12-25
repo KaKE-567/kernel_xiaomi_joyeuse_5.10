@@ -1155,14 +1155,17 @@ int a6xx_rb_start(struct adreno_device *adreno_dev)
 	/* Clear the SQE_HALT to start the CP engine */
 	kgsl_regwrite(device, A6XX_CP_SQE_CNTL, 1);
 
+	a6xx_boot_step(adreno_dev, "cp init");
 	ret = a6xx_send_cp_init(adreno_dev, rb);
 	if (ret)
 		return ret;
 
+	a6xx_boot_step(adreno_dev, "zap shader");
 	ret = adreno_zap_shader_load(adreno_dev, a6xx_core->zap_name);
 	if (ret)
 		return ret;
 
+	a6xx_boot_step(adreno_dev, "leave secure mode");
 	/*
 	 * Take the GPU out of secure mode. Try the zap shader if it is loaded,
 	 * otherwise just try to write directly to the secure control register
@@ -1188,6 +1191,7 @@ int a6xx_rb_start(struct adreno_device *adreno_dev)
 		}
 	}
 
+	a6xx_boot_step(adreno_dev, "preemption init");
 	return a6xx_post_start(adreno_dev);
 }
 

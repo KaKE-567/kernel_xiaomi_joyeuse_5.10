@@ -1533,6 +1533,19 @@ static int qcom_llcc_probe(struct platform_device *pdev)
 		llcc_regs = llcc_regs_v2;
 		drv_data->offsets = llcc_offsets_v2;
 		drv_data->num_banks = ARRAY_SIZE(llcc_offsets_v2);
+		/*
+		 * SC7180/ATOLL has a single LLCC bank. Assuming four of them
+		 * programs every slice with a quarter of its real capacity.
+		 */
+		if (of_device_is_compatible(dev->of_node, "qcom,sc7180-llcc")) {
+			u32 status = 0;
+
+			drv_data->num_banks = 1;
+			if (!regmap_read(drv_data->regmap, LLCC_COMMON_STATUS0,
+					 &status))
+				dev_info(dev, "sc7180: 1 bank, hw LB_CNT=%u (status0=0x%x)\n",
+					 status >> 28, status);
+		}
 	}
 
 	cfg = of_device_get_match_data(&pdev->dev);

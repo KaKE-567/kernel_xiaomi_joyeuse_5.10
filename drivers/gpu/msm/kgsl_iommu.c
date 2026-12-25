@@ -8,6 +8,7 @@
 #include <linux/compat.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
+#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/scatterlist.h>
 #include <linux/qcom-iommu-util.h>
@@ -1363,6 +1364,10 @@ static int set_smmu_lpac_aperture(struct kgsl_device *device,
 	if (!test_bit(KGSL_MMU_SMMU_APERTURE, &device->mmu.features))
 		return 0;
 
+	/* Without LPAC this would program a second aperture for bank 0 */
+	if (!context->domain)
+		return 0;
+
 	ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
 	if (ret == -EBUSY)
 		ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
@@ -1686,6 +1691,39 @@ static void kgsl_iommu_configure_gpu_sctlr(struct kgsl_mmu *mmu,
 	KGSL_IOMMU_SET_CTX_REG(ctx, KGSL_IOMMU_CTX_SCTLR, sctlr_val);
 }
 
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+/* State of the GPU SMMU context banks for the report about a GPU hang */
+void kgsl_iommu_print_state(struct kgsl_device *device)
+{
+	struct kgsl_mmu *mmu = &device->mmu;
+	struct kgsl_iommu *iommu = &mmu->iommu;
+	int cb;
+
+	if (mmu->type != KGSL_MMU_TYPE_IOMMU || !iommu->cb0_offset)
+		return;
+
+	kgsl_iommu_enable_clk(mmu);
+	dev_err(device->dev, "hang: smmu gfsr %x gfsynr0 %x user cb %d secure cb %d\n",
+		readl_relaxed(iommu->regbase + 0x48),
+		readl_relaxed(iommu->regbase + 0x50),
+		iommu->user_context.cb_num, iommu->secure_context.cb_num);
+	for (cb = 0; cb < 4; cb++) {
+		void __iomem *b = iommu->regbase + iommu->cb0_offset +
+			cb * iommu->pagesize;
+
+		dev_err(device->dev,
+			"hang: smmu cb%d sctlr %x actlr %x tcr %x ttbr0 %llx ttbr1 %llx ctxidr %x fsr %x far %llx fsynr %x/%x tlbstatus %x\n",
+			cb, readl_relaxed(b), readl_relaxed(b + 0x4),
+			readl_relaxed(b + 0x30), readq_relaxed(b + 0x20),
+			readq_relaxed(b + 0x28), readl_relaxed(b + 0x34),
+			readl_relaxed(b + 0x58), readq_relaxed(b + 0x60),
+			readl_relaxed(b + 0x68), readl_relaxed(b + 0x6c),
+			readl_relaxed(b + 0x7f4));
+	}
+	kgsl_iommu_disable_clk(mmu);
+}
+#endif
+
 static int kgsl_iommu_start(struct kgsl_mmu *mmu)
 {
 	struct kgsl_iommu *iommu = &mmu->iommu;
@@ -1694,11 +1732,20 @@ static int kgsl_iommu_start(struct kgsl_mmu *mmu)
 
 	/* Set the following registers only when the MMU type is QSMMU */
 	if (mmu->subtype != KGSL_IOMMU_SMMU_V500) {
-		/* Enable hazard check from GPU_SMMU_HUM_CFG */
-		writel_relaxed(0x02, iommu->regbase + 0x6800);
+		/*
+		 * GPU_SMMU_HUM_CFG: the stock 4.14 tree of SM7125 sets 0x6,
+		 * which includes the hazard check. It never touches
+		 * GPU_SMMU_DORA_ORDERING on this chip, so leave that alone.
+		 */
+		if (adreno_is_a618(ADRENO_DEVICE(KGSL_MMU_DEVICE(mmu)))) {
+			writel_relaxed(0x06, iommu->regbase + 0x6800);
+		} else {
+			/* Enable hazard check from GPU_SMMU_HUM_CFG */
+			writel_relaxed(0x02, iommu->regbase + 0x6800);
 
-		/* Write to GPU_SMMU_DORA_ORDERING to disable reordering */
-		writel_relaxed(0x01, iommu->regbase + 0x64a0);
+			/* GPU_SMMU_DORA_ORDERING: disable reordering */
+			writel_relaxed(0x01, iommu->regbase + 0x64a0);
+		}
 
 		/* make sure register write committed */
 		wmb();
@@ -2514,7 +2561,7 @@ static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 
 int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 {
-	u32 val[2];
+	struct resource res;
 	int ret, i;
 	struct kgsl_iommu *iommu = KGSL_IOMMU(device);
 	struct kgsl_mmu *mmu = &device->mmu;
@@ -2530,7 +2577,12 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		}
 	}
 
-	ret = of_property_read_u32_array(node, "reg", val, 2);
+	/*
+	 * Not of_property_read_u32_array(): with two address cells that takes
+	 * the upper half for the address, and the first write to a register in
+	 * kgsl_iommu_start() goes to physical address 0x6800 and hangs the bus.
+	 */
+	ret = of_address_to_resource(node, 0, &res);
 	if (ret) {
 		dev_err(&device->pdev->dev,
 			"%pOF: Unable to read KGSL IOMMU register range\n",
@@ -2538,7 +2590,8 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		goto err;
 	}
 
-	iommu->regbase = devm_ioremap(&device->pdev->dev, val[0], val[1]);
+	iommu->regbase = devm_ioremap(&device->pdev->dev, res.start,
+				      resource_size(&res));
 	if (!iommu->regbase) {
 		dev_err(&device->pdev->dev, "Couldn't map IOMMU registers\n");
 		ret = -ENOMEM;

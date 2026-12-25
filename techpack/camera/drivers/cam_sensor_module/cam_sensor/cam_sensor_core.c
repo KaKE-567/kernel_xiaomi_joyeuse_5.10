@@ -468,7 +468,8 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	offset = (uint32_t *)&csl_packet->payload;
 	offset += csl_packet->cmd_buf_offset / 4;
 	cmd_desc = (struct cam_cmd_buf_desc *)(offset);
-	cmd_buf_type = cmd_desc->meta_data;
+	/* the 4.14 HAL knows only I2C commands and does not fill meta_data */
+	cmd_buf_type = CAM_SENSOR_PACKET_I2C_COMMANDS;
 
 	rc = cam_packet_util_validate_cmd_desc(cmd_desc);
 	if (rc) {
@@ -1092,6 +1093,7 @@ void cam_sensor_query_cap(struct cam_sensor_ctrl_t *s_ctrl,
 		s_ctrl->sensordata->subdev_id[SUB_MODULE_LED_FLASH];
 	query_cap->ois_slot_id =
 		s_ctrl->sensordata->subdev_id[SUB_MODULE_OIS];
+	query_cap->ir_led_slot_id = -1;
 	query_cap->slot_info =
 		s_ctrl->soc_info.index;
 }
@@ -1171,11 +1173,13 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 	if (s_ctrl->hw_no_ops)
 		return rc;
 
+	/* as in the 4.14 driver of this device, the types of the HAL are ignored */
 	rc = camera_io_dev_read(
 		&(s_ctrl->io_master_info),
-		slave_info->sensor_id_reg_addr,
-		&chipid, s_ctrl->sensor_probe_addr_type,
-		s_ctrl->sensor_probe_data_type, true);
+		slave_info->sensor_id_reg_addr, &chipid,
+		(slave_info->sensor_id == 0x02e0 || slave_info->sensor_id == 0x8044) ?
+		CAMERA_SENSOR_I2C_TYPE_BYTE : CAMERA_SENSOR_I2C_TYPE_WORD,
+		CAMERA_SENSOR_I2C_TYPE_WORD, true);
 
 	CAM_DBG(CAM_SENSOR, "%s read id: 0x%x expected id 0x%x:",
 		s_ctrl->sensor_name, chipid, slave_info->sensor_id);
@@ -1843,6 +1847,7 @@ free_gpio_intr_deinit_config:
 			goto release_mutex;
 		}
 
+		s_ctrl->operation_mode = sensor_acq_dev.operation_mode;
 		bridge_params.session_hdl = sensor_acq_dev.session_handle;
 		bridge_params.ops = &s_ctrl->bridge_intf.ops;
 		bridge_params.v4l2_sub_dev_flag = 0;
@@ -2193,6 +2198,10 @@ int cam_sensor_publish_dev_info(struct cam_req_mgr_device_info *info)
 		info->m_delay = CAM_MODESWITCH_DELAY_2;
 	}
 	info->trigger = CAM_TRIGGER_POINT_SOF;
+
+	/* face unlock of this device */
+	if (s_ctrl->operation_mode == 0x8006)
+		info->p_delay = 0;
 
 	CAM_DBG(CAM_REQ, "num batched frames %d p_delay is %d",
 		s_ctrl->num_batched_frames, info->p_delay);

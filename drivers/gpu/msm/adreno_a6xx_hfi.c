@@ -211,6 +211,13 @@ static void init_queues(struct adreno_device *adreno_dev)
 		hdr->type = QUEUE_HDR_TYPE(queue[i].idx, queue[i].pri, 0,  0);
 		hdr->status = queue[i].status;
 		hdr->queue_size = HFI_QUEUE_SIZE >> 2; /* convert to dwords */
+		if (adreno_is_a630(adreno_dev) ||
+				adreno_is_a615_family(adreno_dev)) {
+			/* rx/tx watermarks and rx request of HFI v1 */
+			hdr->unused1 = 1;
+			hdr->unused2 = 1;
+			hdr->unused3 = 1;
+		}
 	}
 }
 
@@ -238,11 +245,19 @@ int a6xx_receive_ack_cmd(struct a6xx_gmu_device *gmu, void *rcvd,
 	uint32_t *ack = rcvd;
 	uint32_t hdr = ack[0];
 	uint32_t req_hdr = ack[1];
+	bool match;
 
 	if (ret_cmd == NULL)
 		return -EINVAL;
 
-	if (CMP_HFI_ACK_HDR(ret_cmd->sent_hdr, req_hdr)) {
+	/* HFI v1 firmware is only known to give back the sequence number */
+	if (GMU_VER_MAJOR(gmu->ver.hfi) < 2)
+		match = MSG_HDR_GET_SEQNUM(ret_cmd->sent_hdr) ==
+			MSG_HDR_GET_SEQNUM(req_hdr);
+	else
+		match = CMP_HFI_ACK_HDR(ret_cmd->sent_hdr, req_hdr);
+
+	if (match) {
 		memcpy(&ret_cmd->results, ack, MSG_HDR_GET_SIZE(hdr) << 2);
 		return 0;
 	}
@@ -267,6 +282,12 @@ static int poll_gmu_reg(struct adreno_device *adreno_dev,
 	unsigned long timeout = jiffies + msecs_to_jiffies(timeout_ms);
 	u64 ao_pre_poll, ao_post_poll;
 	bool nmi = false;
+	/*
+	 * Legacy firmware reports a finished boot as 0xBABEFACE in
+	 * A6XX_GMU_CM3_FW_INIT_RESULT and has no reset status in bits [11:9].
+	 */
+	bool legacy = adreno_is_a630(adreno_dev) ||
+		adreno_is_a615_family(adreno_dev);
 
 	ao_pre_poll = a6xx_read_alwayson(adreno_dev);
 
@@ -285,7 +306,7 @@ static int poll_gmu_reg(struct adreno_device *adreno_dev,
 		 * and GMU would wait for recovery.
 		 */
 		gmu_core_regread(device, A6XX_GMU_CM3_FW_INIT_RESULT, &val);
-		if (val & 0xE00) {
+		if (!legacy && (val & 0xE00)) {
 			nmi = true;
 			break;
 		}
@@ -331,10 +352,11 @@ static int a6xx_hfi_send_cmd_wait_inline(struct adreno_device *adreno_dev,
 		HFI_IRQ_MSGQ_MASK, HFI_IRQ_MSGQ_MASK, HFI_RSP_TIMEOUT);
 
 	if (rc) {
-		gmu_core_fault_snapshot(device);
 		dev_err(&gmu->pdev->dev,
 		"Timed out waiting on ack for 0x%8.8x (id %d, sequence %d)\n",
 		cmd[0], MSG_HDR_GET_ID(*cmd), MSG_HDR_GET_SEQNUM(*cmd));
+		a6xx_gmu_dump_boot_state(adreno_dev, "HFI command");
+		gmu_core_fault_snapshot(device);
 		return rc;
 	}
 
@@ -499,7 +521,8 @@ static int a6xx_hfi_send_dcvstbl_v1(struct adreno_device *adreno_dev)
 	struct hfi_dcvstable_cmd *table = &gmu->hfi.dcvs_table;
 	struct hfi_dcvstable_v1_cmd cmd = {
 		.gpu_level_num = table->gpu_level_num,
-		.gmu_level_num = table->gmu_level_num,
+		/* v1 has room for "off" and the lowest GMU clock only */
+		.gmu_level_num = 2,
 	};
 	int i, ret;
 

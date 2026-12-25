@@ -372,6 +372,8 @@ struct gmu_dev_ops {
 	int (*bcl_sid_set)(struct kgsl_device *device, u32 sid_id, u64 sid_val);
 	u64 (*bcl_sid_get)(struct kgsl_device *device, u32 sid_id);
 	void (*send_nmi)(struct kgsl_device *device, bool force);
+	/* True while reading the fault state could hang the bus */
+	bool (*skip_snapshot)(struct kgsl_device *device);
 	void (*force_first_boot)(struct kgsl_device *device);
 };
 

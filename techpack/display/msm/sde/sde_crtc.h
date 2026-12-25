@@ -338,6 +338,7 @@ struct sde_frame_data {
  * @disable_pending_cp : flag tracks pending color processing features force disable
  * @src_bpp         : source bpp used to calculate compression ratio
  * @target_bpp      : target bpp used to calculate compression ratio
+ * @idle_notify_work: delayed worker to notify idle timeout to user space
  * @static_cache_read_work: delayed worker to transition cache state to read
  * @cache_state     : Current static image cache state
  * @dspp_blob_info  : blob containing dspp hw capability information
@@ -443,6 +444,7 @@ struct sde_crtc {
 	int src_bpp;
 	int target_bpp;
 
+	struct kthread_delayed_work idle_notify_work;
 	struct kthread_delayed_work static_cache_read_work;
 	enum sde_crtc_cache_state cache_state;
 

@@ -26,6 +26,7 @@
 #define CSIPHY_VERSION_V11                        0x11
 #define CSIPHY_VERSION_V12                        0x12
 #define CSIPHY_VERSION_V121                       0x121
+#define CSIPHY_VERSION_V122                       0x122
 #define CSIPHY_VERSION_V123                       0x123
 #define CSIPHY_VERSION_V124                       0x124
 #define CSIPHY_VERSION_V125                       0x125

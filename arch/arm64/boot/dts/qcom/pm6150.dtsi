@@ -8,7 +8,7 @@
 #include <dt-bindings/thermal/thermal.h>
 
 &spmi_bus {
-	pm6150_lsid0: pmic@0 {
+	pm6150_lsid0: qcom,pm6150@0 {
 		compatible = "qcom,pm6150", "qcom,spmi-pmic";
 		reg = <0x0 SPMI_USID>;
 		#address-cells = <1>;
@@ -63,7 +63,7 @@
 		};
 	};
 
-	pm6150_lsid1: pmic@1 {
+	pm6150_lsid1: qcom,pm6150@1 {
 		compatible = "qcom,pm6150", "qcom,spmi-pmic";
 		reg = <0x1 SPMI_USID>;
 		#address-cells = <1>;

@@ -12,7 +12,7 @@
 #include <media/cam_defs.h>
 
 #define CAM_SENSOR_PROBE_CMD      (CAM_COMMON_OPCODE_MAX + 1)
-#define CAM_FLASH_MAX_LED_TRIGGERS 2
+#define CAM_FLASH_MAX_LED_TRIGGERS 3
 #define MAX_OIS_NAME_SIZE 32
 #define CAM_CSIPHY_SECURE_MODE_ENABLED 1
 #define CAM_SENSOR_NAME_MAX_SIZE 32
@@ -220,6 +220,7 @@ struct  cam_sensor_query_cap {
 	__u32        ois_slot_id;
 	__u32        flash_slot_id;
 	__u32        csiphy_slot_id;
+	__u32        ir_led_slot_id;
 } __attribute__((packed));
 
 /**
@@ -297,10 +298,9 @@ struct cam_tpg_query_cap {
  * @cmd_type        :    Explains type of command
  */
 struct cam_cmd_i2c_info {
-	__u32    slave_addr;
+	__u16    slave_addr;
 	__u8     i2c_freq_mode;
 	__u8     cmd_type;
-	__u16    reserved;
 } __attribute__((packed));
 
 /**
@@ -375,11 +375,11 @@ struct cam_ois_opcode {
  * @opcode                :    opcode
  */
 struct cam_cmd_ois_info {
-	__u32                 slave_addr;
-	__u8                  i2c_freq_mode;
-	__u8                  cmd_type;
-	__u8                  ois_fw_flag;
-	__u8                  is_ois_calib;
+	__u16              slave_addr;
+	__u8               i2c_freq_mode;
+	__u8               cmd_type;
+	__u8               ois_fw_flag;
+	__u8               is_ois_calib;
 	char                  ois_name[MAX_OIS_NAME_SIZE];
 	struct cam_ois_opcode opcode;
 } __attribute__((packed));
@@ -467,10 +467,9 @@ struct cam_power_settings {
  * @power_settings  :    Contains power setting info
  */
 struct cam_cmd_power {
-	__u32                       count;
-	__u8                        reserved;
-	__u8                        cmd_type;
-	__u16                       more_reserved;
+	__u16                    count;
+	__u8                     reserved;
+	__u8                     cmd_type;
 	struct cam_power_settings   power_settings[1];
 } __attribute__((packed));
 
@@ -485,11 +484,12 @@ struct cam_cmd_power {
  * @ reserved
  */
 struct i2c_rdwr_header {
-	__u32    count;
+	__u16    count;
 	__u8     op_code;
 	__u8     cmd_type;
 	__u8     data_type;
 	__u8     addr_type;
+	__u16    reserved;
 } __attribute__((packed));
 
 /**
@@ -575,10 +575,10 @@ struct cam_cmd_i2c_continuous_rd {
 struct cam_cmd_conditional_wait {
 	__u8     data_type;
 	__u8     addr_type;
-	__u16    reserved;
 	__u8     op_code;
 	__u8     cmd_type;
 	__u16    timeout;
+	__u16    reserved;
 	__u32    reg_addr;
 	__u32    reg_data;
 	__u32    data_mask;
@@ -591,11 +591,9 @@ struct cam_cmd_conditional_wait {
  * @cmd_type        :   Explains type of command
  */
 struct cam_cmd_unconditional_wait {
-	__s16    delay;
-	__s16    reserved;
+	__s16     delay;
 	__u8     op_code;
 	__u8     cmd_type;
-	__u16    reserved1;
 } __attribute__((packed));
 
 /**
@@ -651,14 +649,12 @@ struct cam_csiphy_aux_settings_params {
 struct cam_csiphy_info {
 	__u16    lane_mask;
 	__u16    lane_assign;
-	__u16    mipi_flags;
 	__u8     csiphy_3phase;
 	__u8     combo_mode;
 	__u8     lane_cnt;
 	__u8     secure_mode;
 	__u64    settle_time;
 	__u64    data_rate;
-	__u8     force_hs_mode;
 } __attribute__((packed));
 
 /**
@@ -693,6 +689,7 @@ struct cam_sensor_acquire_dev {
 	__u32    handle_type;
 	__u32    reserved;
 	__u64    info_handle;
+	__u32    operation_mode;
 } __attribute__((packed));
 
 /**
@@ -867,10 +864,9 @@ struct tpg_illumination_control {
  * @cmd_type    :    command buffer type
  */
 struct cam_flash_init {
-	__u32    flash_type;
-	__u8     reserved;
+	__u8     flash_type;
+	__u16    reserved;
 	__u8     cmd_type;
-	__u16    reserved1;
 } __attribute__((packed));
 
 /**
@@ -888,10 +884,11 @@ struct cam_flash_init {
  *
  */
 struct cam_flash_set_rer {
-	__u32    count;
+	__u16    count;
 	__u8     opcode;
 	__u8     cmd_type;
 	__u16    num_iteration;
+	__u16    reserved;
 	__u32    led_on_delay_ms;
 	__u32    led_off_delay_ms;
 	__u32    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
@@ -912,13 +909,10 @@ struct cam_flash_set_rer {
  *
  */
 struct cam_flash_set_on_off {
-	__u32    count;
+	__u16    count;
 	__u8     opcode;
 	__u8     cmd_type;
-	__u16    reserved;
 	__u32    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
-	__u64    time_on_duration_ns;
-	__u64    led_on_wait_time_ns;
 } __attribute__((packed));
 
 /**

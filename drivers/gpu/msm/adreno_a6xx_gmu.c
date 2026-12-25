@@ -217,7 +217,7 @@ void a6xx_load_rsc_ucode(struct adreno_device *adreno_dev)
 	if (adreno_is_a650_family(adreno_dev))
 		rscc = gmu->rscc_virt;
 	else
-		rscc = kgsl_regmap_virt(&device->regmap, 0x23000);
+		rscc = kgsl_regmap_virt(&device->regmap, RSCC_OFFSET_LEGACY);
 
 	/* Disable SDE clock gating */
 	_regwrite(rscc, A6XX_GPU_RSCC_RSC_STATUS0_DRV0, BIT(24));
@@ -433,6 +433,24 @@ done:
 	return 0;
 }
 
+static int a6xx_gmu_load_rpmh_ucode(struct adreno_device *adreno_dev)
+{
+	struct a6xx_gmu_device *gmu = to_a6xx_gmu(adreno_dev);
+	int ret;
+
+	if (test_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags))
+		return 0;
+
+	ret = a6xx_load_pdc_ucode(adreno_dev);
+	if (ret)
+		return ret;
+
+	a6xx_load_rsc_ucode(adreno_dev);
+	set_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags);
+
+	return 0;
+}
+
 /* GMU timeouts */
 #define GMU_IDLE_TIMEOUT	100	/* ms */
 #define GMU_START_TIMEOUT	100	/* ms */
@@ -510,6 +528,69 @@ void a6xx_gmu_disable_gdsc(struct adreno_device *adreno_dev)
 	kgsl_pwrctrl_disable_cx_gdsc(device, gmu->cx_gdsc);
 }
 
+/*
+ * Print the state of a GMU that did not finish booting. One register per line:
+ * should an access hang the bus, the last line tells which one it was.
+ */
+/* Legacy firmware (A630, A615 family) that has not finished its boot */
+static bool a6xx_gmu_legacy_booting(struct adreno_device *adreno_dev)
+{
+	if (!adreno_is_a630(adreno_dev) && !adreno_is_a615_family(adreno_dev))
+		return false;
+
+	return !test_bit(GMU_PRIV_HFI_STARTED, &to_a6xx_gmu(adreno_dev)->flags);
+}
+
+/*
+ * A legacy GMU that is stuck in the middle of its boot does not answer on all
+ * of the ranges the NMI and snapshot code reads, and the CPU never returns.
+ */
+static bool a6xx_gmu_skip_snapshot(struct kgsl_device *device)
+{
+	return a6xx_gmu_legacy_booting(ADRENO_DEVICE(device));
+}
+
+void a6xx_gmu_dump_boot_state(struct adreno_device *adreno_dev,
+		const char *step)
+{
+	static const struct {
+		const char *name;
+		u32 offset;
+	} regs[] = {
+		{ "fw_init_result", A6XX_GMU_CM3_FW_INIT_RESULT },
+		{ "fw_busy", A6XX_GMU_CM3_FW_BUSY },
+		{ "gmu2host", A6XX_GMU_GMU2HOST_INTR_INFO },
+		{ "host2gmu_raw", A6XX_GMU_HOST2GMU_INTR_RAW_INFO },
+		{ "ao_irq", A6XX_GMU_AO_HOST_INTERRUPT_STATUS },
+		{ "rpmh_state", A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE },
+		{ "pwr_clk_status", A6XX_GMU_SPTPRAC_PWR_CLK_STATUS },
+		{ "rscc_ack", A6XX_GMU_RSCC_CONTROL_ACK },
+		{ "gx_gdscr", A6XX_GPU_CC_GX_GDSCR },
+		{ "gx_domain_misc", A6XX_GPU_CC_GX_DOMAIN_MISC },
+		{ "rsc_status", RSCC_OFFSET_LEGACY + A6XX_GPU_RSCC_RSC_STATUS0_DRV0 },
+		{ "rsc_seq_busy", RSCC_OFFSET_LEGACY + A6XX_RSCC_SEQ_BUSY_DRV0 },
+		{ "rsc_seq_mem0", RSCC_OFFSET_LEGACY + A6XX_RSCC_SEQ_MEM_0_DRV0 },
+		{ "rsc_tcs0", RSCC_OFFSET_LEGACY + A6XX_RSCC_TCS0_DRV0_STATUS },
+		{ "rsc_tcs1", RSCC_OFFSET_LEGACY + A6XX_RSCC_TCS1_DRV0_STATUS },
+		{ "rsc_tcs2", RSCC_OFFSET_LEGACY + A6XX_RSCC_TCS2_DRV0_STATUS },
+		{ "rsc_tcs3", RSCC_OFFSET_LEGACY + A6XX_RSCC_TCS3_DRV0_STATUS },
+	};
+	struct a6xx_gmu_device *gmu = to_a6xx_gmu(adreno_dev);
+	static atomic_t left = ATOMIC_INIT(4);
+	u32 val;
+	int i;
+
+	if (!a6xx_gmu_legacy_booting(adreno_dev) ||
+			atomic_dec_if_positive(&left) < 0)
+		return;
+
+	dev_err(&gmu->pdev->dev, "GMU boot stuck at %s\n", step);
+	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+		gmu_core_regread(KGSL_DEVICE(adreno_dev), regs[i].offset, &val);
+		dev_err(&gmu->pdev->dev, "  %s = 0x%08x\n", regs[i].name, val);
+	}
+}
+
 int a6xx_gmu_device_start(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
@@ -526,6 +607,9 @@ int a6xx_gmu_device_start(struct adreno_device *adreno_dev)
 		mask = 0xFFFFFFFF;
 	}
 
+	if (adreno_is_a630(adreno_dev) || adreno_is_a615_family(adreno_dev))
+		gmu_core_regwrite(device, A6XX_GMU_CX_GMU_WFI_CONFIG, 0x0);
+
 	/* Bring GMU out of reset */
 	gmu_core_regwrite(device, A6XX_GMU_CM3_SYSRESET, 0);
 
@@ -537,6 +621,7 @@ int a6xx_gmu_device_start(struct adreno_device *adreno_dev)
 			val, GMU_START_TIMEOUT, mask)) {
 
 		dev_err(&gmu->pdev->dev, "GMU doesn't boot\n");
+		a6xx_gmu_dump_boot_state(adreno_dev, "firmware init");
 		gmu_core_fault_snapshot(device);
 		return -ETIMEDOUT;
 	}
@@ -561,6 +646,7 @@ int a6xx_gmu_hfi_start(struct adreno_device *adreno_dev)
 			GMU_START_TIMEOUT,
 			BIT(0))) {
 		dev_err(&gmu->pdev->dev, "GMU HFI init failed\n");
+		a6xx_gmu_dump_boot_state(adreno_dev, "HFI init");
 		gmu_core_fault_snapshot(device);
 		return -ETIMEDOUT;
 	}
@@ -849,6 +935,10 @@ int a6xx_gmu_oob_set(struct kgsl_device *device,
 				check, GPU_START_TIMEOUT, check)) {
 		if (req == oob_perfcntr)
 			gmu->num_oob_perfcntr--;
+		/* The snapshot may not come back, so name the request first */
+		dev_err(&gmu->pdev->dev, "OOB request %s got no answer\n",
+			oob_to_str(req));
+		a6xx_gmu_dump_boot_state(adreno_dev, oob_to_str(req));
 		gmu_core_fault_snapshot(device);
 		ret = -ETIMEDOUT;
 		WARN(1, "OOB request %s timed out\n", oob_to_str(req));
@@ -1726,6 +1816,9 @@ static void a6xx_gmu_pwrctrl_suspend(struct adreno_device *adreno_dev)
 	int ret = 0;
 	struct a6xx_gmu_device *gmu = to_a6xx_gmu(adreno_dev);
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	/* There is no GX traffic to stop if only the GMU was started */
+	bool gx_unused = a6xx_gmu_legacy_booting(adreno_dev) &&
+		!test_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
 
 	/* If SPTP_RAC is on, turn off SPTP_RAC HS */
 	a6xx_gmu_sptprac_disable(adreno_dev);
@@ -1746,7 +1839,7 @@ static void a6xx_gmu_pwrctrl_suspend(struct adreno_device *adreno_dev)
 
 	if (!adreno_is_a630(adreno_dev)) {
 		/* Halt GX traffic */
-		if (a6xx_gmu_gx_is_on(adreno_dev)) {
+		if (!gx_unused && a6xx_gmu_gx_is_on(adreno_dev)) {
 			kgsl_regwrite(device, A6XX_RBBM_GBIF_HALT,
 				A6XX_GBIF_GX_HALT_MASK);
 			adreno_wait_for_halt_ack(device,
@@ -1759,7 +1852,7 @@ static void a6xx_gmu_pwrctrl_suspend(struct adreno_device *adreno_dev)
 		kgsl_regwrite(device, A6XX_GBIF_HALT, 0x0);
 	}
 
-	if (a6xx_gmu_gx_is_on(adreno_dev))
+	if (!gx_unused && a6xx_gmu_gx_is_on(adreno_dev))
 		kgsl_regwrite(device, A6XX_RBBM_SW_RESET_CMD, 0x1);
 
 	/* Allow the software reset to complete */
@@ -2172,9 +2265,11 @@ void a6xx_gmu_snapshot(struct adreno_device *adreno_dev,
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 
-	a6xx_gmu_device_snapshot(device, snapshot);
+	if (!a6xx_gmu_skip_snapshot(device)) {
+		a6xx_gmu_device_snapshot(device, snapshot);
 
-	a6xx_snapshot(adreno_dev, snapshot);
+		a6xx_snapshot(adreno_dev, snapshot);
+	}
 
 	gmu_core_regwrite(device, A6XX_GMU_GMU2HOST_INTR_CLR,
 		0xffffffff);
@@ -2285,6 +2380,7 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 	if (ret)
 		goto gdsc_off;
 
+	a6xx_boot_step(adreno_dev, "gmu firmware load");
 	ret = a6xx_gmu_load_fw(adreno_dev);
 	if (ret)
 		goto clks_gdsc_off;
@@ -2292,6 +2388,16 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 	ret = a6xx_gmu_itcm_shadow(adreno_dev);
 	if (ret)
 		goto clks_gdsc_off;
+
+	/*
+	 * With this quirk the GMU turns on the GFX rail through the RSC as soon
+	 * as it is out of reset, so the sequencers have to be in place before.
+	 */
+	if (ADRENO_QUIRK(adreno_dev, ADRENO_QUIRK_HFI_USE_REG)) {
+		ret = a6xx_gmu_load_rpmh_ucode(adreno_dev);
+		if (ret)
+			goto clks_gdsc_off;
+	}
 
 	a6xx_gmu_register_config(adreno_dev);
 
@@ -2306,6 +2412,7 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 	/* Clear any GPU faults that might have been left over */
 	adreno_clear_gpu_fault(adreno_dev);
 
+	a6xx_boot_step(adreno_dev, "gmu start");
 	ret = a6xx_gmu_device_start(adreno_dev);
 	if (ret)
 		goto err;
@@ -2324,19 +2431,16 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 			goto err;
 	}
 
-	if (!test_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags)) {
-		ret = a6xx_load_pdc_ucode(adreno_dev);
-		if (ret)
-			goto err;
+	ret = a6xx_gmu_load_rpmh_ucode(adreno_dev);
+	if (ret)
+		goto err;
 
-		a6xx_load_rsc_ucode(adreno_dev);
-		set_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags);
-	}
-
+	a6xx_boot_step(adreno_dev, "hfi init");
 	ret = a6xx_gmu_hfi_start(adreno_dev);
 	if (ret)
 		goto err;
 
+	a6xx_boot_step(adreno_dev, "hfi commands");
 	ret = a6xx_hfi_start(adreno_dev);
 	if (ret)
 		goto err;
@@ -2491,6 +2595,7 @@ static const struct gmu_dev_ops a6xx_gmudev = {
 	.scales_bandwidth = a6xx_gmu_scales_bandwidth,
 	.acd_set = a6xx_gmu_acd_set,
 	.send_nmi = a6xx_gmu_send_nmi,
+	.skip_snapshot = a6xx_gmu_skip_snapshot,
 	.force_first_boot = a6xx_gmu_force_first_boot,
 };
 
@@ -3048,18 +3153,22 @@ static int a6xx_gpu_boot(struct adreno_device *adreno_dev)
 
 	adreno_set_active_ctxs_null(adreno_dev);
 
+	a6xx_boot_step(adreno_dev, "mmu start");
 	ret = kgsl_mmu_start(device);
 	if (ret)
 		goto err;
 
+	a6xx_boot_step(adreno_dev, "oob gpu");
 	ret = a6xx_gmu_oob_set(device, oob_gpu);
 	if (ret)
 		goto oob_clear;
 
+	a6xx_boot_step(adreno_dev, "hfi start msg");
 	ret = a6xx_gmu_hfi_start_msg(adreno_dev);
 	if (ret)
 		goto oob_clear;
 
+	a6xx_boot_step(adreno_dev, "gpu registers");
 	/* Clear the busy_data stats - we're starting over from scratch */
 	memset(&adreno_dev->busy_data, 0, sizeof(adreno_dev->busy_data));
 
@@ -3078,6 +3187,7 @@ static int a6xx_gpu_boot(struct adreno_device *adreno_dev)
 
 	a6xx_enable_gpu_irq(adreno_dev);
 
+	a6xx_boot_step(adreno_dev, "ringbuffer start");
 	ret = a6xx_rb_start(adreno_dev);
 	if (ret) {
 		a6xx_disable_gpu_irq(adreno_dev);
@@ -3092,6 +3202,7 @@ static int a6xx_gpu_boot(struct adreno_device *adreno_dev)
 	if (device->snapshot)
 		device->snapshot->recovered = true;
 
+	a6xx_boot_step(adreno_dev, "dispatcher");
 	/* Start the dispatcher */
 	adreno_dispatcher_start(device);
 

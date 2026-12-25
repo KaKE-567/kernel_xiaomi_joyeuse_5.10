@@ -346,6 +346,26 @@ void a6xx_gmu_suspend(struct adreno_device *adreno_dev);
 int a6xx_gmu_oob_set(struct kgsl_device *device, enum oob_request oob);
 
 /**
+ * a6xx_gmu_dump_boot_state - Print the GMU state if a legacy GMU fails to boot
+ * @adreno_dev: Pointer to the adreno device
+ * @step: Name of the boot step that failed
+ */
+void a6xx_gmu_dump_boot_state(struct adreno_device *adreno_dev,
+		const char *step);
+
+#ifdef CONFIG_JOYEUSE_BOOT_DIAG
+/* Name each step of the first GPU boot, so that a hang can be located */
+#define a6xx_boot_step(_adreno_dev, _step) do { \
+	if (!test_bit(GMU_PRIV_FIRST_BOOT_DONE, \
+			&to_a6xx_gmu(_adreno_dev)->flags)) \
+		dev_info(KGSL_DEVICE(_adreno_dev)->dev, "boot step: %s\n", \
+			_step); \
+} while (0)
+#else
+#define a6xx_boot_step(_adreno_dev, _step) do { } while (0)
+#endif
+
+/**
  * a6xx_gmu_oob_clear - clear an asserted oob request
  * @device: Pointer to the kgsl device
  * @req: Type of oob request as defined in enum oob_request
