@@ -21,6 +21,7 @@
 #include <linux/dma-buf.h>
 #include <linux/delay.h>
 #include <linux/kref.h>
+#include <linux/kthread.h>
 #include <linux/signal.h>
 #include <linux/msm_ion.h>
 #include <linux/mem-buf.h>
