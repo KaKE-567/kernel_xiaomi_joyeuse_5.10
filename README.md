@@ -1,150 +1,68 @@
-# How do I submit patches to Android Common Kernels
+# Linux 5.10 для Redmi Note 9 Pro (joyeuse)
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-not a persuasive case.
+Порт ядра Qualcomm CLO **msm-5.10** (5.10.257) на Xiaomi Redmi Note 9 Pro Global: `joyeuse` / `miatoll`, Snapdragon 720G (SM7125, atoll-ab). Стоковое ядро телефона 4.14. Цель: Android 17, SuSFS v2.4.0 и поддержка APatch.
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+*English: a port of the Qualcomm CLO msm-5.10 kernel to the Redmi Note 9 Pro (joyeuse, SM7125), replacing the stock 4.14 kernel.*
 
-# Common Kernel patch requirements
+> ⚠️ Проект в разработке. Прошивка на свой риск, сначала сделайте бэкап `boot` и `dtbo`.
 
-- All patches must conform to the Linux kernel coding standards and pass `script/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+## 🚫 Не воруйте
 
-Additional requirements are listed below based on patch type
+В этот порт вложено много времени. Хотите взять код в свой проект, **сначала спросите**: откройте Issue.
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+- **Нельзя** выдавать эту работу за свою.
+- **Нельзя** удалять имена авторов, копирайты и историю коммитов.
+- **Нельзя** выкладывать собранное ядро без исходников к нему.
+- **Обязательно** указывайте автора (`evobmwevobmwl`) и ссылку на этот репозиторий.
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+Ядро Linux распространяется по лицензии **GPL-2.0**, и этот код тоже. Она разрешает использовать и менять исходники, поэтому «спросите сначала» это просьба автора, а не дополнительное условие лицензии. Но удалять чужие копирайты и раздавать сборки без исходников запрещает сама GPL-2.0.
 
-        This is the detailed description of the important patch
+*English: please ask before reusing this work (open an Issue), credit the author, keep all copyright notices and history, and publish the sources of any build you share. The code is licensed under GPL-2.0; asking first is a request, not an additional license term.*
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+## Состояние
 
-        This is the detailed description of the important patch
+| Часть | Состояние |
+|---|---|
+| Загрузка Android 17, экран, GPU, тачскрин | ✅ работает |
+| Сеть и Bluetooth | ✅ работает |
+| Батарея и зарядка | ✅ работает, лимиты пока снижены |
+| Камеры | 🟡 все 5 сенсоров определяются, съёмка проверяется |
+| Звук, внутреннее хранилище, вибрация | 🟡 исправлено, проверяется на телефоне |
+| Фонарик, NFC, SD-карта | 🟡 добавлено, проверяется |
+| Аппаратные видеокодеки (msm_vidc) | ❌ не портированы, используются программные |
+| Сон, вытеснение задач GPU | ❌ в работе |
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+## Сборка
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+Нужны clang/LLVM 18 и `aarch64-linux-gnu-` binutils.
+
+```sh
+export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu-
+make O=out gki_defconfig
+scripts/kconfig/merge_config.sh -O out out/.config arch/arm64/configs/vendor/joyeuse_5.10.config
+make O=out olddefconfig
+make O=out -j$(nproc) Image qcom/cust-atoll-ab.dtb
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+`image_size` ядра держим не больше 35,6 МиБ.
 
-        This is the detailed description of the important patch
+Главные файлы порта:
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+- `arch/arm64/boot/dts/qcom/atoll-5.10*.dtsi`, `cust-atoll-ab.dts`: дерево устройств
+- `arch/arm64/configs/vendor/joyeuse_5.10.config`: настройки
+- `drivers/soc/qcom/joyeuse_*.c`: совместимость с вендором 4.14 и диагностика загрузки
+- `techpack/`: звук, камера, дисплей, модем
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+## Благодарности
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+- Qualcomm / CodeLinaro: msm-5.10 и techpack
+- LineageOS и Xiaomi: исходники ядра 4.14 для sm6250 (miatoll)
+- Awinic и Texas Instruments: драйверы AW8624 и TAS2562
+- Авторы SuSFS, APatch / KernelPatch и AnyKernel3
+- Сообщество Linux
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
+Копирайты и авторы указаны в самих файлах.
 
-        This is the detailed description of the important patch
+## Лицензия
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
+GPL-2.0, см. [`COPYING`](COPYING) и папку [`LICENSES`](LICENSES).
