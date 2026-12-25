@@ -43,6 +43,13 @@ jobs:
             jq libelf-dev libssl-dev libstdc++6 pahole python3 rsync \
             xz-utils zip zlib1g-dev binutils-aarch64-linux-gnu ccache
 
+      - name: Add swap headroom for Full LTO link
+        run: |
+          if [ "$(swapon --show | wc -l)" -eq 0 ]; then
+            sudo fallocate -l 6G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+          fi
+          free -h
+
       - name: Restore official Google clang-r416183b cache
         id: clang_cache
         uses: actions/cache/restore@v4
@@ -96,11 +103,13 @@ jobs:
             out/.config arch/arm64/configs/vendor/joyeuse_5.10.config
 
           # Enable Google GKI-style hardening/ABI flags needed by paradise-loader.sh
+          # Use LTO_CLANG_FULL (like official GKI) + trim unused bloat to fit ABL size limit
           scripts/config --file out/.config \
             --disable LTO_NONE \
-            --disable LTO_CLANG_FULL \
-            --enable LTO_CLANG_THIN \
+            --disable LTO_CLANG_THIN \
+            --enable LTO_CLANG_FULL \
             --enable CFI_CLANG \
+            --disable CFI_CLANG_SHADOW \
             --enable SHADOW_CALL_STACK \
             --enable KALLSYMS \
             --enable KPROBES \
@@ -108,7 +117,27 @@ jobs:
             --enable MODULES \
             --enable MODVERSIONS \
             --enable MODULE_UNLOAD \
+            --enable TRACEPOINTS \
+            --enable EFI_PARTITION \
             --disable WERROR \
+            --disable JOYEUSE_BOOT_DIAG \
+            --disable VIDEO_QCOM_VENUS \
+            --disable EFI \
+            --disable EFI_STUB \
+            --disable EFI_ESRT \
+            --disable EFI_VARS_PSTORE \
+            --disable VT \
+            --disable VT_CONSOLE \
+            --disable FRAMEBUFFER_CONSOLE \
+            --disable FB_SIMPLE \
+            --disable FONTS \
+            --disable BT_HCIUART_LL \
+            --disable BT_HCIUART_BCM \
+            --disable BT_DEBUGFS \
+            --disable MEDIA_USB_SUPPORT \
+            --disable USB_VIDEO_CLASS \
+            --disable NETWORK_FILESYSTEMS \
+            --disable FTRACE \
             --set-str LOCALVERSION "-joyeuse-5.10-cfi-lto"
 
           make $MAKE_ARGS olddefconfig
@@ -140,7 +169,7 @@ jobs:
           f_mb = os.path.getsize("out/arch/arm64/boot/Image") / 1048576.0
           gz_mb = os.path.getsize("out/arch/arm64/boot/Image.gz") / 1048576.0
           i_mb = img_sz / 1048576.0
-          print(f"clang-r416183b + ThinLTO + CFI + SCS:")
+          print(f"clang-r416183b + FullLTO + CFI + SCS (trimmed):")
           print(f"  Image file  : {f_mb:.2f} MiB (ABL limit <= 34.50 MiB)")
           print(f"  header size : {i_mb:.2f} MiB (0x{img_sz:x}, ABL limit <= 37.50 MiB)")
           print(f"  Image.gz    : {gz_mb:.2f} MiB")
@@ -205,8 +234,29 @@ jobs:
           cp dist/kernel/Image.gz /tmp/ak3/Image.gz
           cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3/dtb
           cp dist/dtbs/dtbo.img /tmp/ak3/dtbo.img
-          (cd /tmp/ak3 && zip -r9 "$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-${KREL}.zip" .)
+          ZIP_PATH="$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-joyeuse-5.10-cfi-lto-${{ github.run_number }}.zip"
+          (cd /tmp/ak3 && zip -r9 "$ZIP_PATH" .)
+          echo "=== AnyKernel3 ZIP contents (matching full49 layout) ==="
+          unzip -l "$ZIP_PATH"
           ls -lh dist/anykernel3/
+
+      - name: Save raw bundle (Image.gz + dtb + dtbo.img)
+        if: steps.build_image.outcome == 'success' && steps.build_dtbs.outcome == 'success'
+        run: |
+          mkdir -p dist/bundle
+          cp dist/kernel/Image.gz dist/bundle/Image.gz
+          cp dist/dtbs/cust-atoll-ab.dtb dist/bundle/dtb
+          cp dist/dtbs/dtbo.img dist/bundle/dtbo.img
+          cp ci/anykernel.sh dist/bundle/anykernel.sh
+          ls -lh dist/bundle/
+
+      - name: Upload raw bundle (Image.gz + dtb + dtbo.img)
+        if: steps.build_image.outcome == 'success' && steps.build_dtbs.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: joyeuse-5.10-cfi-lto-bundle-${{ github.run_number }}
+          path: dist/bundle/
+          retention-days: 30
 
       - name: Upload AnyKernel3 ZIP
         if: steps.build_image.outcome == 'success' && steps.build_dtbs.outcome == 'success'
