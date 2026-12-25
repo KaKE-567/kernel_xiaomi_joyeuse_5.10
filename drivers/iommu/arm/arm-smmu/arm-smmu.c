@@ -2445,7 +2445,10 @@ static int arm_smmu_map_pages(struct iommu_domain *domain, unsigned long iova,
 	if (ret < 0)
 		return ret;
 
-	gfp = arm_smmu_domain_gfp_flags(smmu_domain);
+	if (in_atomic() || irqs_disabled() || !gfpflags_allow_blocking(gfp))
+		gfp = GFP_ATOMIC;
+	else
+		gfp = arm_smmu_domain_gfp_flags(smmu_domain);
 	arm_smmu_secure_domain_lock(smmu_domain);
 	ret = ops->map_pages(ops, iova, paddr, pgsize, pgcount, prot, gfp, mapped);
 
@@ -2479,7 +2482,10 @@ static int arm_smmu_map_sg(struct iommu_domain *domain, unsigned long iova,
 	if (ret < 0)
 		return ret;
 
-	gfp = arm_smmu_domain_gfp_flags(smmu_domain);
+	if (in_atomic() || irqs_disabled() || !gfpflags_allow_blocking(gfp))
+		gfp = GFP_ATOMIC;
+	else
+		gfp = arm_smmu_domain_gfp_flags(smmu_domain);
 	arm_smmu_secure_domain_lock(smmu_domain);
 	ret = ops->map_sg(ops, iova, sg, nents, prot, gfp, mapped);
 
