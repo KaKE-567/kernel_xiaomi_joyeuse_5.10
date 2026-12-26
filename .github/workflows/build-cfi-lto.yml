@@ -342,8 +342,9 @@ jobs:
           cp "$DTB" dist/dtbs/cust-atoll-ab.dtb
           cp "$DTBO" dist/dtbs/joyeuse-atoll-ab-idp-overlay.dtbo
 
-          curl -fsSL 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT' \
-            | base64 --decode > /tmp/mkdtboimg.py
+          if ! curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors 'https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT' | base64 --decode > /tmp/mkdtboimg.py; then
+            curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors 'https://raw.githubusercontent.com/LineageOS/android_system_libufdt/lineage-21.0/utils/src/mkdtboimg.py' > /tmp/mkdtboimg.py
+          fi
           python3 /tmp/mkdtboimg.py create dist/dtbs/dtbo.img --page_size=4096 "$DTBO"
           ls -lh dist/dtbs/
 
