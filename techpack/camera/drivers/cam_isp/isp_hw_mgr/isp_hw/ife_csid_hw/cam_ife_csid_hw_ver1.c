@@ -2101,6 +2101,8 @@ static int cam_ife_csid_ver1_enable_csi2(struct cam_ife_csid_ver1_hw *csid_hw)
 		((rx_cfg->lane_num - 1) << csi2_reg->lane_num_shift) |
 		(rx_cfg->lane_type << csi2_reg->phy_type_shift) |
 		(rx_cfg->phy_sel  << csi2_reg->phy_num_shift);
+	pr_emerg("CAM_BCRUMB: csid:%u enable_csi2 cfg0 off:0x%x val:0x%x\n",
+		csid_hw->hw_intf->hw_idx, csi2_reg->cfg0_addr, val);
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		csi2_reg->cfg0_addr);
 
@@ -2117,9 +2119,15 @@ static int cam_ife_csid_ver1_enable_csi2(struct cam_ife_csid_ver1_hw *csid_hw)
 		return -EINVAL;
 	}
 
+	pr_emerg("CAM_BCRUMB: csid:%u enable_csi2 cfg1 off:0x%x val:0x%x\n",
+		csid_hw->hw_intf->hw_idx, csi2_reg->cfg1_addr, val);
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		csi2_reg->cfg1_addr);
+	pr_emerg("CAM_BCRUMB: csid:%u before hw_reset\n",
+		csid_hw->hw_intf->hw_idx);
 	rc = cam_ife_csid_ver1_hw_reset(csid_hw);
+	pr_emerg("CAM_BCRUMB: csid:%u after hw_reset rc:%d\n",
+		csid_hw->hw_intf->hw_idx, rc);
 
 	if (rc) {
 		CAM_ERR(CAM_ISP, "CSID[%d] hw reset fail",
@@ -2146,9 +2154,15 @@ static int cam_ife_csid_ver1_enable_csi2(struct cam_ife_csid_ver1_hw *csid_hw)
 	if (csid_hw->rx_cfg.epd_supported)
 		val &= ~IFE_CSID_VER1_RX_CPHY_EOT_RECEPTION;
 
+	pr_emerg("CAM_BCRUMB: csid:%u irq_mask off:0x%x val:0x%x\n",
+		csid_hw->hw_intf->hw_idx, csi2_reg->irq_mask_addr, val);
 	cam_io_w_mb(val, soc_info->reg_map[0].mem_base +
 		csi2_reg->irq_mask_addr);
+	pr_emerg("CAM_BCRUMB: csid:%u before rx_capture_config\n",
+		csid_hw->hw_intf->hw_idx);
 	cam_ife_csid_ver1_rx_capture_config(csid_hw);
+	pr_emerg("CAM_BCRUMB: csid:%u after rx_capture_config\n",
+		csid_hw->hw_intf->hw_idx);
 
 	return rc;
 }
@@ -3001,6 +3015,8 @@ int cam_ife_csid_ver1_start(void *hw_priv, void *args,
 	CAM_DBG(CAM_ISP, "CSID:%d num_res %u",
 		csid_hw->hw_intf->hw_idx, start_args->num_res);
 
+	pr_emerg("CAM_BCRUMB: csid:%u start enter num_res:%u\n",
+		csid_hw->hw_intf->hw_idx, start_args->num_res);
 	cam_ife_csid_ver1_enable_csi2(csid_hw);
 
 	if (csid_hw->res_type == CAM_ISP_IFE_IN_RES_TPG)
@@ -3019,6 +3035,8 @@ int cam_ife_csid_ver1_start(void *hw_priv, void *args,
 			csid_hw->hw_intf->hw_idx, res->res_type,
 			res->res_name);
 
+		pr_emerg("CAM_BCRUMB: csid:%u start res[%u] id:%u name:%s\n",
+			csid_hw->hw_intf->hw_idx, i, res->res_id, res->res_name);
 		switch (res->res_id) {
 		case  CAM_IFE_PIX_PATH_RES_IPP:
 		case  CAM_IFE_PIX_PATH_RES_PPP:
@@ -3042,6 +3060,8 @@ int cam_ife_csid_ver1_start(void *hw_priv, void *args,
 			rc = -EINVAL;
 			break;
 		}
+		pr_emerg("CAM_BCRUMB: csid:%u done res[%u] id:%u rc:%d\n",
+			csid_hw->hw_intf->hw_idx, i, res->res_id, rc);
 	}
 
 	if (rc && res)
@@ -3051,6 +3071,8 @@ int cam_ife_csid_ver1_start(void *hw_priv, void *args,
 	if (!rc)
 		csid_hw->flags.reset_awaited = false;
 end:
+	pr_emerg("CAM_BCRUMB: csid:%u start exit rc:%d\n",
+		csid_hw->hw_intf->hw_idx, rc);
 	return rc;
 }
 
