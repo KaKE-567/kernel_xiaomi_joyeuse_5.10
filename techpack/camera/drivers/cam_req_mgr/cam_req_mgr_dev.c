@@ -359,8 +359,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_CREATE_SESSION: {
 		struct cam_req_mgr_session_info ses_info;
 
-		if (k_ioctl->size != sizeof(ses_info))
+		if (k_ioctl->size != sizeof(ses_info)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(ses_info));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&ses_info,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -381,8 +384,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_DESTROY_SESSION: {
 		struct cam_req_mgr_session_info ses_info;
 
-		if (k_ioctl->size != sizeof(ses_info))
+		if (k_ioctl->size != sizeof(ses_info)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(ses_info));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&ses_info,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -397,8 +403,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_LINK: {
 		struct cam_req_mgr_ver_info ver_info;
 
-		if (k_ioctl->size != sizeof(ver_info.u.link_info_v1))
+		if (k_ioctl->size != sizeof(ver_info.u.link_info_v1)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(ver_info.u.link_info_v1));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&ver_info.u.link_info_v1,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -419,8 +428,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_LINK_V2: {
 		struct cam_req_mgr_ver_info ver_info;
 
-		if (k_ioctl->size != sizeof(ver_info.u.link_info_v2))
+		if (k_ioctl->size != sizeof(ver_info.u.link_info_v2)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(ver_info.u.link_info_v2));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&ver_info.u.link_info_v2,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -442,8 +454,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_UNLINK: {
 		struct cam_req_mgr_unlink_info unlink_info;
 
-		if (k_ioctl->size != sizeof(unlink_info))
+		if (k_ioctl->size != sizeof(unlink_info)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(unlink_info));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&unlink_info,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -458,8 +473,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_SCHED_REQ: {
 		struct cam_req_mgr_sched_request sched_req;
 
-		if (k_ioctl->size != sizeof(sched_req))
+		if (k_ioctl->size != sizeof(sched_req)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(sched_req));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&sched_req,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -474,8 +492,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_SCHED_REQ_V2: {
 		struct cam_req_mgr_sched_request_v2 sched_req;
 
-		if (k_ioctl->size != sizeof(sched_req))
+		if (k_ioctl->size != sizeof(sched_req)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(sched_req));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&sched_req,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -490,8 +511,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_FLUSH_REQ: {
 		struct cam_req_mgr_flush_info flush_info;
 
-		if (k_ioctl->size != sizeof(flush_info))
+		if (k_ioctl->size != sizeof(flush_info)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(flush_info));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&flush_info,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -506,8 +530,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_SYNC_MODE: {
 		struct cam_req_mgr_sync_mode sync_info;
 
-		if (k_ioctl->size != sizeof(sync_info))
+		if (k_ioctl->size != sizeof(sync_info)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(sync_info));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&sync_info,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -523,8 +550,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		struct cam_mem_mgr_alloc_cmd cmd;
 		struct cam_mem_mgr_alloc_cmd_v2 cmd_v2 = {0};
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -555,8 +585,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_ALLOC_BUF_V2: {
 		struct cam_mem_mgr_alloc_cmd_v2 cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -579,8 +612,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		struct cam_mem_mgr_map_cmd cmd;
 		struct cam_mem_mgr_map_cmd_v2 cmd_v2 = {0};
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -610,8 +646,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_MAP_BUF_V2: {
 		struct cam_mem_mgr_map_cmd_v2 cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -633,8 +672,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_RELEASE_BUF: {
 		struct cam_mem_mgr_release_cmd cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -649,8 +691,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_CACHE_OPS: {
 		struct cam_mem_cache_ops_cmd cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -665,8 +710,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_MEM_CPU_ACCESS_OP: {
 		struct cam_mem_cpu_access_op cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -683,8 +731,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_LINK_CONTROL: {
 		struct cam_req_mgr_link_control cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -701,8 +752,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_REQUEST_DUMP: {
 		struct cam_dump_req_cmd cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -725,8 +779,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_LINK_PROPERTIES: {
 		struct cam_req_mgr_link_properties cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -741,8 +798,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 	case CAM_REQ_MGR_QUERY_CAP: {
 		struct cam_req_mgr_query_cap cmd;
 
-		if (k_ioctl->size != sizeof(cmd))
+		if (k_ioctl->size != sizeof(cmd)) {
+			CAM_ERR(CAM_CORE, "ioctl size mismatch op:0x%x got:%u exp:%zu",
+				k_ioctl->op_code, k_ioctl->size, sizeof(cmd));
 			return -EINVAL;
+		}
 
 		if (copy_from_user(&cmd,
 			u64_to_user_ptr(k_ioctl->handle),
