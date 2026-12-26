@@ -689,6 +689,11 @@ static bool is_ignored_symbol(const char *name, char type)
 		"__ThumbV7PILongThunk_",
 		"__LA25Thunk_",		/* mips lld */
 		"__microLA25Thunk_",
+		"OUTLINED_FUNCTION_",	/* clang -Oz outlined tail blocks */
+		"__ksymtab_",		/* export metadata */
+		"__kstrtab_",		/* export metadata */
+		"__kstrtabns_",		/* export metadata */
+		"__typeid_",		/* CFI type metadata */
 		NULL
 	};
 
