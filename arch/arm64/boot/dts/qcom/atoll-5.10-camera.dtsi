@@ -462,7 +462,7 @@
 		mipi-csi-vdd1-supply = <&vreg_l4a_0p8>;
 		mipi-csi-vdd2-supply = <&vreg_l3c_1p2>;
 		rgltr-cntrl-support;
-		rgltr-min-voltage = <0 0 900000 1200000>;
+		rgltr-min-voltage = <0 0 880000 1200000>;
 		rgltr-max-voltage = <0 0 928000 1200000>;
 		rgltr-load-current = <0 0 80000 80000>;
 		clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
@@ -505,7 +505,7 @@
 		mipi-csi-vdd1-supply = <&vreg_l4a_0p8>;
 		mipi-csi-vdd2-supply = <&vreg_l3c_1p2>;
 		rgltr-cntrl-support;
-		rgltr-min-voltage = <0 0 900000 1200000>;
+		rgltr-min-voltage = <0 0 880000 1200000>;
 		rgltr-max-voltage = <0 0 928000 1200000>;
 		rgltr-load-current = <0 0 80000 80000>;
 		clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
@@ -548,7 +548,7 @@
 		mipi-csi-vdd1-supply = <&vreg_l4a_0p8>;
 		mipi-csi-vdd2-supply = <&vreg_l3c_1p2>;
 		rgltr-cntrl-support;
-		rgltr-min-voltage = <0 0 900000 1200000>;
+		rgltr-min-voltage = <0 0 880000 1200000>;
 		rgltr-max-voltage = <0 0 928000 1200000>;
 		rgltr-load-current = <0 0 80000 80000>;
 		clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
@@ -591,7 +591,7 @@
 		mipi-csi-vdd1-supply = <&vreg_l4a_0p8>;
 		mipi-csi-vdd2-supply = <&vreg_l3c_1p2>;
 		rgltr-cntrl-support;
-		rgltr-min-voltage = <0 0 900000 1200000>;
+		rgltr-min-voltage = <0 0 880000 1200000>;
 		rgltr-max-voltage = <0 0 928000 1200000>;
 		rgltr-load-current = <0 0 80000 80000>;
 		clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
