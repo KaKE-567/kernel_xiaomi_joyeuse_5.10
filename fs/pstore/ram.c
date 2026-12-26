@@ -766,6 +766,12 @@ static int ramoops_probe(struct platform_device *pdev)
 		goto fail_out;
 	}
 
+	/* Carve synchronous console-ramoops-0 from record area when DT sets 0 */
+	if (!pdata->console_size && pdata->record_size >= 0x200000) {
+		pdata->console_size = 0x100000;
+		pdata->record_size -= 0x100000;
+	}
+
 	if (pdata->record_size && !is_power_of_2(pdata->record_size))
 		pdata->record_size = rounddown_pow_of_two(pdata->record_size);
 	if (pdata->console_size && !is_power_of_2(pdata->console_size))
