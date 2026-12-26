@@ -2,7 +2,7 @@
 ### Linux 5.10 CLO Android 17 (clang-r416183b + FullLTO + CFI + SCS)
 
 properties() { '
-kernel.string=joyeuse-5.10-cfi-lto
+kernel.string=IgnitionKernel
 do.devicecheck=1
 do.modules=0
 do.systemless=1
