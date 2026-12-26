@@ -41,6 +41,62 @@ jobs:
           curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/v3.3.2/kernel/setup.sh" | bash -s v3.3.2
           ls -la drivers/kernelsu/
 
+      - name: Patch KernelSU for clang-12 FullLTO + CFI anonymous jump tables
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          # Under clang-r416183b + LTO_CLANG_FULL + -fno-sanitize-cfi-canonical-jump-tables,
+          # sys_call_table[] and security_hook_heads hold anonymous B <target> stubs with NO
+          # .cfi_jt symbol in kallsyms. Follow ARM64 B instructions safely when matching.
+          def patch_file(path, replacements):
+              src = open(path, "r").read()
+              for old, new in replacements:
+                  assert old in src, f"Missing anchor in {path}: {old[:80]!r}"
+                  src = src.replace(old, new, 1)
+              open(path, "w").write(src)
+              print(f"Patched {path}")
+
+          helper = r"""#include <linux/uaccess.h>
+          static unsigned long ksu_resolve_cfi_branch(unsigned long addr)
+          {
+          #ifdef __aarch64__
+              u32 insn;
+              if (addr && copy_from_kernel_nofault(&insn, (const void *)addr, sizeof(insn)) == 0) {
+                  if ((insn & 0xFC000000U) == 0x14000000U) {
+                      s32 imm26 = (s32)((insn & 0x03FFFFFFU) << 6) >> 6;
+                      return addr + ((s64)imm26 << 2);
+                  }
+              }
+          #endif
+              return addr;
+          }
+          """
+
+          patch_file("drivers/kernelsu/hook/arm64/syscall_hook.c", [
+              ("#include <asm/cacheflush.h>", "#include <asm/cacheflush.h>\n" + helper),
+              (
+                  "    ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook(\"__arm64_sys_ni_syscall\");",
+                  "    unsigned long ni_syscall_raw = find_kernel_symbol_exact(\"__arm64_sys_ni_syscall\");\n    ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook(\"__arm64_sys_ni_syscall\");\n    pr_info(\"sys_ni_syscall_raw: 0x%lx\\n\", ni_syscall_raw);",
+              ),
+              (
+                  "        if ((unsigned long)ksu_syscall_table[i] == ni_syscall) {",
+                  "        unsigned long slot_addr = (unsigned long)ksu_syscall_table[i];\n        unsigned long slot_tgt = ksu_resolve_cfi_branch(slot_addr);\n        if (slot_addr == ni_syscall || (ni_syscall_raw && slot_tgt == ni_syscall_raw)) {",
+              ),
+          ])
+
+          patch_file("drivers/kernelsu/hook/lsm_hook.c", [
+              ("#include <linux/string.h>", "#include <linux/string.h>\n" + helper),
+              (
+                  "    target = hook->original;\n    if (!target)\n        target = ksu_resolve_symbol_for_functable_hook(target_name);",
+                  "    unsigned long target_raw = find_kernel_symbol_exact(target_name);\n    target = hook->original;\n    if (!target)\n        target = ksu_resolve_symbol_for_functable_hook(target_name);",
+              ),
+              (
+                  "            if (current_origin == target) {",
+                  "            if (current_origin == target || (target_raw && ksu_resolve_cfi_branch((unsigned long)current_origin) == target_raw)) {",
+              ),
+          ])
+          PY
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -201,7 +257,7 @@ jobs:
           make $MAKE_ARGS olddefconfig
 
           echo "=== Verifying key flags ==="
-          grep -E "^(# )?CONFIG_(KSU$|LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
+          grep -E "^(# )?CONFIG_(KSU=|LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
           cp out/.config logs/config
           cp out/.config dist/kernel/config
 
