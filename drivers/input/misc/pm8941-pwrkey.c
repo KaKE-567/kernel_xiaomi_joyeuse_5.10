@@ -11,6 +11,7 @@
 #include <linux/kernel.h>
 #include <linux/ktime.h>
 #include <linux/log2.h>
+#include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -51,6 +52,7 @@
 
 #define PON_DBC_CTL			0x71
 #define  PON_DBC_DELAY_MASK		0x7
+#define  PON_DBC_DELAY_MASK_GEN2	0xf
 
 struct pm8941_data {
 	unsigned int	pull_up_bit;
@@ -344,12 +346,21 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 	pwrkey->input->phys = pwrkey->data->phys;
 
 	if (pwrkey->data->supports_debounce_config) {
-		req_delay = (req_delay << 6) / USEC_PER_SEC;
-		req_delay = ilog2(req_delay);
+		unsigned int mask;
+
+		if (pwrkey->subtype >= PON_SUBTYPE_GEN2_PRIMARY) {
+			req_delay = div_u64((u64)req_delay << 14, USEC_PER_SEC);
+			mask = PON_DBC_DELAY_MASK_GEN2;
+		} else {
+			req_delay = (req_delay << 6) / USEC_PER_SEC;
+			mask = PON_DBC_DELAY_MASK;
+		}
+		req_delay = req_delay ? ilog2(req_delay) : 0;
+		req_delay = min_t(u32, req_delay, mask);
 
 		error = regmap_update_bits(pwrkey->regmap,
 					   pwrkey->baseaddr + PON_DBC_CTL,
-					   PON_DBC_DELAY_MASK,
+					   mask,
 					   req_delay);
 		if (error) {
 			dev_err(&pdev->dev, "failed to set debounce: %d\n",
