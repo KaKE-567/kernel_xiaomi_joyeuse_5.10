@@ -73,7 +73,11 @@ jobs:
           """
 
           patch_file("drivers/kernelsu/hook/arm64/syscall_hook.c", [
-              ("#include <asm/cacheflush.h>", "#include <asm/cacheflush.h>\n" + helper),
+              ("#include <asm/cacheflush.h>", "#include <asm/syscall.h>\n#include <asm/cacheflush.h>\n" + helper),
+              (
+                  "    ksu_syscall_table = (syscall_fn_t *)ksu_resolve_symbol_for_functable_hook(\"sys_call_table\");",
+                  "#ifndef MODULE\n    ksu_syscall_table = (syscall_fn_t *)sys_call_table;\n#else\n    ksu_syscall_table = (syscall_fn_t *)ksu_resolve_symbol_for_functable_hook(\"sys_call_table\");\n#endif",
+              ),
               (
                   "    ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook(\"__arm64_sys_ni_syscall\");",
                   "    unsigned long ni_syscall_raw = find_kernel_symbol_exact(\"__arm64_sys_ni_syscall\");\n    ni_syscall = (unsigned long)ksu_resolve_symbol_for_functable_hook(\"__arm64_sys_ni_syscall\");\n    pr_info(\"sys_ni_syscall_raw: 0x%lx\\n\", ni_syscall_raw);",
@@ -86,6 +90,10 @@ jobs:
 
           patch_file("drivers/kernelsu/hook/lsm_hook.c", [
               ("#include <linux/string.h>", "#include <linux/string.h>\n" + helper),
+              (
+                  "    heads_addr = find_kernel_symbol_exact(\"security_hook_heads\");",
+                  "#ifndef MODULE\n    heads_addr = (unsigned long)&security_hook_heads;\n#else\n    heads_addr = find_kernel_symbol_exact(\"security_hook_heads\");\n#endif",
+              ),
               (
                   "    target = hook->original;\n    if (!target)\n        target = ksu_resolve_symbol_for_functable_hook(target_name);",
                   "    unsigned long target_raw = find_kernel_symbol_exact(target_name);\n    target = hook->original;\n    if (!target)\n        target = ksu_resolve_symbol_for_functable_hook(target_name);",
