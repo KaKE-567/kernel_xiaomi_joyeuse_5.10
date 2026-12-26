@@ -64,6 +64,62 @@ static void drv2624_set_mode_reg(struct drv2624_data *pDRV2624, char WorkMode);
 static void drv2624_load_rtp_1(const struct firmware *fw, void *context);
 static bool rtp_retry_requested;
 
+static int drv2624_read_vendor_file(const char *path, u8 **out, size_t *out_sz)
+{
+	struct file *f;
+	loff_t fsize, pos = 0;
+	u8 *buf;
+	ssize_t rd;
+
+	f = filp_open(path, O_RDONLY, 0);
+	if (IS_ERR(f))
+		return PTR_ERR(f);
+	fsize = i_size_read(file_inode(f));
+	if (fsize <= 0 || fsize > 1048576) {
+		filp_close(f, NULL);
+		return -EINVAL;
+	}
+	buf = kmalloc(fsize, GFP_KERNEL);
+	if (!buf) {
+		filp_close(f, NULL);
+		return -ENOMEM;
+	}
+	rd = kernel_read(f, buf, fsize, &pos);
+	filp_close(f, NULL);
+	if (rd != fsize) {
+		kfree(buf);
+		return rd < 0 ? (int)rd : -EIO;
+	}
+	*out = buf;
+	*out_sz = (size_t)fsize;
+	return 0;
+}
+
+static void drv2624_try_load_vendor_fw(struct drv2624_data *pDRV2624)
+{
+	u8 *buf = NULL;
+	size_t sz = 0;
+	int rc;
+
+	rc = drv2624_read_vendor_file("/vendor/firmware/drv2624.rtp", &buf, &sz);
+	dev_err(pDRV2624->dev, "direct rtp load rc=%d size=%zu\n", rc, sz);
+	if (rc == 0 && buf && sz > 0) {
+		mutex_lock(&pDRV2624->lock);
+		if (!rtp_data) {
+			rtp_data = buf;
+			buf = NULL;
+		} else {
+			kfree(rtp_data);
+			rtp_data = buf;
+			buf = NULL;
+		}
+		rc = rtp_parse(rtp_data, (unsigned int)sz);
+		mutex_unlock(&pDRV2624->lock);
+		dev_err(pDRV2624->dev, "direct rtp parse rc=%d size=%zu\n", rc, sz);
+	}
+	kfree(buf);
+}
+
 static void get_command_str(struct drv2624_data *pDRV2624)
 {
 	char command = 0;
@@ -72,7 +128,7 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 	int data;
 	int played = 0;
 	//int previous_sleeping_time = 0;
-	dev_err(pDRV2624->dev, "%s: enter\n", __func__);
+	dev_dbg(pDRV2624->dev, "%s: enter\n", __func__);
 	nResult = drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);	//clear RTP data
 	if (nResult < 0) {
 		dev_err(pDRV2624->dev, "%s %u %d\n", __func__, __LINE__,
@@ -88,7 +144,7 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 	pDRV2624->mnVibratorPlaying = YES;
 	while (pop_result >= 0 && pDRV2624->mnVibratorPlaying == YES) {
 		pop_result = pop_running_effect_command(&command, &data);
-		dev_err(pDRV2624->dev, "%s: command = %c, data = %d mnVibratorPlaying:%d \n",
+		dev_dbg(pDRV2624->dev, "%s: command = %c, data = %d mnVibratorPlaying:%d \n",
 			__func__, command, data, pDRV2624->mnVibratorPlaying);
 
 		if (command == 'w' || command == 'd') played = 1;
@@ -107,12 +163,8 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 		} else {
 			if (!played) {
 				if (!rtp_retry_requested) {
-					const struct firmware *rfw = NULL;
-					int rrc = request_firmware(&rfw, RTP_BIN_NAME, pDRV2624->dev);
-					dev_info(pDRV2624->dev, "sync rtp load rc=%d size=%zu\n", rrc, rfw ? rfw->size : 0);
 					rtp_retry_requested = true;
-					if (rrc == 0 && rfw)
-						drv2624_load_rtp_1(rfw, pDRV2624);
+					drv2624_try_load_vendor_fw(pDRV2624);
 				}
 				/* Crisp LRA click fallback: 8ms overdrive + 4ms pause + 5ms reverse brake */
 				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x7f);
@@ -128,7 +180,7 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 		}
 	}
 	//debug log
-	dev_err(pDRV2624->dev, "%s: pop_result = %d, mnVibratorPlaying:%d \n",
+	dev_dbg(pDRV2624->dev, "%s: pop_result = %d, mnVibratorPlaying:%d \n",
 	__func__, pop_result, pDRV2624->mnVibratorPlaying);
 
 	drv2624_stop(pDRV2624);
@@ -248,7 +300,7 @@ end:	return nResult;
 
 static void drv2624_disableIRQ(struct drv2624_data *pDRV2624)
 {
-	dev_err(pDRV2624->dev, "%s:entter\n", __func__);
+	dev_dbg(pDRV2624->dev, "%s:entter\n", __func__);
 	if (pDRV2624->mbIRQUsed) {
 		if (pDRV2624->mbIRQEnabled) {
 			disable_irq_nosync(pDRV2624->mnIRQ);
@@ -1878,7 +1930,7 @@ static void drv2624_haptics_set_gain(struct input_dev *dev, u16 gain)
 	dev_dbg(pDRV2624->dev, "enter drv264_reg_write rtp_input\n");
 	//schedule_work(&pDRV2624->haptics_set_gain_work);
 #endif
-	dev_err(pDRV2624->dev, "%s: enter\n", __func__);
+	dev_dbg(pDRV2624->dev, "%s: enter\n", __func__);
 
 }
 
@@ -2022,7 +2074,7 @@ static void drv2624_init(struct drv2624_data *pDRV2624)
 static irqreturn_t drv2624_irq_handler(int irq, void *dev_id)
 {
 	struct drv2624_data *pDRV2624 = (struct drv2624_data *)dev_id;
-	dev_err(pDRV2624->dev, "%s: enter\n", __func__);
+	dev_dbg(pDRV2624->dev, "%s: enter\n", __func__);
 	pDRV2624->mnWorkMode |= WORK_IRQ;
 	schedule_work(&pDRV2624->vibrator_work);
 	return IRQ_HANDLED;
@@ -2396,7 +2448,7 @@ static int __maybe_unused drv2624_suspend(struct device *dev)
 static int __maybe_unused drv2624_resume(struct device *dev)
 {
 	struct drv2624_data *pDRV2624 = dev_get_drvdata(dev);
-	dev_err(pDRV2624->dev, "%s enter!\n", __func__);
+	dev_dbg(pDRV2624->dev, "%s enter!\n", __func__);
 	mutex_lock(&pDRV2624->lock);
 
 	/*** 1-7-1 set device to active mode
