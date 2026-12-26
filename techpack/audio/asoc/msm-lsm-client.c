@@ -2018,7 +2018,7 @@ enum {
 		_IOWR('U', 0x14, struct lsm_params_get_info_32),
 };
 
-#if IS_ENABLED(CONFIG_AUDIO_QGKI)
+/* enabled unconditionally under CONFIG_COMPAT for 32-bit STHAL */
 static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 			  unsigned int cmd, void __user *arg)
 {
@@ -2525,7 +2525,6 @@ done:
 	mutex_unlock(&prtd->lsm_api_lock);
 	return err;
 }
-#endif /* CONFIG_AUDIO_QGKI */
 #else
 #define msm_lsm_ioctl_compat NULL
 #endif
@@ -2548,6 +2547,10 @@ static int msm_lsm_ioctl(struct snd_soc_component *component, struct snd_pcm_sub
 	prtd = runtime->private_data;
 	rtd = substream->private_data;
 
+#ifdef CONFIG_COMPAT
+	if (in_compat_syscall())
+		return msm_lsm_ioctl_compat(substream, cmd, arg);
+#endif
 	mutex_lock(&prtd->lsm_api_lock);
 	switch (cmd) {
 	case SNDRV_LSM_REG_SND_MODEL_V2: {
