@@ -330,6 +330,7 @@ static int smb5_chg_config_init(struct smb5 *chip)
 		chg->wa_flags |= SW_THERM_REGULATION_WA | CHG_TERMINATION_WA;
 		chg->uusb_moisture_protection_capable = true;
 		chg->main_fcc_max = PM6150_MAX_FCC_UA;
+		chg->use_extcon = true;
 		break;
 	case PMI632:
 		chip->chg.chg_param.smb_version = PMI632;
