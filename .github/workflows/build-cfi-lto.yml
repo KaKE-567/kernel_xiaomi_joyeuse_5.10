@@ -185,6 +185,7 @@ jobs:
             --enable KALLSYMS \
             --enable KPROBES \
             --enable KSU \
+            --enable DRV2624_HAPTIC \
             --disable KSU_SUSFS \
             --enable HAVE_KPROBES \
             --enable MODULES \
@@ -265,7 +266,7 @@ jobs:
           make $MAKE_ARGS olddefconfig
 
           echo "=== Verifying key flags ==="
-          grep -E "^(# )?CONFIG_(KSU=|LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
+          grep -E "^(# )?CONFIG_(KSU=|DRV2624_HAPTIC|LTO_NONE|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|CFI_PERMISSIVE|SHADOW_CALL_STACK|KALLSYMS|KALLSYMS_ALL|KPROBES|MODULES|MODVERSIONS|MODULE_UNLOAD|CC_OPTIMIZE_FOR_SIZE|RELR|KSU_SUSFS|JOYEUSE_|ETHERNET|NET_VENDOR_QUALCOMM|RMNET|ICNSS2|QCA_CLD_WLAN|CNSS_UTILS|RFKILL_LEDS|DEBUG_FS_ALLOW_ALL)" out/.config | tee logs/key-flags.txt
           cp out/.config logs/config
           cp out/.config dist/kernel/config
 
