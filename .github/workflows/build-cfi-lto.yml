@@ -23,7 +23,7 @@ jobs:
       ARCH: arm64
       SUBARCH: arm64
       CLANG_DIR: /tmp/clang-r416183b
-      KBUILD_BUILD_USER: joyeuse
+      KBUILD_BUILD_USER: IgnitionKernel
       KBUILD_BUILD_HOST: gki-cfi-lto
       CCACHE_DIR: /tmp/ccache
       CCACHE_MAXSIZE: 8G
@@ -261,7 +261,7 @@ jobs:
             --disable KUNIT \
             --disable PRINTK_INDEX \
             --disable MAGIC_SYSRQ \
-            --set-str LOCALVERSION "-joyeuse-5.10-cfi-lto"
+            --set-str LOCALVERSION "-IgnitionKernel"
 
           make $MAKE_ARGS olddefconfig
 
@@ -360,7 +360,7 @@ jobs:
           cp dist/kernel/Image.gz /tmp/ak3/Image.gz
           cp dist/dtbs/cust-atoll-ab.dtb /tmp/ak3/dtb
           cp dist/dtbs/dtbo.img /tmp/ak3/dtbo.img
-          ZIP_PATH="$GITHUB_WORKSPACE/dist/anykernel3/AnyKernel3-joyeuse-5.10-ksu-cfi-lto-${{ github.run_number }}.zip"
+          ZIP_PATH="$GITHUB_WORKSPACE/dist/anykernel3/IgnitionKernel-5.10-ksu-cfi-lto-${{ github.run_number }}.zip"
           (cd /tmp/ak3 && zip -r9 "$ZIP_PATH" .)
           echo "=== AnyKernel3 ZIP contents (matching full49 layout) ==="
           unzip -l "$ZIP_PATH"
