@@ -842,16 +842,6 @@ static int symbol_valid(const struct sym_entry *s)
 {
 	const char *name = sym_name(s);
 
-	/* Drop compiler-generated/ksymtab noise from embedded kallsyms table
-	 * so CONFIG_KALLSYMS_ALL=y fits under the 37.50 MiB ABL image limit.
-	 */
-	if (!strncmp(name, "OUTLINED_FUNCTION_", 18) ||
-	    !strncmp(name, "__kstrtab_", 10) ||
-	    !strncmp(name, "__kstrtabns_", 12) ||
-	    !strncmp(name, "__ksymtab_", 10) ||
-	    !strncmp(name, "__typeid_", 9))
-		return 0;
-
 	/* if --all-symbols is not specified, then symbols outside the text
 	 * and inittext sections are discarded */
 	if (!all_symbols) {
