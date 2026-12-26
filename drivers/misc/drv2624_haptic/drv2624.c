@@ -61,6 +61,8 @@ static int drv2624_set_go_bit(struct drv2624_data *pDRV2624, unsigned char val);
 static int drv2624_stop(struct drv2624_data *pDRV2624);
 static unsigned char *rtp_data;
 static void drv2624_set_mode_reg(struct drv2624_data *pDRV2624, char WorkMode);
+static void drv2624_load_rtp_1(const struct firmware *fw, void *context);
+static bool rtp_retry_requested;
 
 static void get_command_str(struct drv2624_data *pDRV2624)
 {
@@ -68,6 +70,7 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 	int nResult;
 	int pop_result = 1;
 	int data;
+	int played = 0;
 	//int previous_sleeping_time = 0;
 	dev_err(pDRV2624->dev, "%s: enter\n", __func__);
 	nResult = drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);	//clear RTP data
@@ -88,6 +91,7 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 		dev_err(pDRV2624->dev, "%s: command = %c, data = %d mnVibratorPlaying:%d \n",
 			__func__, command, data, pDRV2624->mnVibratorPlaying);
 
+		if (command == 'w' || command == 'd') played = 1;
 		if (command == 'w') {
 			nResult =
 			    drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT,
@@ -101,6 +105,17 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 			//nResult = drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, data);
 			usleep_range(data*1000, data*1000+50);
 		} else {
+			if (!played) {
+				if (!rtp_retry_requested) {
+					rtp_retry_requested = true;
+					request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+						RTP_BIN_NAME, pDRV2624->dev,
+						GFP_KERNEL, pDRV2624, drv2624_load_rtp_1);
+				}
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x45);
+				usleep_range(25000, 26000);
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);
+			}
 			dev_err(pDRV2624->dev, "%s command error\n", __func__);
 			break;
 		}
