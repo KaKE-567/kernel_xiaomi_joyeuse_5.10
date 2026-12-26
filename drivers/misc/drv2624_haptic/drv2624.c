@@ -107,13 +107,20 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 		} else {
 			if (!played) {
 				if (!rtp_retry_requested) {
+					const struct firmware *rfw = NULL;
+					int rrc = request_firmware(&rfw, RTP_BIN_NAME, pDRV2624->dev);
+					dev_info(pDRV2624->dev, "sync rtp load rc=%d size=%zu\n", rrc, rfw ? rfw->size : 0);
 					rtp_retry_requested = true;
-					request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
-						RTP_BIN_NAME, pDRV2624->dev,
-						GFP_KERNEL, pDRV2624, drv2624_load_rtp_1);
+					if (rrc == 0 && rfw)
+						drv2624_load_rtp_1(rfw, pDRV2624);
 				}
-				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x45);
-				usleep_range(25000, 26000);
+				/* Crisp LRA click fallback: 8ms overdrive + 4ms pause + 5ms reverse brake */
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x7f);
+				usleep_range(8000, 8500);
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);
+				usleep_range(4000, 4500);
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0xc0);
+				usleep_range(5000, 5500);
 				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);
 			}
 			dev_err(pDRV2624->dev, "%s command error\n", __func__);
