@@ -67,3 +67,4 @@ qseecom-mod-$(CONFIG_COMPAT)	+= compat_qseecom.o
 obj-$(CONFIG_WIGIG_SENSING_SPI)	+= wigig_sensing.o
 obj-$(CONFIG_KINECTICS_XR_NORDIC) += kxrctrl/
 obj-$(CONFIG_AW8624_HAPTIC)	+= aw8624_haptic/
+obj-$(CONFIG_DRV2624_HAPTIC)	+= drv2624_haptic/
