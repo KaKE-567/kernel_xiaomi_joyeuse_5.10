@@ -180,7 +180,7 @@ jobs:
             --enable LTO_CLANG_FULL \
             --enable CFI_CLANG \
             --disable CFI_CLANG_SHADOW \
-            --enable CFI_PERMISSIVE \
+            --disable CFI_PERMISSIVE \
             --enable SHADOW_CALL_STACK \
             --enable KALLSYMS \
             --enable KPROBES \
