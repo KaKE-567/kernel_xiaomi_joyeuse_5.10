@@ -402,26 +402,17 @@ static int cam_vfe_camif_resource_start(
 		val |= (0x1 << rsrc_data->reg_data->dsp_en_shift);
 	}
 
-	pr_emerg("CAM_BCRUMB: camif hw:%u core_cfg off:0x%x val:0x%x dual:%d sync_mode:%d\n",
-		camif_res->hw_intf->hw_idx, rsrc_data->common_reg->core_cfg,
-		val, rsrc_data->is_dual, rsrc_data->sync_mode);
 	cam_io_w_mb(val, rsrc_data->mem_base + rsrc_data->common_reg->core_cfg);
 
 	CAM_DBG(CAM_ISP, "hw id:%d core_cfg val:%d", camif_res->hw_intf->hw_idx,
 		val);
 
 	/* disable the CGC for stats */
-	pr_emerg("CAM_BCRUMB: camif hw:%u cgc_ovd off:0x%x\n",
-		camif_res->hw_intf->hw_idx,
-		rsrc_data->common_reg->module_ctrl[CAM_VFE_TOP_VER2_MODULE_STATS]->cgc_ovd);
 	cam_io_w_mb(0xFFFFFFFF, rsrc_data->mem_base +
 		rsrc_data->common_reg->module_ctrl[
 		CAM_VFE_TOP_VER2_MODULE_STATS]->cgc_ovd);
 
 	/* epoch config */
-	pr_emerg("CAM_BCRUMB: camif hw:%u epoch off:0x%x cpas:0x%x\n",
-		camif_res->hw_intf->hw_idx, rsrc_data->camif_reg->epoch_irq,
-		soc_private->cpas_version);
 	switch (soc_private->cpas_version) {
 	case CAM_CPAS_TITAN_170_V100:
 	case CAM_CPAS_TITAN_170_V110:
@@ -458,10 +449,6 @@ static int cam_vfe_camif_resource_start(
 		break;
 	}
 
-	pr_emerg("CAM_BCRUMB: camif hw:%u dual_check is_dual:%d mask:0x%x off:0x%x\n",
-		camif_res->hw_intf->hw_idx, rsrc_data->is_dual,
-		rsrc_data->reg_data->dual_vfe_sync_mask,
-		rsrc_data->camif_reg->dual_vfe_sync);
 	if (rsrc_data->is_dual && rsrc_data->reg_data->dual_vfe_sync_mask) {
 		dual_vfe_sync_val = (rsrc_data->dual_hw_idx &
 			rsrc_data->reg_data->dual_vfe_sync_mask) + 1;
@@ -471,13 +458,8 @@ static int cam_vfe_camif_resource_start(
 	camif_res->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
 
 	/* Reg Update */
-	pr_emerg("CAM_BCRUMB: camif hw:%u before RUP off:0x%x val:0x%x\n",
-		camif_res->hw_intf->hw_idx, rsrc_data->camif_reg->reg_update_cmd,
-		rsrc_data->reg_data->reg_update_cmd_data);
 	cam_io_w_mb(rsrc_data->reg_data->reg_update_cmd_data,
 		rsrc_data->mem_base + rsrc_data->camif_reg->reg_update_cmd);
-	pr_emerg("CAM_BCRUMB: camif hw:%u after RUP\n",
-		camif_res->hw_intf->hw_idx);
 	CAM_DBG(CAM_ISP, "hw id:%d RUP val:%d", camif_res->hw_intf->hw_idx,
 		rsrc_data->reg_data->reg_update_cmd_data);
 
@@ -509,8 +491,6 @@ static int cam_vfe_camif_resource_start(
 			camif_res->tasklet_info,
 			&tasklet_bh_api,
 			CAM_IRQ_EVT_GROUP_0);
-		pr_emerg("CAM_BCRUMB: camif hw:%u irq_hdl:%d\n",
-			camif_res->hw_intf->hw_idx, rsrc_data->irq_handle);
 		if (rsrc_data->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "IRQ handle subscribe failure");
 			rc = -ENOMEM;
@@ -530,8 +510,6 @@ subscribe_err:
 			camif_res->tasklet_info,
 			&tasklet_bh_api,
 			CAM_IRQ_EVT_GROUP_0);
-		pr_emerg("CAM_BCRUMB: camif hw:%u err_irq_hdl:%d\n",
-			camif_res->hw_intf->hw_idx, rsrc_data->irq_err_handle);
 		if (rsrc_data->irq_err_handle < 1) {
 			CAM_ERR(CAM_ISP, "Error IRQ handle subscribe failure");
 			rc = -ENOMEM;
@@ -540,8 +518,6 @@ subscribe_err:
 	}
 
 	CAM_DBG(CAM_ISP, "Start Camif IFE %d Done", camif_res->hw_intf->hw_idx);
-	pr_emerg("CAM_BCRUMB: camif hw:%u exit rc:%d\n",
-		camif_res->hw_intf->hw_idx, rc);
 	return 0;
 }
 
