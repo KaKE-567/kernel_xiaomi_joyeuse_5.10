@@ -1849,14 +1849,9 @@ static int cam_vfe_bus_start_comp_grp(
 
 	CAM_DBG(CAM_ISP, "comp group id:%d streaming state:%d",
 		rsrc_data->comp_grp_type, comp_grp->res_state);
-	pr_emerg("CAM_BCRUMB: bus_comp enter id:%d state:%d mask:0x%x off:0x%x\n",
-		rsrc_data->comp_grp_type, comp_grp->res_state,
-		rsrc_data->composite_mask, rsrc_data->hw_regs->comp_mask);
 
 	cam_io_w_mb(rsrc_data->composite_mask, common_data->mem_base +
 		rsrc_data->hw_regs->comp_mask);
-	pr_emerg("CAM_BCRUMB: bus_comp wrote comp_mask id:%d\n",
-		rsrc_data->comp_grp_type);
 	if (comp_grp->res_state == CAM_ISP_RESOURCE_STATE_STREAMING)
 		return 0;
 
@@ -1891,9 +1886,6 @@ static int cam_vfe_bus_start_comp_grp(
 
 		CAM_DBG(CAM_ISP, "addr_sync_mask addr 0x%x",
 			rsrc_data->hw_regs->addr_sync_mask);
-		pr_emerg("CAM_BCRUMB: bus_comp dual id:%d master:%d sync_off:0x%x\n",
-			rsrc_data->comp_grp_type, rsrc_data->is_master,
-			rsrc_data->hw_regs->addr_sync_mask);
 		cam_io_w_mb(rsrc_data->composite_mask, common_data->mem_base +
 			rsrc_data->hw_regs->addr_sync_mask);
 
@@ -1926,8 +1918,6 @@ static int cam_vfe_bus_start_comp_grp(
 	CAM_DBG(CAM_ISP, "VFE start COMP_GRP%d", rsrc_data->comp_grp_type);
 
 	comp_grp->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
-	pr_emerg("CAM_BCRUMB: bus_comp exit id:%d rc:%d\n",
-		rsrc_data->comp_grp_type, rc);
 
 	return rc;
 }
@@ -2385,15 +2375,11 @@ static int cam_vfe_bus_start_vfe_out(
 			bus_irq_reg_mask);
 	}
 
-	pr_emerg("CAM_BCRUMB: bus_out sub_irq idx:%d num_wm:%d res_id:%d\n",
-		rsrc_data->out_type, rsrc_data->num_wm, vfe_out->res_id);
 	vfe_out->irq_handle = cam_irq_controller_subscribe_irq(
 		common_data->bus_irq_controller, CAM_IRQ_PRIORITY_1,
 		bus_irq_reg_mask, vfe_out, vfe_out->top_half_handler,
 		vfe_out->bottom_half_handler, vfe_out->tasklet_info,
 		&tasklet_bh_api, CAM_IRQ_EVT_GROUP_0);
-	pr_emerg("CAM_BCRUMB: bus_out sub_irq_done idx:%d hdl:%d\n",
-		rsrc_data->out_type, vfe_out->irq_handle);
 
 	if (vfe_out->irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "Subscribe IRQ failed for res_id %d",
@@ -2403,8 +2389,6 @@ static int cam_vfe_bus_start_vfe_out(
 	}
 
 	vfe_out->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
-	pr_emerg("CAM_BCRUMB: bus_out exit idx:%d rc:%d\n",
-		rsrc_data->out_type, rc);
 	return rc;
 }
 
