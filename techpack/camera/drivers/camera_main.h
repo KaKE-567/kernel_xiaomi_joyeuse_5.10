@@ -98,7 +98,13 @@ static struct platform_driver *const cam_component_platform_drivers[] = {
 	&cam_cpas_driver,
 	&cam_cdm_intf_driver,
 	&cam_hw_cdm_driver,
-#ifdef CONFIG_MSM_AIS
+#ifdef CONFIG_SPECTRA_ISP
+	&cam_ife_csid_driver,
+	&cam_ife_csid_lite_driver,
+	&cam_vfe_driver,
+	&cam_sfe_driver,
+	&isp_driver,
+#elif defined(CONFIG_MSM_AIS)
 	&ais_ife_csid17x_driver,
 	&ais_ife_csid_lite_driver,
 	&ais_vfe_driver,
