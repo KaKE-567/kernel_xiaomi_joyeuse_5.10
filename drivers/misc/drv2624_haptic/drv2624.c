@@ -166,16 +166,16 @@ static void get_command_str(struct drv2624_data *pDRV2624)
 					rtp_retry_requested = true;
 					drv2624_try_load_vendor_fw(pDRV2624);
 				}
-				/* Crisp LRA click fallback: 8ms overdrive + 4ms pause + 5ms reverse brake */
-				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x7f);
-				usleep_range(8000, 8500);
+				/* Crisp 10ms LRA click: 5ms drive + 1ms coast + 3ms active reverse brake */
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x70);
+				usleep_range(5000, 5200);
 				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);
-				usleep_range(4000, 4500);
-				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0xc0);
-				usleep_range(5000, 5500);
+				usleep_range(1000, 1200);
+				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0xa8);
+				usleep_range(3000, 3200);
 				drv2624_reg_write(pDRV2624, DRV2624_REG_RTP_INPUT, 0x0);
 			}
-			dev_err(pDRV2624->dev, "%s command error\n", __func__);
+			dev_dbg(pDRV2624->dev, "%s command error\n", __func__);
 			break;
 		}
 	}
@@ -1673,7 +1673,7 @@ static int drv2624_haptics_upload_effect(struct input_dev *dev,
 		/**1-5-2**/
 		play->effect_id = data[CUSTOM_DATA_EFFECT_IDX] + 1;
 		play->magnitude = effect->u.periodic.magnitude;
-		dev_err(pDRV2624->dev, "%s: effect_id = %d, fw_effCount = %d\n",
+		dev_dbg(pDRV2624->dev, "%s: effect_id = %d, fw_effCount = %d\n",
 			__func__, play->effect_id,
 			pDRV2624->fw_header.fw_effCount);
 		if (play->effect_id > 0
@@ -1740,10 +1740,10 @@ static int drv2624_haptics_upload_effect(struct input_dev *dev,
 			pDRV2624->mnWorkMode = DRV2624_NEW_RTP_MODE;
 			time_ms = set_running_effect_id(play->effect_id - 1);	//test
 			data[CUSTOM_DATA_TIMEOUT_SEC_IDX] = time_ms / MSEC_PER_SEC;	//300 / 1000;
-			dev_err(pDRV2624->dev, " rtp data[1] time_ms =%d\n",
+			dev_dbg(pDRV2624->dev, " rtp data[1] time_ms =%d\n",
 				data[CUSTOM_DATA_TIMEOUT_SEC_IDX]);
 			data[CUSTOM_DATA_TIMEOUT_MSEC_IDX] = time_ms % MSEC_PER_SEC;	//300;
-			dev_err(pDRV2624->dev, " rtp data[2] time_ms =%d\n",
+			dev_dbg(pDRV2624->dev, " rtp data[2] time_ms =%d\n",
 				data[CUSTOM_DATA_TIMEOUT_MSEC_IDX]);
 			if (copy_to_user
 			    (effect->u.periodic.custom_data, data,
@@ -1815,7 +1815,7 @@ static void haptics_playback_work_routine(struct work_struct *work)
 		pDRV2624->mnWorkMode = DRV2624_RTP_MODE;
 		nResult =
 			drv2624_change_mode(pDRV2624, DRV2624_RTP_MODE);
-		dev_err(pDRV2624->dev, "%s:FF_PERIODIC mode = 0x%x\n",
+		dev_dbg(pDRV2624->dev, "%s:FF_PERIODIC mode = 0x%x\n",
 			__func__, pDRV2624->mnWorkMode);
 		//logtime vibration unlock to allow stopping
 		mutex_unlock(&pDRV2624->lock);
