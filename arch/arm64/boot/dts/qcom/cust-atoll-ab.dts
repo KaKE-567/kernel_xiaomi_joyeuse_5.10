@@ -762,6 +762,7 @@
 
 &usb_1_dwc3 {
 	dr_mode = "otg";
+	extcon = <&pm6150_charger>;
 	maximum-speed = "high-speed";
 	phys = <&usb_1_hsphy>;
 	phy-names = "usb2-phy";
