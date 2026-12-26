@@ -172,8 +172,10 @@ static int cam_vfe_top_calc_hw_clk_rate(
 		/* Find max clk request in last few requests */
 		cam_vfe_top_delay_clk_reduction(top_common, final_clk_rate);
 		if (!(*final_clk_rate)) {
-			CAM_ERR(CAM_PERF, "Final clock rate is zero");
-			return -EINVAL;
+			CAM_WARN_RATE_LIMIT(CAM_PERF,
+				"Final clock rate is zero, leaving clock unchanged");
+			top_common->clk_state = CAM_CLK_BW_STATE_UNCHANGED;
+			return 0;
 		}
 	}
 
