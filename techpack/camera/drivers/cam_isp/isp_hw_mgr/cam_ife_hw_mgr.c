@@ -5282,6 +5282,10 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 	cdm_acquire.id = CAM_CDM_VIRTUAL;
 	cdm_acquire.cam_cdm_callback = cam_ife_cam_cdm_callback;
 	rc = cam_cdm_acquire(&cdm_acquire);
+	if (rc && ife_ctx->flags.is_dual) {
+		memcpy(cdm_acquire.identifier, "ife", sizeof("ife"));
+		rc = cam_cdm_acquire(&cdm_acquire);
+	}
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Failed to acquire the CDM HW");
 		goto free_cdm_cmd;
@@ -5626,6 +5630,10 @@ static int cam_ife_mgr_acquire_dev(void *hw_mgr_priv, void *acquire_hw_args)
 	cdm_acquire.id = CAM_CDM_VIRTUAL;
 	cdm_acquire.cam_cdm_callback = cam_ife_cam_cdm_callback;
 	rc = cam_cdm_acquire(&cdm_acquire);
+	if (rc && ife_ctx->flags.is_dual) {
+		memcpy(cdm_acquire.identifier, "ife", sizeof("ife"));
+		rc = cam_cdm_acquire(&cdm_acquire);
+	}
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Failed to acquire the CDM HW");
 		goto free_cdm_cmd;
@@ -14890,7 +14898,8 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl)
 		g_ife_hw_mgr.mgr_common.img_iommu_hdl,
 		g_ife_hw_mgr.mgr_common.img_iommu_hdl_secure);
 
-	if (!cam_cdm_get_iommu_handle("ife3", &cdm_handles)) {
+	if (!cam_cdm_get_iommu_handle("ife3", &cdm_handles) ||
+	    !cam_cdm_get_iommu_handle("ife", &cdm_handles)) {
 		CAM_DBG(CAM_ISP,
 			"Successfully acquired CDM iommu handles 0x%x, 0x%x",
 			cdm_handles.non_secure, cdm_handles.secure);
