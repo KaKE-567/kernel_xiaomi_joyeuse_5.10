@@ -28,6 +28,7 @@
 
 #include <linux/cdev.h>
 #include <linux/file.h>
+#include <linux/compat.h>
 
 /*Defines number of minor numbers supported*/
 #define MINOR_NUMBER_COUNT  1
@@ -2028,7 +2029,7 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 	int err = 0;
 	u32 size = 0;
 
-	if (PCM_RUNTIME_CHECK(substream))
+	if (!substream || !substream->runtime)
 		return -ENXIO;
 
 	if (!substream || !substream->private_data) {
