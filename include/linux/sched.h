@@ -731,6 +731,9 @@ struct task_struct {
 #ifdef CONFIG_PREEMPT_NOTIFIERS
 	/* List of struct preempt_notifier: */
 	struct hlist_head		preempt_notifiers;
+#else
+	/* Preserve GKI 5.10 task_struct ABI offsets (cred=0x780) when CONFIG_KVM=n */
+	struct hlist_head		__gki_preempt_notifiers_pad;
 #endif
 
 #ifdef CONFIG_BLK_DEV_IO_TRACE
