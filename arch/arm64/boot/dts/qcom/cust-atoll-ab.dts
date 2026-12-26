@@ -467,7 +467,14 @@
 	status = "okay";
 
 	aw8624_haptic@5a {
-		compatible = "awinic,aw8624_haptic";
+		compatible = "awinic,aw8624_haptic", "ti,drv2624";
+		ti,reset-gpio = <&tlmm 52 0>;
+		ti,irq-gpio = <&tlmm 26 0>;
+		ti,smart-loop = <1>;
+		ti,actuator = <1>;
+		ti,rated-voltage = <2500>;
+		ti,odclamp-voltage = <4000>;
+		ti,lra-frequency = <205>;
 		reg = <0x5a>;
 		reset-gpio = <&tlmm 52 0>;
 		irq-gpio = <&tlmm 26 0>;
