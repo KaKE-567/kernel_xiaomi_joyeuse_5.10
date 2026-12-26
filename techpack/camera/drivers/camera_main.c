@@ -96,7 +96,13 @@ static const struct camera_submodule_component camera_base[] = {
 };
 
 static const struct camera_submodule_component camera_isp[] = {
-#ifdef CONFIG_MSM_AIS
+#ifdef CONFIG_SPECTRA_ISP
+	{&cam_ife_csid_init_module, &cam_ife_csid_exit_module},
+	{&cam_ife_csid_lite_init_module, &cam_ife_csid_lite_exit_module},
+	{&cam_vfe_init_module, &cam_vfe_exit_module},
+	{&cam_sfe_init_module, &cam_sfe_exit_module},
+	{&cam_isp_dev_init_module, &cam_isp_dev_exit_module},
+#elif defined(CONFIG_MSM_AIS)
 	{&ais_ife_csid17x_init_module, &ais_ife_csid17x_exit_module},
 	{&ais_ife_csid_lite_init_module, &ais_ife_csid_lite_exit_module},
 	{&ais_vfe_init_module, &ais_vfe_exit_module},
