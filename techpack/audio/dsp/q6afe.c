@@ -3261,6 +3261,8 @@ int afe_tas_smartamp_set_calib_data(uint32_t module_id, uint32_t param_id,
     packed_param_size += single_param_size;
     ret = q6afe_set_params(port, q6audio_get_port_index(port),
         NULL, packed_param_data, packed_param_size);
+    if (ret < 0)
+        pr_err("[TI-SmartPA:%s] set_params port=0x%x mid=0x%x pid=0x%x sz=%u failed %d\n", __func__, port, module_id, param_id, packed_param_size, ret);
 
 done:
     kfree(packed_param_data);
@@ -3455,8 +3457,9 @@ static int afe_port_topology_deregister(u16 port_id)
 	     build_branch_version != AVS_BUILD_BRANCH_VERSION_V3) ||
 	    afe_api_version < AFE_API_VERSION_V9) {
 		ret = -EINVAL;
-		pr_err("%s: AVS build versions mismatched maj=%u min=%u br=%u api=%d (%d)\n",
-		       __func__, build_major_version, build_minor_version, build_branch_version, afe_api_version, ret);
+		pr_debug("%s: skip topology deregister on api=%d (<V9) maj=%u min=%u br=%u\n",
+		       __func__, afe_api_version, build_major_version, build_minor_version, build_branch_version);
+		ret = 0;
 		goto done;
 	}
 
@@ -6564,6 +6567,14 @@ static int __afe_port_start(u16 port_id, union afe_port_config *afe_config,
 		goto fail_cmd;
 	}
 	ret = afe_send_cmd_port_start(port_id);
+	if (ret && (port_id == AFE_PORT_ID_TERTIARY_MI2S_RX || port_id == AFE_PORT_ID_TERTIARY_MI2S_TX)) {
+		const struct afe_param_id_i2s_cfg *ic = &port_cfg.i2s;
+		pr_err("%s: TERT_MI2S cfg port=0x%x ret=%d sz=%zu topo=0x%x cal=%u ver=%u bw=%u ch=0x%x mono=%u ws=%u rate=%u fmt=0x%x\n",
+		       __func__, port_id, ret, sizeof(union afe_port_config),
+		       this_afe.topology[index], this_afe.afe_cal_mode[port_index],
+		       ic->i2s_cfg_minor_version, ic->bit_width, ic->channel_mode,
+		       ic->mono_stereo, ic->ws_src, ic->sample_rate, ic->data_format);
+	}
 
 fail_cmd:
 	if (ret) {
