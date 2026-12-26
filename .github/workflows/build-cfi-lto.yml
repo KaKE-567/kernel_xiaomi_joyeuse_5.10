@@ -1,4 +1,4 @@
-name: Build joyeuse 5.10 (Official clang-r416183b + ThinLTO + CFI + SCS)
+name: Build joyeuse 5.10 (Official clang-r416183b + FullLTO + CFI + SCS)
 
 on:
   workflow_dispatch:
