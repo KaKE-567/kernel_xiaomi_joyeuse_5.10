@@ -43,10 +43,16 @@ int cam_soc_bus_client_update_request(void *client, unsigned int idx)
 	}
 
 	if (idx >= bus_client->common_data->num_usecases) {
-		CAM_ERR(CAM_UTIL, "Invalid vote level=%d, usecases=%d", idx,
-			bus_client->common_data->num_usecases);
-		rc = -EINVAL;
-		goto end;
+		if (bus_client->common_data->num_usecases) {
+			CAM_WARN_RATE_LIMIT(CAM_UTIL, "Clamp vote level=%d to %d",
+				idx, bus_client->common_data->num_usecases - 1);
+			idx = bus_client->common_data->num_usecases - 1;
+		} else {
+			CAM_ERR(CAM_UTIL, "Invalid vote level=%d, usecases=%d", idx,
+				bus_client->common_data->num_usecases);
+			rc = -EINVAL;
+			goto end;
+		}
 	}
 
 	CAM_DBG(CAM_PERF, "Bus client=[%d][%s] index[%d]",
