@@ -3455,8 +3455,8 @@ static int afe_port_topology_deregister(u16 port_id)
 	     build_branch_version != AVS_BUILD_BRANCH_VERSION_V3) ||
 	    afe_api_version < AFE_API_VERSION_V9) {
 		ret = -EINVAL;
-		pr_err("%s: AVS build versions mismatched %d\n",
-		       __func__, ret);
+		pr_err("%s: AVS build versions mismatched maj=%u min=%u br=%u api=%d (%d)\n",
+		       __func__, build_major_version, build_minor_version, build_branch_version, afe_api_version, ret);
 		goto done;
 	}
 
@@ -4540,9 +4540,12 @@ static int afe_send_cmd_port_start(u16 port_id)
 		 __func__, start.hdr.opcode, start.port_id);
 
 	ret = afe_apr_send_pkt(&start, &this_afe.wait[index]);
-	if (ret)
+	if (ret) {
 		pr_err("%s: AFE enable for port 0x%x failed %d\n", __func__,
 		       port_id, ret);
+		if (port_id == AFE_PORT_ID_TERTIARY_MI2S_RX || port_id == AFE_PORT_ID_TERTIARY_MI2S_TX)
+			pr_err("%s: TERT_MI2S fail port=0x%x rate=%u\n", __func__, port_id, this_afe.afe_sample_rates[index]);
+	}
 
 	return ret;
 }
@@ -7392,7 +7395,9 @@ int afe_open(u16 port_id,
 	ret = afe_apr_send_pkt(&start, &this_afe.wait[index]);
 	if (ret) {
 		pr_err("%s: AFE enable for port 0x%x failed %d\n", __func__,
-				port_id, ret);
+		       port_id, ret);
+		if (port_id == AFE_PORT_ID_TERTIARY_MI2S_RX || port_id == AFE_PORT_ID_TERTIARY_MI2S_TX)
+			pr_err("%s: TERT_MI2S fail port=0x%x rate=%u\n", __func__, port_id, this_afe.afe_sample_rates[index]);
 		goto fail_cmd;
 	}
 
