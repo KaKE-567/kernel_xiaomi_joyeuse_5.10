@@ -6437,7 +6437,8 @@ static int __afe_port_start(u16 port_id, union afe_port_config *afe_config,
 	param_hdr.module_id = AFE_MODULE_AUDIO_DEV_INTERFACE;
 	param_hdr.instance_id = INSTANCE_ID_0;
 	param_hdr.param_id = cfg_type;
-	param_hdr.param_size = sizeof(union afe_port_config);
+	param_hdr.param_size = (cfg_type == AFE_PARAM_ID_I2S_CONFIG) ?
+		sizeof(struct afe_param_id_i2s_cfg) : sizeof(union afe_port_config);
 
 	port_cfg = *afe_config;
 	if (((enc_cfg != NULL) || (dec_cfg != NULL)) &&
@@ -7381,7 +7382,8 @@ int afe_open(u16 port_id,
 	param_hdr.module_id = AFE_MODULE_AUDIO_DEV_INTERFACE;
 	param_hdr.instance_id = INSTANCE_ID_0;
 	param_hdr.param_id = cfg_type;
-	param_hdr.param_size = sizeof(union afe_port_config);
+	param_hdr.param_size = (cfg_type == AFE_PARAM_ID_I2S_CONFIG) ?
+		sizeof(struct afe_param_id_i2s_cfg) : sizeof(union afe_port_config);
 	port_cfg = *afe_config;
 
 	ret = q6afe_pack_and_set_param_in_band(port_id,
@@ -10475,6 +10477,9 @@ int afe_set_lpass_clock_v2(u16 port_id, struct afe_clk_set *cfg)
 					clkinfo_per_port[idx].mclk_freq);
 	} else {
 		ret = afe_set_lpass_clk_cfg(index, cfg);
+		if (port_id == AFE_PORT_ID_TERTIARY_MI2S_RX || port_id == AFE_PORT_ID_TERTIARY_MI2S_TX)
+			pr_err("%s: TERT_MI2S clk port=0x%x id=0x%x freq=%u attr=0x%x root=0x%x en=%u ret=%d\n",
+			       __func__, port_id, cfg->clk_id, cfg->clk_freq_in_hz, cfg->clk_attri, cfg->clk_root, cfg->enable, ret);
 	}
 
 	if (ret)
