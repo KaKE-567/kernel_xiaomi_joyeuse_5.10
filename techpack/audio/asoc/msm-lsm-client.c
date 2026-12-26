@@ -1976,6 +1976,16 @@ struct lsm_params_info_32 {
 	uint32_t param_type;
 };
 
+struct lsm_params_info_v2_32_abi414 {
+	u32 module_id;
+	u32 param_id;
+	u32 param_size;
+	compat_uptr_t param_data;
+	uint32_t param_type;
+	u16 instance_id;
+	u16 stage_idx;
+};
+
 struct lsm_params_info_v2_32 {
 	u32 module_id;
 	u32 param_id;
@@ -2295,6 +2305,8 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 		size_t expected_size = 0, count;
 		struct lsm_params_info_32 *p_info_32 = NULL;
 		struct lsm_params_info_v2_32 *p_info_v2_32 = NULL;
+		struct lsm_params_info_v2_32_abi414 *p_info_v2_32_414 = NULL;
+		bool v2_abi414 = false;
 		struct lsm_params_info_v2 p_info;
 
 		if (!prtd->lsm_client->use_topology) {
@@ -2328,9 +2340,15 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 			goto done;
 		}
 
-		expected_size = (cmd == SNDRV_LSM_SET_MODULE_PARAMS_32) ?
+		if (cmd == SNDRV_LSM_SET_MODULE_PARAMS_V2_32 &&
+		    p_data.data_size == p_data.num_params * sizeof(struct lsm_params_info_v2_32_abi414)) {
+			expected_size = p_data.num_params * sizeof(struct lsm_params_info_v2_32_abi414);
+			v2_abi414 = true;
+		} else {
+			expected_size = (cmd == SNDRV_LSM_SET_MODULE_PARAMS_32) ?
 					p_data.num_params * sizeof(struct lsm_params_info_32) :
-					p_data.num_params * sizeof(struct lsm_params_info_v2_32);
+						p_data.num_params * sizeof(struct lsm_params_info_v2_32);
+		}
 
 		if (p_data.data_size != expected_size) {
 			dev_err(rtd->dev,
@@ -2359,6 +2377,8 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 
 		if (cmd == SNDRV_LSM_SET_MODULE_PARAMS_32)
 			p_info_32 = (struct lsm_params_info_32 *) params32;
+		else if (v2_abi414)
+			p_info_v2_32_414 = (struct lsm_params_info_v2_32_abi414 *) params32;
 		else
 			p_info_v2_32 = (struct lsm_params_info_v2_32 *) params32;
 
@@ -2375,6 +2395,16 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 				p_info.model_id = 0;
 
 				p_info_32++;
+			} else if (v2_abi414) {
+				p_info.module_id = p_info_v2_32_414->module_id;
+				p_info.param_id = p_info_v2_32_414->param_id;
+				p_info.param_size = p_info_v2_32_414->param_size;
+				p_info.param_data = compat_ptr(p_info_v2_32_414->param_data);
+				p_info.param_type = p_info_v2_32_414->param_type;
+				p_info.instance_id = p_info_v2_32_414->instance_id;
+				p_info.stage_idx = p_info_v2_32_414->stage_idx;
+				p_info.model_id = 0;
+				p_info_v2_32_414++;
 			} else {
 				p_info.module_id = p_info_v2_32->module_id;
 				p_info.param_id = p_info_v2_32->param_id;
