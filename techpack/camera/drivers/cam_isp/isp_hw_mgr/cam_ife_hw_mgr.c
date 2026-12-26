@@ -7202,8 +7202,11 @@ start_only:
 		default:
 			break;
 		}
+		pr_emerg("CAM_BCRUMB: mgr ife_out[%u] start res_id:%u\n",
+			i, hw_mgr_res->res_id);
 		rc = cam_ife_hw_mgr_start_hw_res(
 			&ctx->res_list_ife_out[i], ctx);
+		pr_emerg("CAM_BCRUMB: mgr ife_out[%u] done rc:%d\n", i, rc);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Can not start IFE OUT (%d)",
 				 i);
@@ -7228,7 +7231,11 @@ start_only:
 				cam_isp_is_ctx_primary_rdi(ctx);
 		}
 
+		pr_emerg("CAM_BCRUMB: mgr ife_src start res_id:%u\n",
+			hw_mgr_res->res_id);
 		rc = cam_ife_hw_mgr_start_hw_res(hw_mgr_res, ctx);
+		pr_emerg("CAM_BCRUMB: mgr ife_src done res_id:%u rc:%d\n",
+			hw_mgr_res->res_id, rc);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Can not start IFE Mux (%d)",
 				 hw_mgr_res->res_id);
@@ -7265,7 +7272,11 @@ start_only:
 	CAM_DBG(CAM_ISP, "START BUS RD ... in ctx id:%d",
 		ctx->ctx_index);
 	list_for_each_entry(hw_mgr_res, &ctx->res_list_ife_in_rd, list) {
+		pr_emerg("CAM_BCRUMB: mgr bus_rd start res_id:%u\n",
+			hw_mgr_res->res_id);
 		rc = cam_ife_hw_mgr_start_hw_res(hw_mgr_res, ctx);
+		pr_emerg("CAM_BCRUMB: mgr bus_rd done res_id:%u rc:%d\n",
+			hw_mgr_res->res_id, rc);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Can not start BUS RD (%d)",
 				hw_mgr_res->res_id);
@@ -7285,13 +7296,18 @@ start_only:
 	CAM_DBG(CAM_ISP, "START CSID HW ... in ctx id:%d",
 		ctx->ctx_index);
 	/* Start the IFE CSID HW devices */
+	pr_emerg("CAM_BCRUMB: mgr csid_start enter ctx:%d primary:%u\n",
+		ctx->ctx_index, primary_rdi_csid_res);
 	rc = cam_ife_mgr_csid_start_hw(ctx, primary_rdi_csid_res,
 		start_isp->is_internal_start);
+	pr_emerg("CAM_BCRUMB: mgr csid_start exit ctx:%d rc:%d\n",
+		ctx->ctx_index, rc);
 	if (rc)
 		goto err;
 
 	/* Start IFE root node: do nothing */
 	CAM_DBG(CAM_ISP, "Start success for ctx id:%d", ctx->ctx_index);
+	pr_emerg("CAM_BCRUMB: mgr start_hw SUCCESS ctx:%d\n", ctx->ctx_index);
 
 	return 0;
 
