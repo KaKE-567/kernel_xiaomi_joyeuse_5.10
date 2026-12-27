@@ -36,6 +36,7 @@
 #include <linux/firmware.h>
 #include <linux/of_address.h>
 #include <linux/pm_domain.h>
+#include <linux/pm_opp.h>
 #include <linux/pm_runtime.h>
 #include <linux/qcom_scm.h>
 #include <linux/soc/qcom/mdt_loader.h>
@@ -4132,8 +4133,10 @@ static int __init_bus(struct venus_hfi_device *device)
 		}
 
 		bus->freq_table[0] = bus->range[0] ?: 1000;
+		dev_pm_opp_add(bus->dev, bus->freq_table[0], 0);
 		if (bus->range[1] > bus->freq_table[0]) {
 			bus->freq_table[1] = bus->range[1];
+			dev_pm_opp_add(bus->dev, bus->freq_table[1], 0);
 			profile.max_state = 2;
 		} else {
 			profile.max_state = 1;
