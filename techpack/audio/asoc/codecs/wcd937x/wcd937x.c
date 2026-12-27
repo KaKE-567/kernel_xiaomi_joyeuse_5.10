@@ -2546,11 +2546,13 @@ static const struct snd_soc_dapm_widget wcd9375_dapm_widgets[] = {
 static const struct snd_soc_dapm_route wcd937x_audio_map[] = {
 	{"WCD_TX_DUMMY", NULL, "WCD_TX_OUTPUT"},
 	{"WCD_TX_OUTPUT", NULL, "ADC1_MIXER"},
+	{"ADC1_OUTPUT", NULL, "ADC1_MIXER"},
 	{"ADC1_MIXER", "Switch", "ADC1 REQ"},
 	{"ADC1 REQ", NULL, "ADC1"},
 	{"ADC1", NULL, "AMIC1"},
 
 	{"WCD_TX_OUTPUT", NULL, "ADC2_MIXER"},
+	{"ADC2_OUTPUT", NULL, "ADC2_MIXER"},
 	{"ADC2_MIXER", "Switch", "ADC2 REQ"},
 	{"ADC2 REQ", NULL, "ADC2"},
 	{"ADC2", NULL, "ADC2 MUX"},
