@@ -3476,7 +3476,7 @@ static int qg_determine_pon_soc(struct qpnp_qg *chip)
 		goto use_pon_ocv;
 
 	/* Reject stale SHUTDOWN_SOC if it wildly disagrees with live PON OCV */
-	if ((shutdown[SDAM_SOC] == 0 && pon_soc >= 15) ||
+	if ((shutdown[SDAM_SOC] <= 5 && pon_soc >= 15) ||
 	    (shutdown[SDAM_SOC] >= 15 && pon_soc <= 5))
 		goto use_pon_ocv;
 

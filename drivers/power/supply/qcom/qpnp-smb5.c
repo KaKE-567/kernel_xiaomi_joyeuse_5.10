@@ -962,6 +962,163 @@ static int smb5_init_usb_psy(struct smb5 *chip)
 }
 
 /********************************
+ * USB MAIN PSY REGISTRATION    *
+ ********************************/
+/*
+ * Legacy 4.14 /sys/class/power_supply/main/ power supply required by
+ * LineageOS 20 vendor hvdcp_opti. At startup hvdcp_opti checks whether
+ * /sys/class/power_supply/main/ exists and silently disables QG-D, SOH-D,
+ * and 7 other threads when absent, leaving battery SOC frozen at boot.
+ */
+static struct smb5 *smb5_main_from_dev(struct device *dev)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+
+	if (!psy)
+		return NULL;
+
+	return power_supply_get_drvdata(psy);
+}
+
+static ssize_t smb5_main_read_iio(struct device *dev, int channel, char *buf)
+{
+	struct smb5 *chip = smb5_main_from_dev(dev);
+	int val = 0, rc;
+
+	if (!chip)
+		return -ENODEV;
+
+	rc = smb5_iio_get_prop(&chip->chg, channel, &val);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t smb5_main_write_iio(struct device *dev, int channel,
+				   const char *buf, size_t count)
+{
+	struct smb5 *chip = smb5_main_from_dev(dev);
+	int val = 0, rc;
+
+	if (!chip)
+		return -ENODEV;
+
+	rc = kstrtoint(buf, 0, &val);
+	if (rc < 0)
+		return rc;
+
+	rc = smb5_iio_set_prop(&chip->chg, channel, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+#define SMB5_MAIN_IIO_ATTR_RO(_name, _chan)				\
+static ssize_t main_##_name##_show(struct device *dev,			\
+		struct device_attribute *attr, char *buf)		\
+{									\
+	return smb5_main_read_iio(dev, _chan, buf);			\
+}									\
+static struct device_attribute dev_attr_main_##_name =			\
+	__ATTR(_name, 0444, main_##_name##_show, NULL)
+
+#define SMB5_MAIN_IIO_ATTR_RW(_name, _chan)				\
+static ssize_t main_##_name##_show(struct device *dev,			\
+		struct device_attribute *attr, char *buf)		\
+{									\
+	return smb5_main_read_iio(dev, _chan, buf);			\
+}									\
+static ssize_t main_##_name##_store(struct device *dev,			\
+		struct device_attribute *attr, const char *buf,		\
+		size_t count)						\
+{									\
+	return smb5_main_write_iio(dev, _chan, buf, count);		\
+}									\
+static struct device_attribute dev_attr_main_##_name =			\
+	__ATTR(_name, 0644, main_##_name##_show, main_##_name##_store)
+
+SMB5_MAIN_IIO_ATTR_RO(input_current_settled, PSY_IIO_MAIN_INPUT_CURRENT_SETTLED);
+SMB5_MAIN_IIO_ATTR_RO(input_voltage_settled, PSY_IIO_MAIN_INPUT_VOLTAGE_SETTLED);
+SMB5_MAIN_IIO_ATTR_RO(fcc_delta, PSY_IIO_FCC_DELTA);
+SMB5_MAIN_IIO_ATTR_RO(flash_active, PSY_IIO_FLASH_ACTIVE);
+SMB5_MAIN_IIO_ATTR_RO(flash_trigger, PSY_IIO_FLASH_TRIGGER);
+SMB5_MAIN_IIO_ATTR_RW(toggle_stat, PSY_IIO_TOGGLE_STAT);
+SMB5_MAIN_IIO_ATTR_RW(main_fcc_max, PSY_IIO_MAIN_FCC_MAX);
+SMB5_MAIN_IIO_ATTR_RO(irq_status, PSY_IIO_IRQ_STATUS);
+SMB5_MAIN_IIO_ATTR_RW(force_main_fcc, PSY_IIO_FORCE_MAIN_FCC);
+SMB5_MAIN_IIO_ATTR_RW(force_main_icl, PSY_IIO_FORCE_MAIN_ICL);
+SMB5_MAIN_IIO_ATTR_RW(comp_clamp_level, PSY_IIO_COMP_CLAMP_LEVEL);
+SMB5_MAIN_IIO_ATTR_RW(hot_temp, PSY_IIO_HOT_TEMP);
+SMB5_MAIN_IIO_ATTR_RW(voltage_max, PSY_IIO_VOLTAGE_MAX);
+SMB5_MAIN_IIO_ATTR_RW(constant_charge_current_max, PSY_IIO_CONSTANT_CHARGE_CURRENT_MAX);
+SMB5_MAIN_IIO_ATTR_RW(current_max, PSY_IIO_CURRENT_MAX);
+SMB5_MAIN_IIO_ATTR_RO(health, PSY_IIO_HEALTH);
+
+static struct attribute *smb5_main_attrs[] = {
+	&dev_attr_main_input_current_settled.attr,
+	&dev_attr_main_input_voltage_settled.attr,
+	&dev_attr_main_fcc_delta.attr,
+	&dev_attr_main_flash_active.attr,
+	&dev_attr_main_flash_trigger.attr,
+	&dev_attr_main_toggle_stat.attr,
+	&dev_attr_main_main_fcc_max.attr,
+	&dev_attr_main_irq_status.attr,
+	&dev_attr_main_force_main_fcc.attr,
+	&dev_attr_main_force_main_icl.attr,
+	&dev_attr_main_comp_clamp_level.attr,
+	&dev_attr_main_hot_temp.attr,
+	&dev_attr_main_voltage_max.attr,
+	&dev_attr_main_constant_charge_current_max.attr,
+	&dev_attr_main_current_max.attr,
+	&dev_attr_main_health.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(smb5_main);
+
+static enum power_supply_property smb5_usb_main_props[] = {
+	POWER_SUPPLY_PROP_TYPE,
+};
+
+static int smb5_usb_main_get_prop(struct power_supply *psy,
+		enum power_supply_property psp,
+		union power_supply_propval *val)
+{
+	if (psp == POWER_SUPPLY_PROP_TYPE)
+		val->intval = POWER_SUPPLY_TYPE_MAINS;
+	return 0;
+}
+
+static const struct power_supply_desc usb_main_psy_desc = {
+	.name = "main",
+	.type = POWER_SUPPLY_TYPE_MAINS,
+	.properties = smb5_usb_main_props,
+	.num_properties = ARRAY_SIZE(smb5_usb_main_props),
+	.get_property = smb5_usb_main_get_prop,
+};
+
+static int smb5_init_usb_main_psy(struct smb5 *chip)
+{
+	struct power_supply_config usb_main_cfg = {};
+	struct smb_charger *chg = &chip->chg;
+	struct power_supply *main_psy;
+
+	usb_main_cfg.drv_data = chip;
+	usb_main_cfg.of_node = chg->dev->of_node;
+	usb_main_cfg.attr_grp = smb5_main_groups;
+	main_psy = devm_power_supply_register(chg->dev,
+					      &usb_main_psy_desc,
+					      &usb_main_cfg);
+	if (IS_ERR(main_psy)) {
+		pr_err("Couldn't register USB main power supply\n");
+		return PTR_ERR(main_psy);
+	}
+
+	return 0;
+}
+
+/********************************
  * USB PC_PORT PSY REGISTRATION *
  ********************************/
 static enum power_supply_property smb5_usb_port_props[] = {
@@ -3209,6 +3366,12 @@ static int smb5_probe(struct platform_device *pdev)
 	rc = smb5_init_usb_psy(chip);
 	if (rc < 0) {
 		pr_err("Couldn't initialize usb psy rc=%d\n", rc);
+		goto cleanup;
+	}
+
+	rc = smb5_init_usb_main_psy(chip);
+	if (rc < 0) {
+		pr_err("Couldn't initialize usb main psy rc=%d\n", rc);
 		goto cleanup;
 	}
 
