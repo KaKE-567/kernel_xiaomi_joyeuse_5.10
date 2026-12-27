@@ -4005,10 +4005,40 @@ static inline int __unprepare_ahb2axi_bridge(struct venus_hfi_device *device,
 	return 0;
 }
 
+#define VIDC_WRAPPER_VCODEC0_MMCC_POWER_STATUS	(VIDC_WRAPPER_BASE_OFFS + 0x90)
+#define VIDC_WRAPPER_VCODEC0_MMCC_POWER_CONTROL	(VIDC_WRAPPER_BASE_OFFS + 0x94)
+
+static void __venus_vcodec0_pwr_ctrl(struct venus_hfi_device *device, bool enable)
+{
+	void __iomem *base = device->hal_data->register_base;
+	u32 val;
+	int rc;
+
+	if (!base || !device->pd_vcodec0)
+		return;
+
+	if (enable) {
+		writel_relaxed(0, base + VIDC_WRAPPER_VCODEC0_MMCC_POWER_CONTROL);
+		rc = readl_poll_timeout(base + VIDC_WRAPPER_VCODEC0_MMCC_POWER_STATUS,
+					val, val & BIT(1), 1, 100);
+		if (rc)
+			pr_warn("msm_vidc: vcodec0 pwr on poll timeout: 0x%x\n", val);
+		else
+			pr_info("msm_vidc: vcodec0_gdsc HW_CTRL powered ON (0x%x)\n", val);
+	} else {
+		writel_relaxed(1, base + VIDC_WRAPPER_VCODEC0_MMCC_POWER_CONTROL);
+		rc = readl_poll_timeout(base + VIDC_WRAPPER_VCODEC0_MMCC_POWER_STATUS,
+					val, !(val & BIT(1)), 1, 100);
+		if (rc)
+			pr_warn("msm_vidc: vcodec0 pwr off poll timeout: 0x%x\n", val);
+	}
+}
+
 static inline int __prepare_enable_clks(struct venus_hfi_device *device)
 {
 	struct clock_info *cl = NULL, *cl_fail = NULL;
 	int rc = 0, c = 0;
+	bool vcodec0_forced_on = false;
 
 	if (!device) {
 		dprintk(VIDC_ERR, "Invalid params: %pK\n", device);
@@ -4016,6 +4046,10 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device)
 	}
 
 	venus_hfi_for_each_clock(device, cl) {
+		if (!strcmp(cl->name, "core0_clk") && !vcodec0_forced_on) {
+			__venus_vcodec0_pwr_ctrl(device, true);
+			vcodec0_forced_on = true;
+		}
 		/*
 		 * For the clocks we control, set the rate prior to preparing
 		 * them.  Since we don't really have a load at this point, scale
@@ -4039,7 +4073,8 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device)
 		}
 		rc = clk_prepare_enable(cl->clk);
 		if (rc) {
-			dprintk(VIDC_ERR, "Failed to enable clocks\n");
+			pr_err("msm_vidc: clk_prepare_enable(%s) failed: %d\n",
+				cl->name, rc);
 			cl_fail = cl;
 			goto fail_clk_enable;
 		}
@@ -4048,10 +4083,16 @@ static inline int __prepare_enable_clks(struct venus_hfi_device *device)
 		dprintk(VIDC_DBG, "Clock: %s prepared and enabled\n", cl->name);
 	}
 
+	if (vcodec0_forced_on)
+		__venus_vcodec0_pwr_ctrl(device, false);
+
+	pr_info("msm_vidc: enabled all %d clocks OK\n", c);
 	call_venus_op(device, clock_config_on_enable, device);
 	return rc;
 
 fail_clk_enable:
+	if (vcodec0_forced_on)
+		__venus_vcodec0_pwr_ctrl(device, false);
 	venus_hfi_for_each_clock_reverse_continue(device, cl, c) {
 		dprintk(VIDC_ERR, "Clock: %s disable and unprepare\n",
 			cl->name);
@@ -4133,13 +4174,25 @@ static int __init_bus(struct venus_hfi_device *device)
 		}
 
 		bus->freq_table[0] = bus->range[0] ?: 1000;
-		dev_pm_opp_add(bus->dev, bus->freq_table[0], 0);
-		if (bus->range[1] > bus->freq_table[0]) {
-			bus->freq_table[1] = bus->range[1];
-			dev_pm_opp_add(bus->dev, bus->freq_table[1], 0);
-			profile.max_state = 2;
-		} else {
-			profile.max_state = 1;
+		{
+			struct dev_pm_opp *opp;
+
+			opp = dev_pm_opp_find_freq_exact(bus->dev, bus->freq_table[0], true);
+			if (IS_ERR(opp))
+				dev_pm_opp_add(bus->dev, bus->freq_table[0], 0);
+			else
+				dev_pm_opp_put(opp);
+			if (bus->range[1] > bus->freq_table[0]) {
+				bus->freq_table[1] = bus->range[1];
+				opp = dev_pm_opp_find_freq_exact(bus->dev, bus->freq_table[1], true);
+				if (IS_ERR(opp))
+					dev_pm_opp_add(bus->dev, bus->freq_table[1], 0);
+				else
+					dev_pm_opp_put(opp);
+				profile.max_state = 2;
+			} else {
+				profile.max_state = 1;
+			}
 		}
 		profile.initial_freq = bus->freq_table[0];
 		profile.freq_table = bus->freq_table;
