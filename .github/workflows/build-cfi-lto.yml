@@ -38,7 +38,28 @@ jobs:
       - name: Integrate latest official KernelSU (v3.3.2)
         run: |
           set -euo pipefail
-          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/v3.3.2/kernel/setup.sh" | bash -s v3.3.2
+          KSU_VER="v3.3.2"
+          KSU_URL="https://raw.githubusercontent.com/tiann/KernelSU/${KSU_VER}/kernel/setup.sh"
+          KSU_SHA256="7bacc8eb765e43f00bc751c41d72e727ba8dcbf22b9cdfad5849ebbcc8af0c1e"
+          KSU_SCRIPT="/tmp/ksu-setup.sh"
+          OK=0
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$KSU_URL" -o "$KSU_SCRIPT"; then
+              if head -n 1 "$KSU_SCRIPT" | grep -q "^#!" && ! grep -q "<?xml" "$KSU_SCRIPT"; then
+                GOT_SHA="$(sha256sum "$KSU_SCRIPT" | awk '{print $1}')"
+                if [ "$GOT_SHA" = "$KSU_SHA256" ] && bash -n "$KSU_SCRIPT"; then
+                  OK=1; break
+                fi
+                echo "Attempt ${attempt}: checksum or syntax mismatch (got ${GOT_SHA})"
+              else
+                echo "Attempt ${attempt}: non-shell/XML response"
+              fi
+            fi
+            sleep 3
+          done
+          [ "$OK" -eq 1 ] || { echo "ERROR: Failed to fetch verified KernelSU setup.sh"; exit 1; }
+          bash "$KSU_SCRIPT" "$KSU_VER"
+          rm -f "$KSU_SCRIPT"
           ls -la drivers/kernelsu/
 
       - name: Patch KernelSU for clang-12 FullLTO + CFI anonymous jump tables
