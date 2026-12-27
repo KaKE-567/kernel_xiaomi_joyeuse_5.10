@@ -12718,7 +12718,8 @@ static int cam_ife_mgr_cmd_get_sof_timestamp(
 	uint64_t                             *boot_time_stamp,
 	uint64_t                             *prev_time_stamp)
 {
-	int                                   rc = -EINVAL;
+	int                                   rc = -EINVAL, master_rc = -EINVAL;
+	bool                                  master_read = false;
 	uint32_t                              i;
 	struct cam_isp_hw_mgr_res            *hw_mgr_res;
 	struct cam_hw_intf                   *hw_intf;
@@ -12747,6 +12748,7 @@ static int cam_ife_mgr_cmd_get_sof_timestamp(
 			 * master(left) would be sufficient
 			 */
 
+			memset(&csid_get_time, 0, sizeof(csid_get_time));
 			csid_get_time.node_res =
 				hw_mgr_res->hw_res[i];
 			csid_get_time.get_prev_timestamp = (prev_time_stamp != NULL);
@@ -12756,18 +12758,24 @@ static int cam_ife_mgr_cmd_get_sof_timestamp(
 				&csid_get_time,
 				sizeof(
 				struct cam_csid_get_time_stamp_args));
-			if (!rc && (i == CAM_ISP_HW_SPLIT_LEFT)) {
-				*time_stamp =
-					csid_get_time.time_stamp_val;
-				*boot_time_stamp =
-					csid_get_time.boot_timestamp;
-				if (prev_time_stamp)
-					*prev_time_stamp =
-						csid_get_time.prev_time_stamp_val;
+			if (i == CAM_ISP_HW_SPLIT_LEFT) {
+				master_read = true;
+				master_rc = rc;
+				if (!rc) {
+					*time_stamp =
+						csid_get_time.time_stamp_val;
+					*boot_time_stamp =
+						csid_get_time.boot_timestamp;
+					if (prev_time_stamp)
+						*prev_time_stamp =
+							csid_get_time.prev_time_stamp_val;
+				}
 			}
 		}
 	}
 
+	if (master_read)
+		rc = master_rc;
 	if (rc)
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "Getting sof time stamp failed");
 

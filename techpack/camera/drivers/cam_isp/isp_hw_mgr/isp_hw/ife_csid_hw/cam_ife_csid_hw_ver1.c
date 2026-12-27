@@ -3462,16 +3462,40 @@ static int cam_ife_csid_ver1_print_hbi_vbi(
 	return 0;
 }
 
+static int __cam_ife_csid_ver1_read_qtimer_ns(
+	void __iomem *mem_base, uint32_t lo_addr, uint32_t hi_addr,
+	uint64_t *ts_ns)
+{
+	uint64_t hi1, hi2, lo, raw;
+	int tries;
+
+	for (tries = 0; tries < 3; tries++) {
+		hi1 = cam_io_r_mb(mem_base + hi_addr);
+		lo = cam_io_r_mb(mem_base + lo_addr);
+		hi2 = cam_io_r_mb(mem_base + hi_addr);
+		if (hi1 == hi2) {
+			raw = (hi1 << 32) | lo;
+			*ts_ns = mul_u64_u32_div(raw,
+				CAM_IFE_CSID_QTIMER_MUL_FACTOR,
+				CAM_IFE_CSID_QTIMER_DIV_FACTOR);
+			return 0;
+		}
+	}
+
+	return -EAGAIN;
+}
+
 static int cam_ife_csid_ver1_get_time_stamp(
 	struct cam_ife_csid_ver1_hw  *csid_hw, void *cmd_args)
 {
 	struct cam_isp_resource_node         *res = NULL;
-	uint64_t time_lo, time_hi;
 	struct cam_hw_soc_info              *soc_info;
 	struct cam_csid_get_time_stamp_args *timestamp_args;
 	struct cam_ife_csid_ver1_reg_info *csid_reg;
 	struct timespec64 ts;
 	uint32_t curr_0_sof_addr, curr_1_sof_addr;
+	uint32_t prev_0_sof_addr = 0, prev_1_sof_addr = 0;
+	int rc;
 
 	timestamp_args = (struct cam_csid_get_time_stamp_args *)cmd_args;
 	res = timestamp_args->node_res;
@@ -3497,7 +3521,9 @@ static int cam_ife_csid_ver1_get_time_stamp(
 	switch (res->res_id) {
 	case CAM_IFE_PIX_PATH_RES_IPP:
 		curr_0_sof_addr = csid_reg->ipp_reg->timestamp_curr0_sof_addr;
+		prev_0_sof_addr = csid_reg->ipp_reg->timestamp_prev0_sof_addr;
 		curr_1_sof_addr = csid_reg->ipp_reg->timestamp_curr1_sof_addr;
+		prev_1_sof_addr = csid_reg->ipp_reg->timestamp_prev1_sof_addr;
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
 		curr_0_sof_addr = csid_reg->ppp_reg->timestamp_curr0_sof_addr;
@@ -3514,6 +3540,15 @@ static int cam_ife_csid_ver1_get_time_stamp(
 		curr_1_sof_addr =
 			csid_reg->rdi_reg
 			[res->res_id]->timestamp_curr1_sof_addr;
+		if (res->res_id < csid_reg->cmn_reg->num_rdis &&
+			csid_reg->rdi_reg[res->res_id]) {
+			prev_0_sof_addr =
+				csid_reg->rdi_reg
+				[res->res_id]->timestamp_prev0_sof_addr;
+			prev_1_sof_addr =
+				csid_reg->rdi_reg
+				[res->res_id]->timestamp_prev1_sof_addr;
+		}
 	break;
 	default:
 		CAM_ERR(CAM_ISP, "CSID:%d invalid res %d",
@@ -3521,16 +3556,48 @@ static int cam_ife_csid_ver1_get_time_stamp(
 		return -EINVAL;
 	}
 
-	time_hi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			curr_1_sof_addr);
-	time_lo = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			curr_0_sof_addr);
-	timestamp_args->time_stamp_val = (time_hi << 32) | time_lo;
+	if (timestamp_args->get_prev_timestamp) {
+		uint64_t prev_a = 0, prev_b = 0, curr = 0;
+		int pair_tries;
 
-	timestamp_args->time_stamp_val = mul_u64_u32_div(
-		timestamp_args->time_stamp_val,
-		CAM_IFE_CSID_QTIMER_MUL_FACTOR,
-		CAM_IFE_CSID_QTIMER_DIV_FACTOR);
+		if (!prev_0_sof_addr || !prev_1_sof_addr) {
+			CAM_DBG(CAM_ISP, "CSID:%d prev SOF ts unsupported for res %d",
+				csid_hw->hw_intf->hw_idx, res->res_id);
+			return -EOPNOTSUPP;
+		}
+		/* Sample prev, curr, prev to reject cross-frame boundary tearing */
+		for (pair_tries = 0; pair_tries < 3; pair_tries++) {
+			rc = __cam_ife_csid_ver1_read_qtimer_ns(
+				soc_info->reg_map[0].mem_base,
+				prev_0_sof_addr, prev_1_sof_addr, &prev_a);
+			if (rc)
+				return rc;
+			rc = __cam_ife_csid_ver1_read_qtimer_ns(
+				soc_info->reg_map[0].mem_base,
+				curr_0_sof_addr, curr_1_sof_addr, &curr);
+			if (rc)
+				return rc;
+			rc = __cam_ife_csid_ver1_read_qtimer_ns(
+				soc_info->reg_map[0].mem_base,
+				prev_0_sof_addr, prev_1_sof_addr, &prev_b);
+			if (rc)
+				return rc;
+			if (prev_a == prev_b) {
+				timestamp_args->prev_time_stamp_val = prev_a;
+				timestamp_args->time_stamp_val = curr;
+				break;
+			}
+		}
+		if (pair_tries >= 3)
+			return -EAGAIN;
+	} else {
+		rc = __cam_ife_csid_ver1_read_qtimer_ns(
+			soc_info->reg_map[0].mem_base,
+			curr_0_sof_addr, curr_1_sof_addr,
+			&timestamp_args->time_stamp_val);
+		if (rc)
+			return rc;
+	}
 
 	if (qtime_to_boottime == 0) {
 		ktime_get_boottime_ts64(&ts);
