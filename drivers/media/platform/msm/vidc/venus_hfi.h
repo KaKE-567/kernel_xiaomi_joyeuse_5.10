@@ -149,7 +149,8 @@ struct vidc_iface_q_info {
 
 #define venus_hfi_for_each_thing_reverse(__device, __thing, __thingy) \
 	venus_hfi_for_each_thing_reverse_continue(__device, __thing, __thingy, \
-			(__device)->res->__thingy##_set.count - 1)
+			((__device)->res->__thingy##_set.count ? \
+			(__device)->res->__thingy##_set.count - 1 : 0))
 
 /* TODO: the __from parameter technically not required since we can figure it
  * out with some pointer magic (i.e. __thing - __thing##_tbl[0]).  If this macro
@@ -157,17 +158,23 @@ struct vidc_iface_q_info {
  * since it introduces unneccessary complexity.
  */
 #define venus_hfi_for_each_thing_continue(__device, __thing, __thingy, __from) \
-	for (__thing = &(__device)->res->\
-			__thingy##_set.__thingy##_tbl[__from]; \
-		__thing < &(__device)->res->__thingy##_set.__thingy##_tbl[0] + \
-			((__device)->res->__thingy##_set.count - __from); \
+	for (__thing = ((__device)->res->__thingy##_set.count && \
+			(__device)->res->__thingy##_set.__thingy##_tbl && \
+			!ZERO_OR_NULL_PTR((__device)->res->__thingy##_set.__thingy##_tbl) && \
+			(__from) < (__device)->res->__thingy##_set.count) ? \
+			&(__device)->res->__thingy##_set.__thingy##_tbl[__from] : NULL; \
+		__thing && __thing < &(__device)->res->__thingy##_set.__thingy##_tbl[0] + \
+			(__device)->res->__thingy##_set.count; \
 		++__thing)
 
 #define venus_hfi_for_each_thing_reverse_continue(__device, __thing, __thingy, \
 		__from) \
-	for (__thing = &(__device)->res->\
-			__thingy##_set.__thingy##_tbl[__from]; \
-		__thing >= &(__device)->res->__thingy##_set.__thingy##_tbl[0]; \
+	for (__thing = ((__device)->res->__thingy##_set.count && \
+			(__device)->res->__thingy##_set.__thingy##_tbl && \
+			!ZERO_OR_NULL_PTR((__device)->res->__thingy##_set.__thingy##_tbl) && \
+			(__from) < (__device)->res->__thingy##_set.count) ? \
+			&(__device)->res->__thingy##_set.__thingy##_tbl[__from] : NULL; \
+		__thing && __thing >= &(__device)->res->__thingy##_set.__thingy##_tbl[0]; \
 		--__thing)
 
 /* Regular set helpers */

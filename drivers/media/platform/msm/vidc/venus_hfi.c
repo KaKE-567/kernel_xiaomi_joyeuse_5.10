@@ -4071,12 +4071,17 @@ static void __deinit_bus(struct venus_hfi_device *device)
 	device->bus_vote = DEFAULT_BUS_VOTE;
 
 	venus_hfi_for_each_bus_reverse(device, bus) {
-		devfreq_remove_device(bus->devfreq);
-		bus->devfreq = NULL;
-		dev_set_drvdata(bus->dev, NULL);
+		if (bus->devfreq) {
+			devfreq_remove_device(bus->devfreq);
+			bus->devfreq = NULL;
+		}
+		if (bus->dev)
+			dev_set_drvdata(bus->dev, NULL);
 
-		msm_bus_scale_unregister(bus->client);
-		bus->client = NULL;
+		if (bus->client) {
+			msm_bus_scale_unregister(bus->client);
+			bus->client = NULL;
+		}
 	}
 }
 
@@ -4131,8 +4136,7 @@ static int __init_bus(struct venus_hfi_device *device)
 				&bus->devfreq_prof, bus->governor, NULL);
 		if (IS_ERR_OR_NULL(bus->devfreq)) {
 			rc = PTR_ERR(bus->devfreq) ?: -EBADHANDLE;
-			dprintk(VIDC_ERR,
-					"Failed to add devfreq device for bus %s and governor %s: %d\n",
+			pr_err("msm_vidc: devfreq_add_device(%s, %s) failed: %d\n",
 					bus->name, bus->governor, rc);
 			bus->devfreq = NULL;
 			goto err_add_dev;
@@ -4165,10 +4169,12 @@ static void __deinit_regulators(struct venus_hfi_device *device)
 		device->pd_venus = NULL;
 	}
 
-	venus_hfi_for_each_regulator_reverse(device, rinfo) {
-		if (rinfo->regulator) {
-			regulator_put(rinfo->regulator);
-			rinfo->regulator = NULL;
+	if (device->res && device->res->regulator_set.count) {
+		venus_hfi_for_each_regulator_reverse(device, rinfo) {
+			if (rinfo->regulator) {
+				regulator_put(rinfo->regulator);
+				rinfo->regulator = NULL;
+			}
 		}
 	}
 }
@@ -4195,17 +4201,17 @@ static int __init_regulators(struct venus_hfi_device *device)
 		if (IS_ERR_OR_NULL(device->pd_venus)) {
 			rc = device->pd_venus ? PTR_ERR(device->pd_venus) : -ENODEV;
 			device->pd_venus = NULL;
-			dprintk(VIDC_ERR, "Failed to attach venus pd: %d\n", rc);
+			pr_err("msm_vidc: attach venus pd failed: %d\n", rc);
 			goto err_reg_get;
 		}
 		device->pd_vcodec0 = dev_pm_domain_attach_by_name(dev, "vcodec0");
 		if (IS_ERR_OR_NULL(device->pd_vcodec0)) {
 			rc = device->pd_vcodec0 ? PTR_ERR(device->pd_vcodec0) : -ENODEV;
 			device->pd_vcodec0 = NULL;
-			dprintk(VIDC_ERR, "Failed to attach vcodec0 pd: %d\n", rc);
+			pr_err("msm_vidc: attach vcodec0 pd failed: %d\n", rc);
 			goto err_reg_get;
 		}
-		dprintk(VIDC_INFO, "Attached venus & vcodec0 genpds\n");
+		pr_info("msm_vidc: attached venus & vcodec0 genpds\n");
 	}
 
 	return 0;
@@ -4363,7 +4369,9 @@ static int __protect_cp_mem(struct venus_hfi_device *device)
 	rc = qcom_scm_mem_protect_video_var(memprot.cp_start, memprot.cp_size,
 			memprot.cp_nonpixel_start, memprot.cp_nonpixel_size);
 	if (rc) {
-		dprintk(VIDC_ERR, "Failed to protect video memory: %d\n", rc);
+		pr_err("msm_vidc: protect_video_var(0x%x, 0x%x, 0x%x, 0x%x) failed: %d\n",
+			memprot.cp_start, memprot.cp_size,
+			memprot.cp_nonpixel_start, memprot.cp_nonpixel_size, rc);
 	}
 
 	trace_venus_hfi_var_done(
@@ -4972,15 +4980,15 @@ static int __venus_pas_load_fw(struct device *dev, const char *fw_base)
 			   mem_va, r.start, resource_size(&r), NULL);
 	memunmap(mem_va);
 	if (rc) {
-		dprintk(VIDC_ERR, "qcom_mdt_load(%s) failed: %d\n", fwname, rc);
+		pr_err("msm_vidc: qcom_mdt_load(%s) failed: %d\n", fwname, rc);
 		goto err_release_fw;
 	}
 
 	rc = qcom_scm_pas_auth_and_reset(VENUS_PAS_ID);
 	if (rc)
-		dprintk(VIDC_ERR, "qcom_scm_pas_auth_and_reset failed: %d\n", rc);
+		pr_err("msm_vidc: qcom_scm_pas_auth_and_reset failed: %d\n", rc);
 	else
-		dprintk(VIDC_INFO, "Venus PAS firmware %s loaded & started\n", fwname);
+		pr_info("msm_vidc: Venus PAS firmware %s loaded & started!\n", fwname);
 
 err_release_fw:
 	release_firmware(mdt);
@@ -5017,7 +5025,7 @@ static int __load_fw(struct venus_hfi_device *device)
 			rc = __venus_pas_load_fw(&device->res->pdev->dev,
 						 device->res->fw_name);
 			if (rc) {
-				dprintk(VIDC_ERR, "Failed to download firmware: %d\n", rc);
+				pr_err("msm_vidc: __venus_pas_load_fw failed: %d\n", rc);
 				goto fail_load_fw;
 			}
 			device->resources.fw.cookie = (void *)1UL;
