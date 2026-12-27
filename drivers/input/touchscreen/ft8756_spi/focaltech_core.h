@@ -177,6 +177,10 @@ struct fts_ts_data {
 	bool cover_mode;
 	bool charger_mode;
 	bool gesture_mode;	/* gesture enable or disable, default: disable */
+	bool irq_registered;
+#if defined(CONFIG_FB)
+	bool fb_registered;
+#endif
 #ifdef CONFIG_PM
 	bool dev_pm_suspend;
 #endif

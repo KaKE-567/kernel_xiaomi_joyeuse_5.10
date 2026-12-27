@@ -38,6 +38,7 @@
 #include <linux/of_device.h>
 #include <linux/of_gpio.h>
 #include <linux/of_irq.h>
+#include <linux/rwsem.h>
 #if defined(CONFIG_FB)
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -77,6 +78,8 @@ extern char *saved_command_line;
 #endif
 
 struct fts_ts_data *fts_data;
+static DECLARE_RWSEM(joyeuse_ts_rwsem);
+static bool joyeuse_ts_ready;
 
 int enter_palm_mode(struct fts_ts_data *data);
 int32_t fts_ts_enable_regulator(bool en);
@@ -85,9 +88,8 @@ void __weak lcd_esd_enable(bool on) {}
 static bool delay_gesture;
 static bool g_regulator_status;
 
-int lct_fts_tp_gesture_callback(bool flag)
+static int __lct_fts_tp_gesture_callback(struct fts_ts_data *ts_data, bool flag)
 {
-	struct fts_ts_data *ts_data = fts_data;
 	if (ts_data->suspended) {
 		delay_gesture = true;
 		FTS_INFO("The gesture mode will be %s the next time you wakes up.", flag ? "enabled" : "disabled");
@@ -102,6 +104,20 @@ int lct_fts_tp_gesture_callback(bool flag)
 	else
 		ts_data->gesture_mode = DISABLE;
 	return 0;
+}
+
+int lct_fts_tp_gesture_callback(bool flag)
+{
+	int ret;
+
+	down_read(&joyeuse_ts_rwsem);
+	if (!READ_ONCE(joyeuse_ts_ready) || !fts_data) {
+		up_read(&joyeuse_ts_rwsem);
+		return -ENODEV;
+	}
+	ret = __lct_fts_tp_gesture_callback(fts_data, flag);
+	up_read(&joyeuse_ts_rwsem);
+	return ret;
 }
 
 #if LCT_TP_USB_PLUGIN
@@ -1291,21 +1307,27 @@ static void fts_resume_work(struct work_struct *work)
 
 void joyeuse_ts_reset_high(void)
 {
-	struct fts_ts_data *ts_data = fts_data;
+	struct fts_ts_data *ts_data;
 
-	if (!ts_data || !ts_data->pdata)
-		return;
-	if (gpio_is_valid(ts_data->pdata->reset_gpio))
+	down_read(&joyeuse_ts_rwsem);
+	ts_data = fts_data;
+	if (READ_ONCE(joyeuse_ts_ready) && ts_data && ts_data->pdata &&
+	    gpio_is_valid(ts_data->pdata->reset_gpio))
 		gpio_direction_output(ts_data->pdata->reset_gpio, 1);
+	up_read(&joyeuse_ts_rwsem);
 }
 EXPORT_SYMBOL_GPL(joyeuse_ts_reset_high);
 
 void joyeuse_ts_blank_notify(bool blank)
 {
-	struct fts_ts_data *ts_data = fts_data;
+	struct fts_ts_data *ts_data;
 
-	if (!ts_data || !ts_data->dev)
+	down_read(&joyeuse_ts_rwsem);
+	ts_data = fts_data;
+	if (!READ_ONCE(joyeuse_ts_ready) || !ts_data || !ts_data->dev) {
+		up_read(&joyeuse_ts_rwsem);
 		return;
+	}
 
 	if (blank) {
 		if (ts_data->ts_workqueue)
@@ -1316,6 +1338,7 @@ void joyeuse_ts_blank_notify(bool blank)
 	} else {
 		fts_ts_resume(ts_data->dev);
 	}
+	up_read(&joyeuse_ts_rwsem);
 }
 EXPORT_SYMBOL_GPL(joyeuse_ts_blank_notify);
 
@@ -1338,10 +1361,12 @@ static int fb_notifier_callback(struct notifier_block *self, unsigned long event
 	FTS_INFO("FB event:%lu,blank:%d", event, *blank);
 	switch (*blank) {
 	case FB_BLANK_UNBLANK:
-		queue_work(fts_data->ts_workqueue, &fts_data->resume_work);
+		if (ts_data->ts_workqueue)
+			queue_work(ts_data->ts_workqueue, &ts_data->resume_work);
 		break;
 	case FB_BLANK_POWERDOWN:
-		cancel_work_sync(&fts_data->resume_work);
+		if (ts_data->ts_workqueue)
+			cancel_work_sync(&ts_data->resume_work);
 		fts_ts_suspend(ts_data->dev);
 		break;
 	default:
@@ -1510,18 +1535,28 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 			memcpy(ts_data->pdata, ts_data->dev->platform_data, pdata_size);
 		} else {
 			FTS_ERROR("platform_data is null");
-			return -ENODEV;
+			ret = -ENODEV;
+			goto err_pdata;
 		}
 	}
 
 	ts_data->ts_workqueue = create_singlethread_workqueue("fts_wq");
 	if (!ts_data->ts_workqueue) {
 		FTS_ERROR("create fts workqueue fail");
+		ret = -ENOMEM;
+		goto err_pdata;
 	}
 
+#if defined(CONFIG_FB)
+	INIT_WORK(&ts_data->resume_work, fts_resume_work);
+#endif
 	spin_lock_init(&ts_data->irq_lock);
 	mutex_init(&ts_data->report_mutex);
 	mutex_init(&ts_data->bus_lock);
+#ifdef CONFIG_PM
+	ts_data->dev_pm_suspend = false;
+	init_completion(&ts_data->dev_pm_suspend_completion);
+#endif
 
 	/* Init communication interface */
 	ret = fts_bus_init(ts_data);
@@ -1610,19 +1645,19 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 		FTS_ERROR("request irq failed");
 		goto err_irq_req;
 	}
+	ts_data->irq_registered = true;
 
 	ret = fts_fwupg_init(ts_data);
 	if (ret) {
 		FTS_ERROR("init fw upgrade fail");
 	}
 #if defined(CONFIG_FB)
-	if (ts_data->ts_workqueue) {
-		INIT_WORK(&ts_data->resume_work, fts_resume_work);
-	}
 	ts_data->fb_notif.notifier_call = fb_notifier_callback;
 	ret = fb_register_client(&ts_data->fb_notif);
 	if (ret) {
 		FTS_ERROR("[FB]Unable to register fb_notifier: %d", ret);
+	} else {
+		ts_data->fb_registered = true;
 	}
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	ts_data->early_suspend.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN + FTS_SUSPEND_LEVEL;
@@ -1651,6 +1686,23 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 err_class_create:
 	class_destroy(ts_data->fts_tp_class);
 	ts_data->fts_tp_class = NULL;
+#if defined(CONFIG_FB)
+	if (ts_data->fb_registered) {
+		fb_unregister_client(&ts_data->fb_notif);
+		ts_data->fb_registered = false;
+	}
+#elif defined(CONFIG_HAS_EARLYSUSPEND)
+	unregister_early_suspend(&ts_data->early_suspend);
+#endif
+	if (ts_data->irq_registered) {
+		free_irq(ts_data->irq, ts_data);
+		ts_data->irq_registered = false;
+	}
+#if defined(CONFIG_FB)
+	if (ts_data->ts_workqueue)
+		cancel_work_sync(&ts_data->resume_work);
+#endif
+	fts_fwupg_exit(ts_data);
 err_irq_req:
 	fts_ts_enable_regulator(false);
 err_enable_regulator:
@@ -1670,11 +1722,15 @@ err_gpio_config:
 err_report_buffer:
 	input_unregister_device(ts_data->input_dev);
 err_input_init:
-	if (ts_data->ts_workqueue)
-		destroy_workqueue(ts_data->ts_workqueue);
+	fts_bus_exit(ts_data);
 err_bus_init:
+	if (ts_data->ts_workqueue) {
+		destroy_workqueue(ts_data->ts_workqueue);
+		ts_data->ts_workqueue = NULL;
+	}
 	kfree_safe(ts_data->bus_tx_buf);
 	kfree_safe(ts_data->bus_rx_buf);
+err_pdata:
 	kfree_safe(ts_data->pdata);
 	FTS_FUNC_EXIT();
 	return ret;
@@ -1683,35 +1739,54 @@ err_bus_init:
 static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 {
 	FTS_FUNC_ENTER();
+	if (!ts_data)
+		return 0;
 
-#if FTS_POINT_REPORT_CHECK_EN
-	fts_point_report_check_exit(ts_data);
-#endif
+	/* Block external display/gesture callbacks and wait for in-flight callers */
+	down_write(&joyeuse_ts_rwsem);
+	WRITE_ONCE(joyeuse_ts_ready, false);
+	up_write(&joyeuse_ts_rwsem);
 
-	fts_remove_sysfs(ts_data);
-	fts_ex_mode_exit(ts_data);
-
-	fts_fwupg_exit(ts_data);
-
-#if FTS_ESDCHECK_EN
-	fts_esdcheck_exit(ts_data);
-#endif
-
-	fts_gesture_exit(ts_data);
-	fts_bus_exit(ts_data);
-
-	free_irq(ts_data->irq, ts_data);
-	input_unregister_device(ts_data->input_dev);
-
-	if (ts_data->ts_workqueue)
-		destroy_workqueue(ts_data->ts_workqueue);
-
+	/* Stop remaining event producers before draining async work */
 #if defined(CONFIG_FB)
-	if (fb_unregister_client(&ts_data->fb_notif))
-		FTS_ERROR("Error occurred while unregistering fb_notifier.");
+	if (ts_data->fb_registered) {
+		if (fb_unregister_client(&ts_data->fb_notif))
+			FTS_ERROR("Error occurred while unregistering fb_notifier.");
+		ts_data->fb_registered = false;
+	}
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&ts_data->early_suspend);
 #endif
+
+	if (ts_data->irq_registered) {
+		free_irq(ts_data->irq, ts_data);
+		ts_data->irq_registered = false;
+	}
+
+	fts_remove_sysfs(ts_data);
+	fts_ex_mode_exit(ts_data);
+	fts_gesture_exit(ts_data);
+
+	/* Drain and cancel all queued work before tearing down workqueue and bus */
+#if defined(CONFIG_FB)
+	if (ts_data->ts_workqueue)
+		cancel_work_sync(&ts_data->resume_work);
+#endif
+#if FTS_POINT_REPORT_CHECK_EN
+	fts_point_report_check_exit(ts_data);
+#endif
+#if FTS_ESDCHECK_EN
+	fts_esdcheck_exit(ts_data);
+#endif
+	fts_fwupg_exit(ts_data);
+
+	if (ts_data->ts_workqueue) {
+		destroy_workqueue(ts_data->ts_workqueue);
+		ts_data->ts_workqueue = NULL;
+	}
+
+	input_unregister_device(ts_data->input_dev);
+	fts_bus_exit(ts_data);
 
 	if (gpio_is_valid(ts_data->pdata->reset_gpio))
 		gpio_free(ts_data->pdata->reset_gpio);
@@ -1728,8 +1803,12 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 
 	kfree_safe(ts_data->point_buf);
 	kfree_safe(ts_data->events);
-
 	kfree_safe(ts_data->pdata);
+
+	down_write(&joyeuse_ts_rwsem);
+	fts_data = NULL;
+	up_write(&joyeuse_ts_rwsem);
+
 	kfree_safe(ts_data);
 
 	FTS_FUNC_EXIT();
@@ -1821,7 +1900,7 @@ static int fts_ts_resume(struct device *dev)
 	ts_data->suspended = false;
 
 	if (delay_gesture) {
-		lct_fts_tp_gesture_callback(!ts_data->gesture_mode);
+		__lct_fts_tp_gesture_callback(ts_data, !ts_data->gesture_mode);
 		delay_gesture = false;
 	}
 	fts_irq_enable();
@@ -1873,16 +1952,20 @@ static int fts_ts_probe(struct spi_device *spi)
 	ret = fts_ts_probe_entry(ts_data);
 	if (ret) {
 		FTS_ERROR("Touch Screen(SPI BUS) driver probe fail");
+		down_write(&joyeuse_ts_rwsem);
+		WRITE_ONCE(joyeuse_ts_ready, false);
+		fts_data = NULL;
+		up_write(&joyeuse_ts_rwsem);
+		spi_set_drvdata(spi, NULL);
 		kfree_safe(ts_data);
 		return ret;
 	}
 
-#ifdef CONFIG_PM
-	ts_data->dev_pm_suspend = false;
-	init_completion(&ts_data->dev_pm_suspend_completion);
-#endif
-
 	pm_runtime_enable(ts_data->dev);
+
+	down_write(&joyeuse_ts_rwsem);
+	WRITE_ONCE(joyeuse_ts_ready, true);
+	up_write(&joyeuse_ts_rwsem);
 
 	FTS_INFO("Touch Screen(SPI BUS) driver prboe successfully");
 	return 0;
@@ -1890,7 +1973,10 @@ static int fts_ts_probe(struct spi_device *spi)
 
 static int fts_ts_remove(struct spi_device *spi)
 {
-	return fts_ts_remove_entry(spi_get_drvdata(spi));
+	struct fts_ts_data *ts_data = spi_get_drvdata(spi);
+
+	spi_set_drvdata(spi, NULL);
+	return fts_ts_remove_entry(ts_data);
 }
 
 #ifdef CONFIG_PM

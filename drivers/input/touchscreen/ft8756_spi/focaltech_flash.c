@@ -1201,6 +1201,8 @@ int fts_fwupg_exit(struct fts_ts_data *ts_data)
 {
 	FTS_FUNC_ENTER();
 	if (fwupgrade) {
+		if (ts_data && ts_data->ts_workqueue)
+			cancel_work_sync(&ts_data->fwupg_work);
 		if (fwupgrade->fw_from_request) {
 			vfree(fwupgrade->fw);
 			fwupgrade->fw = NULL;
