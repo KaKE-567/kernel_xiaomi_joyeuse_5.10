@@ -1105,6 +1105,22 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_platform_resources *res,
 	dma_set_max_seg_size(dev, DMA_BIT_MASK(32));
 	dma_set_seg_boundary(dev, (unsigned long)DMA_BIT_MASK(64));
 
+	/*
+	 * 5.10 dma-iommu allocates IOVAs top-down from DMA_BIT_MASK(32) and
+	 * ignores virtual-addr-pool. Cap each CB's dma limit to its DT pool
+	 * end so non-secure Venus buffers stay inside [start, start + size).
+	 */
+	if (cb->addr_range.size > 0) {
+		u64 pool_end = (u64)cb->addr_range.start + cb->addr_range.size - 1;
+
+		if (pool_end >= cb->addr_range.start) {
+			cb->dev->bus_dma_limit = pool_end;
+			pr_info("msm_vidc: cb %s dma_limit=%#llx (pool %#x+%#x)\n",
+				cb->name, (unsigned long long)pool_end,
+				cb->addr_range.start, cb->addr_range.size);
+		}
+	}
+
 	dprintk(VIDC_DBG, "Attached %s and created mapping\n", dev_name(dev));
 	dprintk(VIDC_DBG,
 		"Context bank name:%s, buffer_type: %#x, is_secure: %d, address range start: %#x, size: %#x, dev: %pK, mapping: %pK",

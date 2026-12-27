@@ -1786,11 +1786,13 @@ static void __interface_queues_release(struct venus_hfi_device *device)
 						mem_map[i].size);
 		}
 
-		__smem_free(device, &device->qdss.mem_data);
+		if (device->qdss.mem_data.dma_buf)
+			__smem_free(device, &device->qdss.mem_data);
 	}
 
 	__smem_free(device, &device->iface_q_table.mem_data);
-	__smem_free(device, &device->sfr.mem_data);
+	if (device->sfr.mem_data.dma_buf)
+		__smem_free(device, &device->sfr.mem_data);
 
 	for (i = 0; i < VIDC_IFACEQ_NUMQ; i++) {
 		device->iface_queues[i].q_hdr = NULL;
@@ -1905,7 +1907,12 @@ static int __interface_queues_init(struct venus_hfi_device *dev)
 	mem_addr = &dev->mem_addr;
 	if (!is_iommu_present(dev->res))
 		fw_bias = dev->hal_data->firmware_base;
-	rc = __smem_alloc(dev, mem_addr, q_size, 1, SMEM_UNCACHED,
+	/*
+	 * Allocate the entire UC region in one buffer so QDSS and SFR stay
+	 * inside [UC_REGION_ADDR, UC_REGION_ADDR + SHARED_QSIZE) even with
+	 * 5.10 dma-iommu's top-down IOVA allocator.
+	 */
+	rc = __smem_alloc(dev, mem_addr, SHARED_QSIZE, 1, SMEM_UNCACHED,
 			HAL_BUFFER_INTERNAL_CMD_QUEUE);
 	if (rc) {
 		dprintk(VIDC_ERR, "iface_q_table_alloc_fail\n");
@@ -1932,39 +1939,24 @@ static int __interface_queues_init(struct venus_hfi_device *dev)
 		__set_queue_hdr_defaults(iface_q->q_hdr);
 	}
 
+	memset(&dev->qdss.mem_data, 0, sizeof(dev->qdss.mem_data));
+	memset(&dev->sfr.mem_data, 0, sizeof(dev->sfr.mem_data));
+
 	if ((msm_vidc_fw_debug_mode & HFI_DEBUG_MODE_QDSS) && num_entries) {
-		rc = __smem_alloc(dev, mem_addr,
-				ALIGNED_QDSS_SIZE, 1, SMEM_UNCACHED,
-				HAL_BUFFER_INTERNAL_CMD_QUEUE);
-		if (rc) {
-			dprintk(VIDC_WARN,
-				"qdss_alloc_fail: QDSS messages logging will not work\n");
-			dev->qdss.align_device_addr = 0;
-		} else {
-			dev->qdss.align_device_addr =
-				mem_addr->align_device_addr - fw_bias;
-			dev->qdss.align_virtual_addr =
-				mem_addr->align_virtual_addr;
-			dev->qdss.mem_size = ALIGNED_QDSS_SIZE;
-			dev->qdss.mem_data = mem_addr->mem_data;
-		}
+		dev->qdss.align_device_addr =
+			dev->iface_q_table.align_device_addr + q_size;
+		dev->qdss.align_virtual_addr =
+			dev->iface_q_table.align_virtual_addr + q_size;
+		dev->qdss.mem_size = ALIGNED_QDSS_SIZE;
 	}
 
-	rc = __smem_alloc(dev, mem_addr,
-			ALIGNED_SFR_SIZE, 1, SMEM_UNCACHED,
-			HAL_BUFFER_INTERNAL_CMD_QUEUE);
-	if (rc) {
-		dprintk(VIDC_WARN, "sfr_alloc_fail: SFR not will work\n");
-		dev->sfr.align_device_addr = 0;
-	} else {
-		dev->sfr.align_device_addr = mem_addr->align_device_addr -
-					fw_bias;
-		dev->sfr.align_virtual_addr = mem_addr->align_virtual_addr;
-		dev->sfr.mem_size = ALIGNED_SFR_SIZE;
-		dev->sfr.mem_data = mem_addr->mem_data;
-		vsfr = (struct hfi_sfr_struct *) dev->sfr.align_virtual_addr;
-		vsfr->bufSize = ALIGNED_SFR_SIZE;
-	}
+	dev->sfr.align_device_addr = dev->iface_q_table.align_device_addr +
+				SHARED_QSIZE - ALIGNED_SFR_SIZE;
+	dev->sfr.align_virtual_addr = dev->iface_q_table.align_virtual_addr +
+				SHARED_QSIZE - ALIGNED_SFR_SIZE;
+	dev->sfr.mem_size = ALIGNED_SFR_SIZE;
+	vsfr = (struct hfi_sfr_struct *) dev->sfr.align_virtual_addr;
+	vsfr->bufSize = ALIGNED_SFR_SIZE;
 
 	q_tbl_hdr = (struct hfi_queue_table_header *)
 			dev->iface_q_table.align_virtual_addr;
@@ -2017,7 +2009,8 @@ static int __interface_queues_init(struct venus_hfi_device *dev)
 		if (rc) {
 			dprintk(VIDC_ERR,
 				"IOMMU mapping failed, Freeing qdss memdata\n");
-			__smem_free(dev, &dev->qdss.mem_data);
+			if (dev->qdss.mem_data.dma_buf)
+				__smem_free(dev, &dev->qdss.mem_data);
 			dev->qdss.align_virtual_addr = NULL;
 			dev->qdss.align_device_addr = 0;
 		}
