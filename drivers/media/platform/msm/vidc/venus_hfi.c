@@ -2212,10 +2212,6 @@ static int venus_hfi_core_init(void *device)
 	__dsp_send_hfi_queue(device);
 
 	if (dev->res->pm_qos_latency_us) {
-#ifdef CONFIG_SMP
-		dev->qos.type = PM_QOS_REQ_AFFINE_IRQ;
-		dev->qos.irq = dev->hal_data->irq;
-#endif
 		cpu_latency_qos_add_request(&dev->qos,
 				dev->res->pm_qos_latency_us);
 	}
@@ -4260,18 +4256,11 @@ static int __init_subcaches(struct venus_hfi_device *device)
 		return 0;
 
 	venus_hfi_for_each_subcache(device, sinfo) {
-		sinfo->subcache = llcc_slice_getd(&device->res->pdev->dev,
+		sinfo->subcache = NULL;
+		rc = -ENODEV;
+		dprintk(VIDC_DBG, "init_subcaches: unsupported on 5.10 (%s)\n",
 			sinfo->name);
-		if (IS_ERR_OR_NULL(sinfo->subcache)) {
-			rc = PTR_ERR(sinfo->subcache) ? : -EBADHANDLE;
-			dprintk(VIDC_ERR,
-				 "init_subcaches: invalid subcache: %s rc %d\n",
-				sinfo->name, rc);
-			sinfo->subcache = NULL;
-			goto err_subcache_get;
-		}
-		dprintk(VIDC_DBG, "init_subcaches: %s\n",
-			sinfo->name);
+		goto err_subcache_get;
 	}
 
 	return 0;
@@ -4571,8 +4560,8 @@ static int __set_subcaches(struct venus_hfi_device *device)
 
 	venus_hfi_for_each_subcache(device, sinfo) {
 		if (sinfo->isactive == true) {
-			sc_res[c].size = sinfo->subcache->llcc_slice_size;
-			sc_res[c].sc_id = sinfo->subcache->llcc_slice_id;
+			sc_res[c].size = sinfo->subcache->slice_size;
+			sc_res[c].sc_id = sinfo->subcache->slice_id;
 			c++;
 		}
 	}
@@ -4631,8 +4620,8 @@ static int __release_subcaches(struct venus_hfi_device *device)
 	venus_hfi_for_each_subcache_reverse(device, sinfo) {
 		if (sinfo->isset == true) {
 			/* Update the entry */
-			sc_res[c].size = sinfo->subcache->llcc_slice_size;
-			sc_res[c].sc_id = sinfo->subcache->llcc_slice_id;
+			sc_res[c].size = sinfo->subcache->slice_size;
+			sc_res[c].sc_id = sinfo->subcache->slice_id;
 			c++;
 			sinfo->isset = false;
 		}
@@ -4900,10 +4889,6 @@ static inline int __resume(struct venus_hfi_device *device)
 	__set_threshold_registers(device);
 
 	if (device->res->pm_qos_latency_us) {
-#ifdef CONFIG_SMP
-		device->qos.type = PM_QOS_REQ_AFFINE_IRQ;
-		device->qos.irq = device->hal_data->irq;
-#endif
 		cpu_latency_qos_add_request(&device->qos,
 				device->res->pm_qos_latency_us);
 	}

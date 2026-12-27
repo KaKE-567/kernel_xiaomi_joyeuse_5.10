@@ -31,6 +31,19 @@ static inline unsigned int VENUS_EXTRADATA_SIZE(int width, int height)
 #define V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_BYTES	V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_BYTES
 #endif
 
+#ifndef SMEM_IMAGE_VERSION_TABLE
+#define SMEM_IMAGE_VERSION_TABLE	469
+#endif
+
+/* ---- coresight-stm log helper stub ---- */
+static inline int stm_log_inv_ts(u32 m, u32 c, const void *data, size_t size)
+{
+	(void)m;
+	(void)c;
+	(void)data;
+	return (int)size;
+}
+
 /* ---- ION heap IDs & content-protection flags from 4.14 msm_ion.h ---- */
 #ifndef ION_HEAP
 #define ION_HEAP(bit)			BIT(bit)
