@@ -4882,7 +4882,8 @@ int dsi_panel_enable(struct dsi_panel *panel)
 
 error:
 	mutex_unlock(&panel->panel_lock);
-	joyeuse_ts_blank_notify(false);
+	if (!rc)
+		joyeuse_ts_blank_notify(false);
 	return rc;
 }
 
