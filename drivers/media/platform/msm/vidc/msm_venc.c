@@ -441,8 +441,8 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.name = "H264 Level",
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
-		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN,
-		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN,
+		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_6_2,
+		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
 		.menu_skip_mask = 0,
 	},
 	{

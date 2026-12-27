@@ -103,6 +103,7 @@ struct bus_info {
 	int master;
 	int slave;
 	unsigned int range[2];
+	unsigned long freq_table[2];
 	const char *governor;
 	struct device *dev;
 	struct devfreq_dev_profile devfreq_prof;

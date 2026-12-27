@@ -4131,6 +4131,16 @@ static int __init_bus(struct venus_hfi_device *device)
 			goto err_add_dev;
 		}
 
+		bus->freq_table[0] = bus->range[0] ?: 1000;
+		if (bus->range[1] > bus->freq_table[0]) {
+			bus->freq_table[1] = bus->range[1];
+			profile.max_state = 2;
+		} else {
+			profile.max_state = 1;
+		}
+		profile.initial_freq = bus->freq_table[0];
+		profile.freq_table = bus->freq_table;
+
 		bus->devfreq_prof = profile;
 		bus->devfreq = devfreq_add_device(bus->dev,
 				&bus->devfreq_prof, bus->governor, NULL);
