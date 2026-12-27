@@ -29,6 +29,7 @@
 #include <linux/vmalloc.h>
 #include <linux/qcom_dma_heap.h>
 #include <linux/msm_dma_iommu_mapping.h>
+#include <uapi/linux/ion.h>
 
 #include "qcom_sg_ops.h"
 
@@ -530,6 +531,13 @@ static bool qcom_sg_uncached(struct dma_buf *dmabuf)
 	return buffer->uncached;
 }
 
+static int qcom_sg_dma_buf_get_flags(struct dma_buf *dmabuf,
+				     unsigned long *flags)
+{
+	*flags = qcom_sg_uncached(dmabuf) ? 0 : ION_FLAG_CACHED;
+	return 0;
+}
+
 struct mem_buf_dma_buf_ops qcom_sg_buf_ops = {
 	.attach = qcom_sg_attach,
 	.lookup = qcom_sg_lookup_vmperm,
@@ -547,6 +555,7 @@ struct mem_buf_dma_buf_ops qcom_sg_buf_ops = {
 		.vmap = qcom_sg_vmap,
 		.vunmap = qcom_sg_vunmap,
 		.release = qcom_sg_release,
+		.get_flags = qcom_sg_dma_buf_get_flags,
 	}
 };
 EXPORT_SYMBOL(qcom_sg_buf_ops);
