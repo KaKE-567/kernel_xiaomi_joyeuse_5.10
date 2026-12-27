@@ -2729,12 +2729,183 @@ static const struct power_supply_desc qg_psy_desc = {
 	.get_property = qg_psy_get_property,
 };
 
+/*
+ * Legacy 4.14 /sys/class/power_supply/bms/ attributes required by
+ * LineageOS 20 vendor hvdcp_opti (SOH-D and QG-D). Without these files
+ * hvdcp_opti aborts instead of feeding /dev/qg, leaving chip->msoc frozen
+ * at the boot PON SOC forever.
+ */
+static struct qpnp_qg *qg_from_psy_dev(struct device *dev)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+
+	if (!psy)
+		return NULL;
+
+	return power_supply_get_drvdata(psy);
+}
+
+static ssize_t qg_bms_read_iio(struct device *dev, int channel, char *buf)
+{
+	struct qpnp_qg *chip = qg_from_psy_dev(dev);
+	struct iio_chan_spec chan = { .channel = channel };
+	int val = 0, rc;
+
+	if (!chip || !chip->indio_dev)
+		return -ENODEV;
+
+	rc = qg_iio_read_raw(chip->indio_dev, &chan, &val, NULL, 0);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t qg_bms_write_iio(struct device *dev, int channel,
+				const char *buf, size_t count)
+{
+	struct qpnp_qg *chip = qg_from_psy_dev(dev);
+	struct iio_chan_spec chan = { .channel = channel };
+	int val = 0, rc;
+
+	if (!chip || !chip->indio_dev)
+		return -ENODEV;
+
+	if (channel == PSY_IIO_CHARGE_FULL && (!chip->profile_loaded || !chip->cl))
+		return -ENODEV;
+
+	rc = kstrtoint(buf, 0, &val);
+	if (rc < 0)
+		return rc;
+
+	rc = qg_iio_write_raw(chip->indio_dev, &chan, val, 0, 0);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+#define QG_BMS_IIO_ATTR_RO(_name, _chan)				\
+static ssize_t bms_##_name##_show(struct device *dev,			\
+		struct device_attribute *attr, char *buf)		\
+{									\
+	return qg_bms_read_iio(dev, _chan, buf);			\
+}									\
+static struct device_attribute dev_attr_bms_##_name =			\
+	__ATTR(_name, 0444, bms_##_name##_show, NULL)
+
+#define QG_BMS_IIO_ATTR_RW(_name, _chan)				\
+static ssize_t bms_##_name##_show(struct device *dev,			\
+		struct device_attribute *attr, char *buf)		\
+{									\
+	return qg_bms_read_iio(dev, _chan, buf);			\
+}									\
+static ssize_t bms_##_name##_store(struct device *dev,			\
+		struct device_attribute *attr, const char *buf,		\
+		size_t count)						\
+{									\
+	return qg_bms_write_iio(dev, _chan, buf, count);		\
+}									\
+static struct device_attribute dev_attr_bms_##_name =			\
+	__ATTR(_name, 0644, bms_##_name##_show, bms_##_name##_store)
+
+QG_BMS_IIO_ATTR_RO(capacity, PSY_IIO_CAPACITY);
+QG_BMS_IIO_ATTR_RO(capacity_raw, PSY_IIO_CAPACITY_RAW);
+QG_BMS_IIO_ATTR_RO(real_capacity, PSY_IIO_REAL_CAPACITY);
+QG_BMS_IIO_ATTR_RO(temp, PSY_IIO_TEMP);
+QG_BMS_IIO_ATTR_RO(voltage_now, PSY_IIO_VOLTAGE_NOW);
+QG_BMS_IIO_ATTR_RO(voltage_ocv, PSY_IIO_VOLTAGE_OCV);
+QG_BMS_IIO_ATTR_RO(voltage_min, PSY_IIO_VOLTAGE_MIN);
+QG_BMS_IIO_ATTR_RO(voltage_max, PSY_IIO_VOLTAGE_MAX);
+QG_BMS_IIO_ATTR_RO(current_now, PSY_IIO_CURRENT_NOW);
+QG_BMS_IIO_ATTR_RO(charge_counter, PSY_IIO_CHARGE_COUNTER);
+QG_BMS_IIO_ATTR_RW(charge_full, PSY_IIO_CHARGE_FULL);
+QG_BMS_IIO_ATTR_RO(charge_full_design, PSY_IIO_CHARGE_FULL_DESIGN);
+QG_BMS_IIO_ATTR_RO(cycle_count, PSY_IIO_CYCLE_COUNT);
+QG_BMS_IIO_ATTR_RO(batt_full_current, PSY_IIO_BATT_FULL_CURRENT);
+QG_BMS_IIO_ATTR_RO(batt_profile_version, PSY_IIO_BATT_PROFILE_VERSION);
+QG_BMS_IIO_ATTR_RO(resistance, PSY_IIO_RESISTANCE);
+QG_BMS_IIO_ATTR_RO(resistance_id, PSY_IIO_RESISTANCE_ID);
+QG_BMS_IIO_ATTR_RO(resistance_capacitive, PSY_IIO_RESISTANCE_CAPACITIVE);
+QG_BMS_IIO_ATTR_RO(soc_reporting_ready, PSY_IIO_SOC_REPORTING_READY);
+QG_BMS_IIO_ATTR_RO(debug_battery, PSY_IIO_DEBUG_BATTERY);
+QG_BMS_IIO_ATTR_RW(soh, PSY_IIO_SOH);
+QG_BMS_IIO_ATTR_RW(esr_actual, PSY_IIO_ESR_ACTUAL);
+QG_BMS_IIO_ATTR_RW(esr_nominal, PSY_IIO_ESR_NOMINAL);
+
+static ssize_t bms_clear_soh_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "0\n");
+}
+static struct device_attribute dev_attr_bms_clear_soh =
+	__ATTR(clear_soh, 0444, bms_clear_soh_show, NULL);
+
+static ssize_t bms_qg_vbms_mode_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct qpnp_qg *chip = qg_from_psy_dev(dev);
+
+	if (!chip)
+		return -ENODEV;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n",
+			 (chip->qg_mode == QG_V_MODE) ? 1 : 0);
+}
+static struct device_attribute dev_attr_bms_qg_vbms_mode =
+	__ATTR(qg_vbms_mode, 0444, bms_qg_vbms_mode_show, NULL);
+
+static ssize_t bms_battery_type_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct qpnp_qg *chip = qg_from_psy_dev(dev);
+
+	if (!chip)
+		return -ENODEV;
+
+	return scnprintf(buf, PAGE_SIZE, "%s\n", qg_get_battery_type(chip));
+}
+static struct device_attribute dev_attr_bms_battery_type =
+	__ATTR(battery_type, 0444, bms_battery_type_show, NULL);
+
+static struct attribute *qg_bms_attrs[] = {
+	&dev_attr_bms_capacity.attr,
+	&dev_attr_bms_capacity_raw.attr,
+	&dev_attr_bms_real_capacity.attr,
+	&dev_attr_bms_temp.attr,
+	&dev_attr_bms_voltage_now.attr,
+	&dev_attr_bms_voltage_ocv.attr,
+	&dev_attr_bms_voltage_min.attr,
+	&dev_attr_bms_voltage_max.attr,
+	&dev_attr_bms_current_now.attr,
+	&dev_attr_bms_charge_counter.attr,
+	&dev_attr_bms_charge_full.attr,
+	&dev_attr_bms_charge_full_design.attr,
+	&dev_attr_bms_cycle_count.attr,
+	&dev_attr_bms_batt_full_current.attr,
+	&dev_attr_bms_batt_profile_version.attr,
+	&dev_attr_bms_resistance.attr,
+	&dev_attr_bms_resistance_id.attr,
+	&dev_attr_bms_resistance_capacitive.attr,
+	&dev_attr_bms_soc_reporting_ready.attr,
+	&dev_attr_bms_debug_battery.attr,
+	&dev_attr_bms_soh.attr,
+	&dev_attr_bms_esr_actual.attr,
+	&dev_attr_bms_esr_nominal.attr,
+	&dev_attr_bms_clear_soh.attr,
+	&dev_attr_bms_qg_vbms_mode.attr,
+	&dev_attr_bms_battery_type.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(qg_bms);
+
 static int qg_init_psy(struct qpnp_qg *chip)
 {
 	struct power_supply_config qg_psy_cfg = {};
 	int rc;
 
 	qg_psy_cfg.drv_data = chip;
+	qg_psy_cfg.attr_grp = qg_bms_groups;
 	chip->qg_psy = devm_power_supply_register(chip->dev,
 				&qg_psy_desc, &qg_psy_cfg);
 	if (IS_ERR_OR_NULL(chip->qg_psy)) {
@@ -3302,6 +3473,11 @@ static int qg_determine_pon_soc(struct qpnp_qg *chip)
 	if ((chip->dt.shutdown_soc_threshold != -EINVAL) &&
 			!is_between(0, chip->dt.shutdown_soc_threshold,
 			abs(pon_soc - shutdown[SDAM_SOC])))
+		goto use_pon_ocv;
+
+	/* Reject stale SHUTDOWN_SOC if it wildly disagrees with live PON OCV */
+	if ((shutdown[SDAM_SOC] == 0 && pon_soc >= 15) ||
+	    (shutdown[SDAM_SOC] >= 15 && pon_soc <= 5))
 		goto use_pon_ocv;
 
 	use_pon_ocv = false;
