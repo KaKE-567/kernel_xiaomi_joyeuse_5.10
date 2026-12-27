@@ -2184,6 +2184,14 @@ static int venus_hfi_core_init(void *device)
 		rc = -ENODEV;
 		goto err_core_init;
 	}
+	pr_info("msm_vidc: __boot_firmware OK qtbl=%#x sfr=%#x st=%#x mask=%#x sci0=%#x cpu=%#x\n",
+		(u32)dev->iface_q_table.align_device_addr,
+		(u32)dev->sfr.align_device_addr,
+		__read_register(dev, VIDC_WRAPPER_INTR_STATUS),
+		__read_register(dev, VIDC_WRAPPER_INTR_MASK),
+		__read_register(dev, VIDC_CPU_CS_SCIACMDARG0),
+		__read_register(dev, VIDC_WRAPPER_CPU_STATUS));
+	enable_irq(dev->hal_data->irq);
 
 	rc =  call_hfi_pkt_op(dev, sys_init, &pkt, HFI_VIDEO_ARCH_OX);
 	if (rc) {
@@ -2288,6 +2296,18 @@ static void __core_clear_interrupt(struct venus_hfi_device *device)
 
 	__write_register(device, VIDC_CPU_CS_A2HSOFTINTCLR, 1);
 	__write_register(device, VIDC_WRAPPER_INTR_CLEAR, intr_status);
+	{
+		static int clr_logs;
+		if (clr_logs < 6) {
+			clr_logs++;
+			pr_info("msm_vidc: irq#%d st=%#x mask=%#x sci0=%#x cpu=%#x reg=%u spur=%u\n",
+				clr_logs, intr_status,
+				__read_register(device, VIDC_WRAPPER_INTR_MASK),
+				__read_register(device, VIDC_CPU_CS_SCIACMDARG0),
+				__read_register(device, VIDC_WRAPPER_CPU_STATUS),
+				device->reg_count, device->spur_count);
+		}
+	}
 }
 
 static int venus_hfi_core_ping(void *device)
@@ -3685,8 +3705,9 @@ static void venus_hfi_core_work_handler(struct work_struct *work)
 	mutex_lock(&device->lock);
 
 	if (!__core_in_valid_state(device)) {
-		dprintk(VIDC_DBG, "%s - Core not in init state\n", __func__);
-		goto err_no_work;
+		pr_warn_ratelimited("msm_vidc: irq work in invalid state %d, keeping IRQ masked\n", device->state);
+		mutex_unlock(&device->lock);
+		return;
 	}
 
 	if (!device->callback) {
@@ -3730,8 +3751,14 @@ err_no_work:
 	}
 
 	/* We need re-enable the irq which was disabled in ISR handler */
-	if (!(intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK))
-		enable_irq(device->hal_data->irq);
+	/* Re-enable IRQ only if state valid and no runaway storm */
+	if (!(intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK) && __core_in_valid_state(device)) {
+		if (device->spur_count < 64)
+			enable_irq(device->hal_data->irq);
+		else
+			pr_err_once("msm_vidc: masking IRQ after %u spurious IRQs (st=%#x)\n",
+				device->spur_count, intr_status);
+	}
 
 	/*
 	 * XXX: Don't add any code beyond here.  Reacquiring locks after release
@@ -4836,7 +4863,9 @@ static int __venus_power_on(struct venus_hfi_device *device)
 
 	call_venus_op(device, interrupt_init, device);
 	device->intr_status = 0;
-	enable_irq(device->hal_data->irq);
+	/* Enable IRQ only if core is already initialized (avoids DEINIT IRQ storm) */
+	if (device->state != VENUS_STATE_DEINIT)
+		enable_irq(device->hal_data->irq);
 
 	/*
 	 * Hand off control of regulators to h/w _after_ enabling clocks.

@@ -1634,6 +1634,18 @@ static int drv2624_haptics_upload_effect(struct input_dev *dev,
 	uint time_ms = 0;
 	dev_err(pDRV2624->dev, "%s enter function \n", __func__);
 	mutex_lock(&pDRV2624->lock);
+	{
+		static bool fw_retried;
+		if (!fw_retried && pDRV2624->fw_header.fw_effCount == 0) {
+			fw_retried = true;
+			request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+				"drv2624.bin", pDRV2624->dev, GFP_KERNEL,
+				pDRV2624, drv2624_firmware_load);
+			request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+				RTP_BIN_NAME, pDRV2624->dev, GFP_KERNEL,
+				pDRV2624, drv2624_load_rtp_1);
+		}
+	}
 	/* waiting last vibration to end */
 	if (hrtimer_active(&pDRV2624->haptics_timer)) {
 		rem = hrtimer_get_remaining(&pDRV2624->haptics_timer);
