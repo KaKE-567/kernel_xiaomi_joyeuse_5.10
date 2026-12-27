@@ -2921,7 +2921,7 @@
 			qcom,bcm-voters = <&apps_bcm_voter>;
 		};
 
-		usb_1: usb@a6f8800 {
+		usb_1: ssusb@a600000 {
 			compatible = "qcom,sc7180-dwc3", "qcom,dwc3";
 			reg = <0 0x0a6f8800 0 0x400>;
 			status = "disabled";

@@ -578,7 +578,11 @@ int platform_device_add(struct platform_device *pdev)
 			goto err_out;
 		pdev->id = ret;
 		pdev->id_auto = true;
-		dev_set_name(&pdev->dev, "%s.%d.auto", pdev->name, pdev->id);
+		/* Match stock miatoll fstab.qcom voldmanaged=usbotg path */
+		if (!strcmp(pdev->name, "xhci-hcd"))
+			dev_set_name(&pdev->dev, "xhci-hcd.0.auto");
+		else
+			dev_set_name(&pdev->dev, "%s.%d.auto", pdev->name, pdev->id);
 		break;
 	}
 
