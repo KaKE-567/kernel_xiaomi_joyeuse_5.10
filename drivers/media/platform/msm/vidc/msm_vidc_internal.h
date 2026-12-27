@@ -18,6 +18,7 @@
 #include <linux/list.h>
 #include <linux/time.h>
 #include <linux/types.h>
+#include <linux/version.h>
 #include <linux/completion.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>

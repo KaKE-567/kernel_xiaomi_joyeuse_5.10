@@ -16,6 +16,21 @@
 #include <linux/types.h>
 #include <linux/ion.h>
 
+/* ---- 4.14 msm_media_info.h helper & multi-slice typo aliases ---- */
+static inline unsigned int VENUS_EXTRADATA_SIZE(int width, int height)
+{
+	(void)height;
+	(void)width;
+	return 16 * 1024;
+}
+
+#ifndef V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_MB
+#define V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_MB	V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_MB
+#endif
+#ifndef V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_BYTES
+#define V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_BYTES	V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_BYTES
+#endif
+
 /* ---- ION heap IDs & content-protection flags from 4.14 msm_ion.h ---- */
 #ifndef ION_HEAP
 #define ION_HEAP(bit)			BIT(bit)
