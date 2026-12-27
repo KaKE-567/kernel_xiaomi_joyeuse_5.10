@@ -229,12 +229,28 @@ static int msm_v4l2_g_parm(struct file *file, void *fh,
 	return 0;
 }
 
-static int msm_v4l2_g_crop(struct file *file, void *fh,
-			struct v4l2_crop *a)
+static int msm_v4l2_g_selection(struct file *file, void *fh,
+				struct v4l2_selection *s)
 {
 	struct msm_vidc_inst *vidc_inst = get_vidc_inst(file, fh);
+	struct v4l2_crop crop = {0};
+	int rc;
 
-	return msm_vidc_g_crop(vidc_inst, a);
+	if (!s)
+		return -EINVAL;
+	if (s->target != V4L2_SEL_TGT_COMPOSE &&
+	    s->target != V4L2_SEL_TGT_COMPOSE_DEFAULT &&
+	    s->target != V4L2_SEL_TGT_COMPOSE_BOUNDS &&
+	    s->target != V4L2_SEL_TGT_CROP &&
+	    s->target != V4L2_SEL_TGT_CROP_DEFAULT &&
+	    s->target != V4L2_SEL_TGT_CROP_BOUNDS)
+		return -EINVAL;
+
+	crop.type = s->type;
+	rc = msm_vidc_g_crop(vidc_inst, &crop);
+	if (!rc)
+		s->r = crop.c;
+	return rc;
 }
 
 static int msm_v4l2_enum_framesizes(struct file *file, void *fh,
@@ -285,7 +301,7 @@ static const struct v4l2_ioctl_ops msm_v4l2_ioctl_ops = {
 	.vidioc_encoder_cmd = msm_v4l2_encoder_cmd,
 	.vidioc_s_parm = msm_v4l2_s_parm,
 	.vidioc_g_parm = msm_v4l2_g_parm,
-	.vidioc_g_crop = msm_v4l2_g_crop,
+	.vidioc_g_selection = msm_v4l2_g_selection,
 	.vidioc_enum_framesizes = msm_v4l2_enum_framesizes,
 	.vidioc_default = msm_v4l2_default,
 };
