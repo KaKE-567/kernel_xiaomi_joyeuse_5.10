@@ -75,7 +75,11 @@ static int msm_dma_get_device_address(struct dma_buf *dbuf, unsigned long align,
 		 * Get the scatterlist for the given attachment
 		 * Mapping of sg is taken care by map attachment
 		 */
+#ifdef DMA_ATTR_DELAYED_UNMAP
 		attach->dma_map_attrs = DMA_ATTR_DELAYED_UNMAP;
+#else
+		attach->dma_map_attrs = 0;
+#endif
 		/*
 		 * We do not need dma_map function to perform cache operations
 		 * on the whole buffer size and hence pass skip sync flag.
