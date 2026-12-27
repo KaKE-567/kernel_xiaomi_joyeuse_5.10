@@ -1123,6 +1123,7 @@ static void handle_sys_init_done(enum hal_command_response cmd, void *data)
 		core->dec_codec_supported);
 
 	complete(&(core->completions[index]));
+	core->sys_init_done_completed = true;
 }
 
 static void put_inst_helper(struct kref *kref)
@@ -3029,6 +3030,10 @@ int msm_comm_check_core_init(struct msm_vidc_core *core)
 		dprintk(VIDC_ERR, "%s: Wait interrupted or timed out: %d\n",
 				__func__, SYS_MSG_INDEX(HAL_SYS_INIT_DONE));
 		rc = -EIO;
+		pr_err("msm_vidc: diag timeout sys_init_completed=%d core_state=%d\n",
+			core->sys_init_done_completed, core->state);
+		if (core->device && core->device->dump_init_diag)
+			core->device->dump_init_diag(core->device->hfi_device_data, "timeout");
 		goto exit;
 	} else {
 		core->state = VIDC_CORE_INIT_DONE;

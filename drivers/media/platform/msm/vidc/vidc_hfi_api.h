@@ -1503,6 +1503,7 @@ struct hfi_device {
 	int (*suspend)(void *dev);
 	int (*flush_debug_queue)(void *dev);
 	int (*noc_error_info)(void *dev);
+	int (*dump_init_diag)(void *dev, const char *tag);
 	enum hal_default_properties (*get_default_properties)(void *dev);
 };
 

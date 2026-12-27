@@ -292,6 +292,10 @@ struct venus_hfi_device {
 	unsigned int skip_pc_count;
 	struct msm_vidc_capability *sys_init_capabilities;
 	struct venus_hfi_vpu_ops *vpu_ops;
+	bool first_worker_logged;
+	bool cutoff_logged;
+	bool sys_init_done_parsed;
+	u32 last_raw_intr_status;
 };
 
 void venus_hfi_delete_device(void *device);

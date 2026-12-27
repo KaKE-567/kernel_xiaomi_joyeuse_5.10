@@ -2270,6 +2270,84 @@ static int venus_hfi_core_release(void *dev)
 	return rc;
 }
 
+static void __venus_hfi_dump_queue_snapshot(struct venus_hfi_device *device,
+	const char *tag, bool hw_safe)
+{
+	u32 raw_st = 0, q_words, r, w, rx, tx, avail, w0 = 0, w1 = 0;
+	bool hw_ok = false, peeked = false;
+	int i;
+	static const char *const qname[VIDC_IFACEQ_NUMQ] = { "CMDQ", "MSGQ", "DBGQ" };
+
+	if (!device) {
+		pr_info("msm_vidc: diag[%s] skipped:null_device\n", tag);
+		return;
+	}
+	if (hw_safe && device->power_enabled && __core_in_valid_state(device) &&
+		device->hal_data && device->hal_data->register_base) {
+		raw_st = __read_register(device, VIDC_WRAPPER_INTR_STATUS);
+		hw_ok = true;
+	}
+
+	if (hw_ok)
+		pr_info("msm_vidc: diag[%s] raw_st=%#x last_raw=%#x accum=%#x reg=%d spur=%d pwr=%d st=%d parsed=%d\n",
+			tag, raw_st, device->last_raw_intr_status, device->intr_status,
+			device->reg_count, device->spur_count, device->power_enabled,
+			device->state, device->sys_init_done_parsed);
+	else
+		pr_info("msm_vidc: diag[%s] raw_st=skipped last_raw=%#x accum=%#x reg=%d spur=%d pwr=%d st=%d parsed=%d\n",
+			tag, device->last_raw_intr_status, device->intr_status,
+			device->reg_count, device->spur_count, device->power_enabled,
+			device->state, device->sys_init_done_parsed);
+
+	for (i = 0; i < VIDC_IFACEQ_NUMQ; i++) {
+		struct vidc_iface_q_info *qi = &device->iface_queues[i];
+		struct hfi_queue_header *qh = qi->q_hdr;
+		if (!qh || !qi->q_array.align_virtual_addr || qi->q_array.mem_size < 8) {
+			pr_info("msm_vidc: diag[%s] %s skipped:unavail\n", tag, qname[i]);
+			continue;
+		}
+		mb();
+		q_words = qi->q_array.mem_size >> 2;
+		r = qh->qhdr_read_idx;
+		w = qh->qhdr_write_idx;
+		rx = qh->qhdr_rx_req;
+		tx = qh->qhdr_tx_req;
+		if (i == VIDC_IFACEQ_MSGQ_IDX && r < q_words && w < q_words) {
+			avail = (w >= r) ? (w - r) : (q_words - r + w);
+			if (avail >= 2) {
+				u32 *base = (u32 *)qi->q_array.align_virtual_addr;
+				u32 r1 = (r + 1 < q_words) ? (r + 1) : 0;
+				w0 = base[r];
+				w1 = base[r1];
+				peeked = true;
+			}
+		}
+		if (i == VIDC_IFACEQ_MSGQ_IDX && peeked)
+			pr_info("msm_vidc: diag[%s] %s r=%u w=%u rx=%u tx=%u peek_sz=%u peek_type=%#x\n",
+				tag, qname[i], r, w, rx, tx, w0, w1);
+		else
+			pr_info("msm_vidc: diag[%s] %s r=%u w=%u rx=%u tx=%u\n",
+				tag, qname[i], r, w, rx, tx);
+	}
+}
+
+static int venus_hfi_dump_init_diag(void *dev, const char *tag)
+{
+	struct venus_hfi_device *device = dev;
+
+	if (!device) {
+		pr_info("msm_vidc: diag[%s] skipped:null_device\n", tag);
+		return -EINVAL;
+	}
+	if (!mutex_trylock(&device->lock)) {
+		pr_info("msm_vidc: diag[%s] skipped:device_lock_busy\n", tag);
+		return -EBUSY;
+	}
+	__venus_hfi_dump_queue_snapshot(device, tag, true);
+	mutex_unlock(&device->lock);
+	return 0;
+}
+
 static void __core_clear_interrupt(struct venus_hfi_device *device)
 {
 	u32 intr_status = 0, mask = 0;
@@ -2280,6 +2358,7 @@ static void __core_clear_interrupt(struct venus_hfi_device *device)
 	}
 
 	intr_status = __read_register(device, VIDC_WRAPPER_INTR_STATUS);
+	device->last_raw_intr_status = intr_status;
 	mask = (VIDC_WRAPPER_INTR_STATUS_A2H_BMSK |
 		VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK |
 		VIDC_CTRL_INIT_IDLE_MSG_BMSK);
@@ -3582,6 +3661,7 @@ static int __response_handler(struct venus_hfi_device *device)
 			dprintk(VIDC_DBG, "Received SYS_RELEASE_RESOURCE\n");
 			break;
 		case HAL_SYS_INIT_DONE:
+			device->sys_init_done_parsed = true;
 			dprintk(VIDC_DBG, "Received SYS_INIT_DONE\n");
 
 			sys_init_done.capabilities =
@@ -3722,12 +3802,23 @@ static void venus_hfi_core_work_handler(struct work_struct *work)
 	}
 
 	__core_clear_interrupt(device);
+	if (!device->first_worker_logged) {
+		device->first_worker_logged = true;
+		__venus_hfi_dump_queue_snapshot(device, "first_worker", true);
+	}
 	num_responses = __response_handler(device);
 
 err_no_work:
 
 	/* Keep the interrupt status before releasing device lock */
 	intr_status = device->intr_status;
+	if (!(intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK) &&
+		__core_in_valid_state(device) &&
+		device->spur_count >= 64 &&
+		!device->cutoff_logged) {
+		device->cutoff_logged = true;
+		__venus_hfi_dump_queue_snapshot(device, "cutoff_pre_unlock", true);
+	}
 	mutex_unlock(&device->lock);
 
 	/*
@@ -5510,6 +5601,7 @@ static void venus_init_hfi_callbacks(struct hfi_device *hdev)
 	hdev->suspend = venus_hfi_suspend;
 	hdev->flush_debug_queue = venus_hfi_flush_debug_queue;
 	hdev->noc_error_info = venus_hfi_noc_error_info;
+	hdev->dump_init_diag = venus_hfi_dump_init_diag;
 	hdev->get_default_properties = venus_hfi_get_default_properties;
 }
 

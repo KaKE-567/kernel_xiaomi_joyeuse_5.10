@@ -439,6 +439,7 @@ struct msm_vidc_core {
 	unsigned long min_freq;
 	unsigned long curr_freq;
 	struct msm_vidc_core_ops *core_ops;
+	bool sys_init_done_completed;
 };
 
 struct msm_vidc_inst {
