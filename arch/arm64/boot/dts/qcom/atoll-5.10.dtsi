@@ -2971,62 +2971,91 @@
 		};
 
 		venus: video-codec@aa00000 {
-			compatible = "qcom,sc7180-venus";
-			reg = <0 0x0aa00000 0 0xff000>;
+			compatible = "qcom,msm-vidc", "qcom,atoll-vidc";
+			reg = <0 0x0aa00000 0 0x200000>;
 			interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
+			sku-index = <0>;
 			power-domains = <&videocc VENUS_GDSC>,
-					<&videocc VCODEC0_GDSC>,
-					<&rpmhpd SC7180_CX>;
-			power-domain-names = "venus", "vcodec0", "cx";
-			operating-points-v2 = <&venus_opp_table>;
+					<&videocc VCODEC0_GDSC>;
+			power-domain-names = "venus", "vcodec0";
 			clocks = <&videocc VIDEO_CC_VENUS_CTL_CORE_CLK>,
 				 <&videocc VIDEO_CC_VENUS_AHB_CLK>,
 				 <&videocc VIDEO_CC_VENUS_CTL_AXI_CLK>,
 				 <&videocc VIDEO_CC_VCODEC0_CORE_CLK>,
 				 <&videocc VIDEO_CC_VCODEC0_AXI_CLK>;
-			clock-names = "core", "iface", "bus",
-				      "vcodec0_core", "vcodec0_bus";
-			iommus = <&apps_smmu 0x0c00 0x60>;
+			clock-names = "core_clk", "iface_clk", "bus_clk",
+				      "core0_clk", "core0_bus_clk";
+			qcom,clock-configs = <0x1 0x0 0x0 0x1 0x0>;
+			qcom,allowed-clock-rates = <150000000 270000000
+						    340000000 434000000>;
+			qcom,fw-name = "venus";
 			memory-region = <&venus_mem>;
-			interconnects = <&mmss_noc MASTER_VIDEO_P0 0 &mc_virt SLAVE_EBI1 0>,
-					<&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_VENUS_CFG 0>;
-			interconnect-names = "video-mem", "cpu-cfg";
 
-			video-decoder {
-				compatible = "venus-decoder";
+			/* Buses */
+			bus_cnoc {
+				compatible = "qcom,msm-vidc,bus";
+				label = "cnoc";
+				qcom,bus-master = <1>;
+				qcom,bus-slave = <2>;
+				qcom,bus-governor = "performance";
+				qcom,bus-range-kbps = <1000 1000>;
+				interconnects = <&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_VENUS_CFG 0>;
 			};
 
-			video-encoder {
-				compatible = "venus-encoder";
+			venus_bus_ddr {
+				compatible = "qcom,msm-vidc,bus";
+				label = "venus-ddr";
+				qcom,bus-master = <1>;
+				qcom,bus-slave = <2>;
+				qcom,bus-governor = "vidc-ar50-ddr";
+				qcom,bus-range-kbps = <1000 2128000>;
+				interconnects = <&mmss_noc MASTER_VIDEO_P0 0 &mc_virt SLAVE_EBI1 0>;
 			};
 
-			venus_opp_table: venus-opp-table {
-				compatible = "operating-points-v2";
+			arm9_bus_ddr {
+				compatible = "qcom,msm-vidc,bus";
+				label = "venus-arm9-ddr";
+				qcom,bus-master = <1>;
+				qcom,bus-slave = <2>;
+				qcom,bus-governor = "performance";
+				qcom,bus-range-kbps = <1000 1000>;
+				interconnects = <&mmss_noc MASTER_VIDEO_P0 0 &mc_virt SLAVE_EBI1 0>;
+			};
 
-				opp-150000000 {
-					opp-hz = /bits/ 64 <150000000>;
-					required-opps = <&rpmhpd_opp_low_svs>;
-				};
+			/* IOMMU context banks */
+			non_secure_cb {
+				compatible = "qcom,msm-vidc,context-bank";
+				label = "venus_ns";
+				iommus = <&apps_smmu 0xC00 0x60>;
+				buffer-types = <0xfff>;
+				virtual-addr-pool = <0x70800000 0x6f800000>;
+			};
 
-				opp-270000000 {
-					opp-hz = /bits/ 64 <270000000>;
-					required-opps = <&rpmhpd_opp_svs>;
-				};
+			secure_bitstream_cb {
+				compatible = "qcom,msm-vidc,context-bank";
+				label = "venus_sec_bitstream";
+				iommus = <&apps_smmu 0xC21 0x4>;
+				buffer-types = <0x241>;
+				virtual-addr-pool = <0x4b000000 0x25800000>;
+				qcom,secure-context-bank;
+			};
 
-				opp-340000000 {
-					opp-hz = /bits/ 64 <340000000>;
-					required-opps = <&rpmhpd_opp_svs_l1>;
-				};
+			secure_pixel_cb {
+				compatible = "qcom,msm-vidc,context-bank";
+				label = "venus_sec_pixel";
+				iommus = <&apps_smmu 0xC23 0x0>;
+				buffer-types = <0x106>;
+				virtual-addr-pool = <0x25800000 0x25800000>;
+				qcom,secure-context-bank;
+			};
 
-				opp-434000000 {
-					opp-hz = /bits/ 64 <434000000>;
-					required-opps = <&rpmhpd_opp_nom>;
-				};
-
-				opp-500000097 {
-					opp-hz = /bits/ 64 <500000097>;
-					required-opps = <&rpmhpd_opp_turbo>;
-				};
+			secure_non_pixel_cb {
+				compatible = "qcom,msm-vidc,context-bank";
+				label = "venus_sec_non_pixel";
+				iommus = <&apps_smmu 0xC04 0x60>;
+				buffer-types = <0x480>;
+				virtual-addr-pool = <0x1000000 0x24800000>;
+				qcom,secure-context-bank;
 			};
 		};
 
