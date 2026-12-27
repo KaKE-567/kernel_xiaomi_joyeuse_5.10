@@ -4776,6 +4776,13 @@ void cam_ife_cam_cdm_callback(uint32_t handle, void *userdata,
 	hw_update_data = ctx->cdm_userdata.hw_update_data;
 
 	if (status == CAM_CDM_CB_STATUS_BL_SUCCESS) {
+	{
+		static atomic_t j_cdm_cb = ATOMIC_INIT(0);
+		if (ctx->ctx_index == 0 && atomic_inc_return(&j_cdm_cb) <= 6)
+			CAM_INFO(CAM_ISP, "DIAG CDM_CB ctx:%u cdm_id:%d status:%d req:%llu last_app:%llu",
+				ctx->ctx_index, ctx->cdm_id, status,
+				cookie ? *(uint64_t *)cookie : 0, ctx->applied_req_id);
+	}
 		req_id = *(uint64_t *)cookie;
 		complete_all(&ctx->config_done_complete);
 		atomic_set(&ctx->cdm_done, 1);
@@ -6378,6 +6385,13 @@ static int cam_ife_mgr_config_hw(void *hw_mgr_priv,
 		CAM_DBG(CAM_ISP, "Submit to CDM");
 		atomic_set(&ctx->cdm_done, 0);
 		rc = cam_cdm_submit_bls(ctx->cdm_handle, cdm_cmd);
+		{
+			static atomic_t j_cdm_sub = ATOMIC_INIT(0);
+			if (ctx->ctx_index == 0 && atomic_inc_return(&j_cdm_sub) <= 6)
+				CAM_INFO(CAM_ISP, "DIAG CDM_SUBMIT ctx:%u cdm_id:%d init:%d dual:%d req:%llu rc:%d",
+					ctx->ctx_index, ctx->cdm_id, cfg->init_packet,
+					ctx->flags.is_dual, cfg->request_id, rc);
+		}
 		if (rc) {
 			CAM_ERR(CAM_ISP,
 				"Failed to apply the configs for req %llu, rc %d",

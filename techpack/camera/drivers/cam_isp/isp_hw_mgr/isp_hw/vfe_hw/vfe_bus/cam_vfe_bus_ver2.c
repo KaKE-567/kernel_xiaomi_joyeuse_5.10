@@ -45,6 +45,21 @@ static const char drv_name[] = "vfe_bus";
 #define MAX_REG_VAL_PAIR_SIZE    \
 	(MAX_BUF_UPDATE_REG_NUM * 2 * CAM_PACKET_MAX_PLANES)
 
+struct joyeuse_wm_snap {
+	bool valid;
+	bool addr_nz;
+	uint32_t upd_seq;
+	uint32_t addr_align;
+	uint32_t addr_eq_ref;
+	uint32_t width;
+	uint32_t height;
+	uint32_t stride;
+	uint32_t frame_inc;
+	uint32_t en_cfg;
+};
+static struct joyeuse_wm_snap joyeuse_wm_intended[2][7];
+static bool joyeuse_bus_fault_logged[2];
+
 static uint32_t bus_error_irq_mask[3] = {
 	0x7800,
 	0x0000,
@@ -1461,6 +1476,36 @@ static int cam_vfe_bus_err_bottom_half(void *handler_priv,
 	common_data = &bus_priv->common_data;
 
 	val = evt_payload->debug_status_0;
+	if (common_data->core_index < 2 &&
+		!joyeuse_bus_fault_logged[common_data->core_index]) {
+		uint32_t wm_i;
+		joyeuse_bus_fault_logged[common_data->core_index] = true;
+		for (wm_i = 11; wm_i <= 17 && wm_i < bus_priv->num_client; wm_i++) {
+			struct cam_vfe_bus_ver2_wm_resource_data *wd =
+				bus_priv->bus_client[wm_i].res_priv;
+			struct joyeuse_wm_snap *sn =
+				&joyeuse_wm_intended[common_data->core_index][wm_i - 11];
+			uint32_t hw_cfg, hw_addr, hw_w, hw_h, hw_s, hw_inc, hw_st0, hw_st1;
+			if (!wd || !wd->hw_regs)
+				continue;
+			hw_cfg = cam_io_r_mb(common_data->mem_base + wd->hw_regs->cfg);
+			hw_addr = cam_io_r_mb(common_data->mem_base + wd->hw_regs->image_addr);
+			hw_w = cam_io_r_mb(common_data->mem_base + wd->hw_regs->buffer_width_cfg);
+			hw_h = cam_io_r_mb(common_data->mem_base + wd->hw_regs->buffer_height_cfg);
+			hw_s = cam_io_r_mb(common_data->mem_base + wd->hw_regs->stride);
+			hw_inc = cam_io_r_mb(common_data->mem_base + wd->hw_regs->frame_inc);
+			hw_st0 = cam_io_r_mb(common_data->mem_base + wd->hw_regs->status0);
+			hw_st1 = cam_io_r_mb(common_data->mem_base + wd->hw_regs->status1);
+			CAM_INFO(CAM_ISP,
+				"DIAG WM vfe:%u wm:%u cmp:uncertain upd_seq:%u valid:%d init:%d cfg:0x%x/0x%x addr_nz:%d/%d aln:%u/%u eq:%d w:%u/%u h:%u/%u s:%u/%u inc:%u/%u st:%#x/%#x",
+				common_data->core_index, wm_i, sn->upd_seq, sn->valid, wd->init_cfg_done,
+				sn->en_cfg, hw_cfg, sn->addr_nz, hw_addr != 0,
+				sn->addr_align, hw_addr & 0xf,
+				sn->valid && (hw_addr == sn->addr_eq_ref),
+				sn->width, hw_w, sn->height, hw_h,
+				sn->stride, hw_s, sn->frame_inc, hw_inc, hw_st0, hw_st1);
+		}
+	}
 	CAM_ERR(CAM_ISP, "Bus Violation: debug_status_0 = 0x%x", val);
 
 	if (val & 0x01)
@@ -3139,6 +3184,31 @@ static int cam_vfe_bus_update_wm(void *priv, void *cmd_args,
 			wm_data->en_cfg);
 
 		/* set initial configuration done */
+		if (vfe_out_data->common_data->core_index < 2 &&
+			wm_data->index >= 11 && wm_data->index <= 17) {
+			struct joyeuse_wm_snap *sn =
+				&joyeuse_wm_intended[vfe_out_data->common_data->core_index][wm_data->index - 11];
+			uint64_t prog_addr = wm_data->en_ubwc ?
+				(update_buf->wm_update->image_buf[i] + io_cfg->planes[i].meta_size) :
+				(update_buf->wm_update->image_buf[i] + wm_data->offset);
+			bool first_upd = !sn->valid;
+			sn->valid = true;
+			sn->upd_seq++;
+			sn->addr_nz = (prog_addr != 0);
+			sn->addr_align = (uint32_t)(prog_addr & 0xf);
+			sn->addr_eq_ref = (uint32_t)prog_addr;
+			sn->width = wm_data->width;
+			sn->height = wm_data->height;
+			sn->stride = io_cfg->planes[i].plane_stride;
+			sn->frame_inc = frame_inc;
+			sn->en_cfg = wm_data->en_cfg;
+			if (first_upd)
+				CAM_INFO(CAM_ISP,
+					"DIAG WM_UPD vfe:%u wm:%u upd_seq:%u req:unknown addr_nz:%d aln:%u w:%u h:%u s:%u inc:%u en_cfg:0x%x",
+					vfe_out_data->common_data->core_index, wm_data->index,
+					sn->upd_seq, sn->addr_nz, sn->addr_align, sn->width, sn->height,
+					sn->stride, sn->frame_inc, sn->en_cfg);
+		}
 		if (!wm_data->init_cfg_done)
 			wm_data->init_cfg_done = true;
 	}

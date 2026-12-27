@@ -1220,6 +1220,19 @@ static uint64_t __cam_isp_ctx_get_event_ts(uint32_t evt_id, void *evt_data)
 	return ts;
 }
 
+static atomic_t joyeuse_first_isp_ctx = ATOMIC_INIT(-1);
+static atomic_t joyeuse_isp_diag_cnt = ATOMIC_INIT(0);
+static inline bool joyeuse_isp_diag_allow(uint32_t ctx_id)
+{
+	int first = atomic_read(&joyeuse_first_isp_ctx);
+	if (first < 0)
+		first = atomic_cmpxchg(&joyeuse_first_isp_ctx, -1, (int)ctx_id);
+	if (first < 0)
+		first = (int)ctx_id;
+	return ((int)ctx_id == first) &&
+		(atomic_inc_return(&joyeuse_isp_diag_cnt) <= 24);
+}
+
 static int __cam_isp_ctx_get_hw_timestamp(struct cam_context *ctx, uint64_t *prev_ts,
 	uint64_t *curr_ts, uint64_t *boot_ts)
 {
@@ -1237,6 +1250,11 @@ static int __cam_isp_ctx_get_hw_timestamp(struct cam_context *ctx, uint64_t *pre
 		return rc;
 
 	if (isp_hw_cmd_args.u.sof_ts.prev >= isp_hw_cmd_args.u.sof_ts.curr) {
+		if (joyeuse_isp_diag_allow(ctx->ctx_id))
+			CAM_INFO(CAM_ISP, "DIAG SOF_ORDER ctx:%u prev:%llu curr:%llu boot:%llu",
+				ctx->ctx_id, isp_hw_cmd_args.u.sof_ts.prev,
+				isp_hw_cmd_args.u.sof_ts.curr,
+				isp_hw_cmd_args.u.sof_ts.boot);
 		CAM_ERR(CAM_ISP, "ctx:%u previous timestamp is greater than current timestamp",
 			ctx->ctx_id);
 		return -EINVAL;
@@ -2578,6 +2596,9 @@ static int __cam_isp_ctx_apply_pending_req(
 
 	list_del_init(&req->list);
 	list_add_tail(&req->list, &ctx->wait_req_list);
+	if (joyeuse_isp_diag_allow(ctx->ctx_id))
+		CAM_INFO(CAM_ISP, "DIAG REQ_TO_WAIT(init) ctx:%u req:%llu fences:%u",
+			ctx->ctx_id, req->request_id, req_isp->num_fence_map_out);
 
 	spin_unlock_bh(&ctx->lock);
 
@@ -2711,6 +2732,10 @@ static int __cam_isp_ctx_reg_upd_in_applied_state(
 	req_isp = (struct cam_isp_ctx_req *) req->req_priv;
 	if (req_isp->num_fence_map_out != 0) {
 		list_add_tail(&req->list, &ctx->active_req_list);
+		if (joyeuse_isp_diag_allow(ctx->ctx_id))
+			CAM_INFO(CAM_ISP, "DIAG RUP_WAIT_TO_ACTIVE ctx:%u req:%llu fences:%u cnt:%d",
+				ctx->ctx_id, req->request_id, req_isp->num_fence_map_out,
+				ctx_isp->active_req_cnt);
 		ctx_isp->active_req_cnt++;
 		request_id = req->request_id;
 		CAM_DBG(CAM_REQ,
@@ -3652,6 +3677,12 @@ static int __cam_isp_ctx_handle_error(struct cam_isp_context *ctx_isp,
 		CAM_DBG(CAM_ISP,
 			"handling error with no active request");
 		if (list_empty(&ctx->wait_req_list)) {
+			if (joyeuse_isp_diag_allow(ctx->ctx_id))
+				CAM_INFO(CAM_ISP, "DIAG ERR_EMPTY ctx:%u frame:%llu last_app:%lld pend_empty:%d err:%d",
+					ctx->ctx_id, ctx_isp->frame_id,
+					ctx_isp->last_applied_req_id,
+					list_empty(&ctx->pending_req_list),
+					error_event_data->error_type);
 			CAM_ERR_RATE_LIMIT(CAM_ISP,
 				"Error with no active/wait request");
 			goto end;
@@ -4638,6 +4669,9 @@ static int __cam_isp_ctx_apply_req_in_activated_state(
 			__cam_isp_ctx_enqueue_request_in_order(ctx, req, false);
 		else
 			list_add_tail(&req->list, &ctx->wait_req_list);
+		if (joyeuse_isp_diag_allow(ctx->ctx_id))
+			CAM_INFO(CAM_ISP, "DIAG REQ_TO_WAIT(apply) ctx:%u req:%llu fences:%u",
+				ctx->ctx_id, req->request_id, req_isp->num_fence_map_out);
 		CAM_DBG(CAM_ISP, "new substate Substate[%s], applied req %lld",
 			__cam_isp_ctx_substate_val_to_type(next_state),
 			ctx_isp->last_applied_req_id);
@@ -7445,11 +7479,19 @@ static int __cam_isp_ctx_start_dev_in_ready(struct cam_context *ctx,
 			req->request_id, ctx_isp->active_req_cnt, ctx->ctx_id);
 	} else if (ctx_isp->rdi_only_context || !req_isp->num_fence_map_out) {
 		list_add_tail(&req->list, &ctx->wait_req_list);
+		if (joyeuse_isp_diag_allow(ctx->ctx_id))
+			CAM_INFO(CAM_ISP, "DIAG START_INIT_TO_WAIT ctx:%u req:%llu fences:%u rdi:%d offline:%d",
+				ctx->ctx_id, req->request_id, req_isp->num_fence_map_out,
+				ctx_isp->rdi_only_context, ctx_isp->offline_context);
 		CAM_DBG(CAM_REQ,
 			"Move pending req: %lld to wait list(cnt: %d) ctx %u",
 			req->request_id, ctx_isp->active_req_cnt, ctx->ctx_id);
 	} else {
 		list_add_tail(&req->list, &ctx->active_req_list);
+		if (joyeuse_isp_diag_allow(ctx->ctx_id))
+			CAM_INFO(CAM_ISP, "DIAG START_INIT_TO_ACTIVE ctx:%u req:%llu fences:%u offline:%d",
+				ctx->ctx_id, req->request_id, req_isp->num_fence_map_out,
+				ctx_isp->offline_context);
 		ctx_isp->active_req_cnt++;
 		CAM_DBG(CAM_REQ,
 			"Move pending req: %lld to active list(cnt: %d) ctx %u offline %d",
