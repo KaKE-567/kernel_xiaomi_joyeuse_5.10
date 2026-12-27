@@ -714,10 +714,9 @@
 				   "voltage_ocv",
 				   "voltage_avg";
 
-		qcom,fcc-max-ua = <2000000>;
-		qcom,fv-max-uv = <4400000>;
-		qcom,usb-icl-ua = <2000000>;
-		qcom,hvdcp-disable;
+		qcom,fcc-max-ua = <3000000>;
+		qcom,fv-max-uv = <4450000>;
+		qcom,usb-icl-ua = <3000000>;
 		qcom,usb-pd-disable;
 		qcom,lpd-disable;
 		qcom,sec-charger-config = <0>;
@@ -730,10 +729,10 @@
 		qcom,chg-term-src = <1>;
 		qcom,chg-term-current-ma = <(-200)>;
 		/* index: thermal level of the ROM, never above qcom,fcc-max-ua */
-		qcom,thermal-mitigation = <2000000 2000000 2000000 2000000
-					   2000000 2000000 2000000 2000000
-					   2000000 2000000 2000000 2000000
-					   1800000 1500000 1000000 500000>;
+		qcom,thermal-mitigation = <3000000 3000000 2800000 2600000
+					   2400000 2200000 2000000 1800000
+					   1600000 1400000 1200000 1000000
+					   900000 750000 600000 500000>;
 
 		qcom,chgr@1000 {
 			reg = <4096 256>;

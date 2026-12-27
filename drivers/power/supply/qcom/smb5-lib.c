@@ -1757,6 +1757,8 @@ static int smblib_chg_disable_vote_callback(struct votable *votable, void *data,
 		return rc;
 	}
 
+	pr_info("SMB5: chg_disable=%d client=%s\n",
+		chg_disable, client ? client : "none");
 	return 0;
 }
 
@@ -6072,8 +6074,7 @@ static void typec_sink_insertion(struct smb_charger *chg)
 	}
 
 	if (!chg->pr_swap_in_progress)
-		chg->ok_to_pd = (!(chg->pd_disabled) || chg->early_usb_attach)
-					&& !chg->pd_not_supported;
+		chg->ok_to_pd = !chg->pd_disabled && !chg->pd_not_supported;
 }
 
 static void typec_src_insertion(struct smb_charger *chg)
@@ -6094,8 +6095,8 @@ static void typec_src_insertion(struct smb_charger *chg)
 	}
 
 	chg->typec_legacy = stat & TYPEC_LEGACY_CABLE_STATUS_BIT;
-	chg->ok_to_pd = (!(chg->typec_legacy || chg->pd_disabled)
-			|| chg->early_usb_attach) && !chg->pd_not_supported;
+	chg->ok_to_pd = !chg->pd_disabled && !chg->typec_legacy
+			&& !chg->pd_not_supported;
 
 	/* allow apsd proceed to detect QC2/3 */
 	if (!chg->ok_to_pd)
