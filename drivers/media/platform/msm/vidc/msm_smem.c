@@ -13,6 +13,8 @@
 
 #include <linux/dma-buf.h>
 #include <linux/dma-direction.h>
+#include <linux/dma-heap.h>
+#include <linux/fcntl.h>
 #include <linux/iommu.h>
 #include <linux/msm_dma_iommu_mapping.h>
 #include "msm_vidc_compat.h"
@@ -397,7 +399,32 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 
 	trace_msm_smem_buffer_dma_op_start("ALLOC", (u32)buffer_type,
 		heap_mask, size, align, flags, map_kernel);
-	dbuf = ion_alloc(size, heap_mask, ion_flags);
+	{
+		struct dma_heap *heap = NULL;
+		const char *heap_name = "qcom,system-uncached";
+
+		if (heap_mask == ION_HEAP(ION_ADSP_HEAP_ID))
+			heap_name = "qcom,adsp";
+		else if (flags & SMEM_CACHED)
+			heap_name = "qcom,system";
+
+#if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
+		heap = dma_heap_find(heap_name);
+		if (IS_ERR_OR_NULL(heap) && strcmp(heap_name, "qcom,system")) {
+			heap_name = "qcom,system";
+			heap = dma_heap_find(heap_name);
+		}
+		if (!IS_ERR_OR_NULL(heap)) {
+			dbuf = dma_heap_buffer_alloc(heap, size, O_RDWR, 0);
+			dma_heap_put(heap);
+		} else {
+			pr_err("msm_vidc: dma_heap_find(%s) failed\n", heap_name);
+			dbuf = ERR_PTR(-ENODEV);
+		}
+#else
+		dbuf = ion_alloc(size, heap_mask, ion_flags);
+#endif
+	}
 	if (IS_ERR_OR_NULL(dbuf)) {
 		dprintk(VIDC_ERR,
 		"Failed to allocate shared memory = %zx, %#x\n",

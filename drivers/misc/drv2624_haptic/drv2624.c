@@ -2312,7 +2312,7 @@ static int drv2624_i2c_probe(struct i2c_client *client,
 		dev_err(&client->dev, "Failed to allocate input device_node\n");
 		goto destroy_mutex;
 	}
-	pDRV2624->input_dev->name = "drv2624:haptics";
+	pDRV2624->input_dev->name = "aw8624_haptic";
 	pDRV2624->input_dev->close = drv2624_close;
 	input_set_drvdata(pDRV2624->input_dev, pDRV2624);
 	input_set_capability(pDRV2624->input_dev, EV_FF, FF_RUMBLE);

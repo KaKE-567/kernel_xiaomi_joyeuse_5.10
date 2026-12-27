@@ -3859,6 +3859,7 @@ static int cam_vfe_bus_process_cmd(
 		top_mask_0 |= (1 << bus_priv->top_irq_shift);
 		cam_io_w_mb(top_mask_0, bus_priv->common_data.mem_base +
 			bus_priv->common_data.common_reg->top_irq_mask_0);
+		rc = 0;
 		break;
 	case CAM_ISP_HW_CMD_GET_RES_FOR_MID:
 		bus_priv = (struct cam_vfe_bus_ver2_priv *) priv;
@@ -3871,6 +3872,7 @@ static int cam_vfe_bus_process_cmd(
 		vfe_bus_cap->support_consumed_addr =
 			bus_priv->common_data.support_consumed_addr;
 
+		rc = 0;
 		break;
 	default:
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "Invalid camif process command:%d",
