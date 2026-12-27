@@ -333,6 +333,19 @@ static int wcd937x_parse_port_mapping(struct device *dev,
 		(*map)[port_num][ch_iter].master_port_type = master_port_type;
 		(*map)[port_num][ch_iter].num_ch = __sw_hweight8(ch_mask);
 		(*map)[port_num][ch_iter++].ch_rate = ch_rate;
+		if (path == CODEC_TX && master_port_type <= U8_MAX) {
+			size_t k;
+
+			for (k = 0; k < ARRAY_SIZE(wcd937x_swr_slv_tx_ch_idx); k++) {
+				u8 idx = wcd937x_swr_slv_tx_ch_idx[k].index;
+
+				if (wcd937x_swr_slv_tx_ch_idx[k].ch_type == slave_port_type) {
+					if (idx < ARRAY_SIZE(wcd937x->tx_master_ch_map))
+						wcd937x->tx_master_ch_map[idx] = master_port_type;
+					break;
+				}
+			}
+		}
 		old_port_num = port_num;
 	}
 	*num_ports = port_num;
