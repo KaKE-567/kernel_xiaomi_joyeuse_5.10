@@ -2113,6 +2113,16 @@ static int __sys_set_power_control(struct venus_hfi_device *device,
 		}
 	}
 
+	/*
+	 * Atoll 5.10 DT binds vcodec0_gdsc as a HW_CTRL genpd instead of a
+	 * legacy regulator supply, so regulator_set has no hw-collapse entry.
+	 */
+	if (!supported && device->pd_vcodec0 && device->res &&
+	    device->res->pdev &&
+	    of_device_is_compatible(device->res->pdev->dev.of_node,
+				    "qcom,atoll-vidc"))
+		supported = true;
+
 	if (!supported)
 		return 0;
 
