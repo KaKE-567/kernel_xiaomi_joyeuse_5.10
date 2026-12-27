@@ -34,6 +34,7 @@ static struct cam_irq_controller_reg_info vfe170_top_irq_reg_info = {
 };
 
 static struct cam_vfe_camif_ver2_reg vfe170_camif_reg = {
+	.dual_vfe_sync            = 0x00000100,
 	.camif_cmd                = 0x00000478,
 	.camif_config             = 0x0000047C,
 	.line_skip_pattern        = 0x00000488,
@@ -78,6 +79,7 @@ static struct cam_vfe_camif_reg_data vfe_170_camif_reg_data = {
 	.subscribe_irq_mask0             = 0x00000017,
 	.subscribe_irq_mask1             = 0x00000000,
 	.enable_diagnostic_hw            = 0x1,
+	.dual_vfe_sync_mask              = 0x3,
 };
 
 static struct cam_vfe_top_ver2_reg_offset_module_ctrl lens_170_reg = {

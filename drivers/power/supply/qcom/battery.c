@@ -1356,9 +1356,6 @@ static int usb_icl_vote_callback(struct votable *votable, void *data,
 	if (client == NULL)
 		icl_ua = INT_MAX;
 
-	pr_info_ratelimited("SMB5: usb_icl=%d client=%s\n",
-			    icl_ua, client ? client : "none");
-
 	/*
 	 * Disable parallel for new ICL vote - the call to split_settled will
 	 * ensure that all the input current limit gets assigned to the main

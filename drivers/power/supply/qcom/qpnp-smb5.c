@@ -943,52 +943,6 @@ static const struct power_supply_desc usb_psy_desc = {
 	.property_is_writeable = smb5_usb_prop_is_writeable,
 };
 
-static ssize_t real_type_show(struct device *dev,
-			      struct device_attribute *attr, char *buf)
-{
-	struct smb5 *chip = power_supply_get_drvdata(dev_get_drvdata(dev));
-	struct smb_charger *chg = &chip->chg;
-	const char *type = "Unknown";
-
-	switch (chg->real_charger_type) {
-	case POWER_SUPPLY_TYPE_USB:
-		type = "USB";
-		break;
-	case POWER_SUPPLY_TYPE_USB_CDP:
-		type = "USB_CDP";
-		break;
-	case POWER_SUPPLY_TYPE_USB_DCP:
-		type = "USB_DCP";
-		break;
-	case POWER_SUPPLY_TYPE_USB_PD:
-		type = "USB_PD";
-		break;
-	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP:
-		type = "USB_HVDCP";
-		break;
-	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3:
-		type = "USB_HVDCP_3";
-		break;
-	case QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3P5:
-		type = "USB_HVDCP_3P5";
-		break;
-	case QTI_POWER_SUPPLY_TYPE_USB_FLOAT:
-		type = "USB_FLOAT";
-		break;
-	default:
-		break;
-	}
-
-	return scnprintf(buf, PAGE_SIZE, "%s\n", type);
-}
-static DEVICE_ATTR_RO(real_type);
-
-static struct attribute *smb5_usb_attrs[] = {
-	&dev_attr_real_type.attr,
-	NULL
-};
-ATTRIBUTE_GROUPS(smb5_usb);
-
 static int smb5_init_usb_psy(struct smb5 *chip)
 {
 	struct power_supply_config usb_cfg = {};
@@ -996,7 +950,6 @@ static int smb5_init_usb_psy(struct smb5 *chip)
 
 	usb_cfg.drv_data = chip;
 	usb_cfg.of_node = chg->dev->of_node;
-	usb_cfg.attr_grp = smb5_usb_groups;
 	chg->usb_psy = devm_power_supply_register(chg->dev,
 						  &usb_psy_desc,
 						  &usb_cfg);
