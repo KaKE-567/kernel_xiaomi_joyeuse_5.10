@@ -358,6 +358,17 @@ int msm_vidc_g_crop(void *instance, struct v4l2_crop *crop)
 	crop->c.width = inst->prop.crop_info.width;
 	crop->c.height = inst->prop.crop_info.height;
 
+	{
+		static int gc_logs;
+
+		if (gc_logs < 8) {
+			gc_logs++;
+			pr_info("msm_vidc: diag g_crop type=%u rect=%d,%d,%u,%u\n",
+				crop->type, crop->c.left, crop->c.top,
+				crop->c.width, crop->c.height);
+		}
+	}
+
 	return 0;
 }
 EXPORT_SYMBOL(msm_vidc_g_crop);
@@ -616,6 +627,31 @@ int msm_vidc_dqbuf(void *instance, struct v4l2_buffer *b)
 		b->m.planes[0].reserved[6] = 0;
 	}
 
+	if (inst->session_type == MSM_VIDC_DECODER &&
+	    b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
+	    b->length > 0 && b->m.planes[0].bytesused > 0) {
+		static int dq_logs;
+
+		if (dq_logs < 6) {
+			dq_logs++;
+			pr_info("msm_vidc: diag DQ#%d idx=%u len=%u fl=%#x p0_bu=%u r=%u,%u,%u,%u,%u,%u,%u,%u p1_l=%u p1_bu=%u p1_off=%u p1_r0=%u p1_r1=%u\n",
+				dq_logs, b->index, b->length, b->flags,
+				b->m.planes[0].bytesused,
+				b->m.planes[0].reserved[0],
+				b->m.planes[0].reserved[1],
+				b->m.planes[0].reserved[2],
+				b->m.planes[0].reserved[3],
+				b->m.planes[0].reserved[4],
+				b->m.planes[0].reserved[5],
+				b->m.planes[0].reserved[6],
+				b->m.planes[0].reserved[7],
+				(b->length > 1) ? b->m.planes[1].length : 0,
+				(b->length > 1) ? b->m.planes[1].bytesused : 0,
+				(b->length > 1) ? b->m.planes[1].data_offset : 0,
+				(b->length > 1) ? b->m.planes[1].reserved[0] : 0,
+				(b->length > 1) ? b->m.planes[1].reserved[1] : 0);
+		}
+	}
 	return rc;
 }
 EXPORT_SYMBOL(msm_vidc_dqbuf);
