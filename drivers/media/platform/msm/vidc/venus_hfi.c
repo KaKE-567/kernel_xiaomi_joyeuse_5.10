@@ -2132,6 +2132,37 @@ static int __sys_set_power_control(struct venus_hfi_device *device,
 	return 0;
 }
 
+static void venus_hfi_core_work_handler(struct work_struct *work);
+static DECLARE_WORK(venus_hfi_work, venus_hfi_core_work_handler);
+
+static void __venus_irq_enable(struct venus_hfi_device *device)
+{
+	unsigned long flags;
+
+	if (!device || !device->hal_data)
+		return;
+	spin_lock_irqsave(&device->irq_lock, flags);
+	if (!device->irq_enabled && !device->irq_storm) {
+		device->irq_enabled = true;
+		enable_irq(device->hal_data->irq);
+	}
+	spin_unlock_irqrestore(&device->irq_lock, flags);
+}
+
+static void __venus_irq_disable_nosync(struct venus_hfi_device *device)
+{
+	unsigned long flags;
+
+	if (!device || !device->hal_data)
+		return;
+	spin_lock_irqsave(&device->irq_lock, flags);
+	if (device->irq_enabled) {
+		device->irq_enabled = false;
+		disable_irq_nosync(device->hal_data->irq);
+	}
+	spin_unlock_irqrestore(&device->irq_lock, flags);
+}
+
 static int venus_hfi_core_init(void *device)
 {
 	int rc = 0;
@@ -2150,6 +2181,11 @@ static int venus_hfi_core_init(void *device)
 
 	mutex_lock(&dev->lock);
 
+	dev->spur_streak = 0;
+	dev->irq_storm = false;
+	dev->cutoff_logged = false;
+	dev->first_worker_logged = false;
+	dev->sys_init_done_parsed = false;
 	dev->bus_vote.data =
 		kzalloc(sizeof(struct vidc_bus_vote_data), GFP_KERNEL);
 	if (!dev->bus_vote.data) {
@@ -2194,7 +2230,7 @@ static int venus_hfi_core_init(void *device)
 		__read_register(dev, VIDC_WRAPPER_INTR_MASK),
 		__read_register(dev, VIDC_CPU_CS_SCIACMDARG0),
 		__read_register(dev, VIDC_WRAPPER_CPU_STATUS));
-	enable_irq(dev->hal_data->irq);
+	__venus_irq_enable(dev);
 
 	rc =  call_hfi_pkt_op(dev, sys_init, &pkt, HFI_VIDEO_ARCH_OX);
 	if (rc) {
@@ -2259,6 +2295,10 @@ static int venus_hfi_core_release(void *dev)
 
 	__resume(device);
 	__set_state(device, VENUS_STATE_DEINIT);
+	__venus_irq_disable_nosync(device);
+	mutex_unlock(&device->lock);
+	cancel_work_sync(&venus_hfi_work);
+	mutex_lock(&device->lock);
 	__dsp_shutdown(device, 0);
 
 	__unload_fw(device);
@@ -2369,11 +2409,13 @@ static void __core_clear_interrupt(struct venus_hfi_device *device)
 	if (intr_status & mask) {
 		device->intr_status |= intr_status;
 		device->reg_count++;
+		device->spur_streak = 0;
 		dprintk(VIDC_DBG,
 			"INTERRUPT for device: %pK: times: %d interrupt_status: %d\n",
 			device, device->reg_count, intr_status);
 	} else {
 		device->spur_count++;
+		device->spur_streak++;
 	}
 
 	__write_register(device, VIDC_CPU_CS_A2HSOFTINTCLR, 1);
@@ -3817,7 +3859,7 @@ err_no_work:
 	intr_status = device->intr_status;
 	if (!(intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK) &&
 		__core_in_valid_state(device) &&
-		device->spur_count >= 64 &&
+		device->spur_streak >= 64 &&
 		!device->cutoff_logged) {
 		device->cutoff_logged = true;
 		__venus_hfi_dump_queue_snapshot(device, "cutoff_pre_unlock", true);
@@ -3847,11 +3889,13 @@ err_no_work:
 	/* We need re-enable the irq which was disabled in ISR handler */
 	/* Re-enable IRQ only if state valid and no runaway storm */
 	if (!(intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK) && __core_in_valid_state(device)) {
-		if (device->spur_count < 64)
-			enable_irq(device->hal_data->irq);
-		else
-			pr_err_once("msm_vidc: masking IRQ after %u spurious IRQs (st=%#x)\n",
-				device->spur_count, intr_status);
+		if (device->spur_streak < 64) {
+			__venus_irq_enable(device);
+		} else {
+			device->irq_storm = true;
+			pr_err_once("msm_vidc: masking IRQ after %u consecutive spurious IRQs (total=%u st=%#x)\n",
+				device->spur_streak, device->spur_count, intr_status);
+		}
 	}
 
 	/*
@@ -3860,13 +3904,12 @@ err_no_work:
 	 */
 }
 
-static DECLARE_WORK(venus_hfi_work, venus_hfi_core_work_handler);
 
 static irqreturn_t venus_hfi_isr(int irq, void *dev)
 {
 	struct venus_hfi_device *device = dev;
 
-	disable_irq_nosync(irq);
+	__venus_irq_disable_nosync(device);
 	queue_work(device->vidc_workq, &venus_hfi_work);
 	return IRQ_HANDLED;
 }
@@ -3908,14 +3951,16 @@ static int __init_regs_and_interrupts(struct venus_hfi_device *device,
 	}
 
 	device->hal_data = hal;
+	device->irq_enabled = true;
 	rc = request_irq(res->irq, venus_hfi_isr, IRQF_TRIGGER_HIGH,
 			"msm_vidc", device);
 	if (unlikely(rc)) {
+		device->irq_enabled = false;
 		dprintk(VIDC_ERR, "() :request_irq failed\n");
 		goto error_irq_fail;
 	}
 
-	disable_irq_nosync(res->irq);
+	__venus_irq_disable_nosync(device);
 	dprintk(VIDC_INFO,
 		"firmware_base = %pa, register_base = %pa, register_size = %d\n",
 		&res->firmware_base, &res->register_base,
@@ -4959,7 +5004,7 @@ static int __venus_power_on(struct venus_hfi_device *device)
 	device->intr_status = 0;
 	/* Enable IRQ only if core is already initialized (avoids DEINIT IRQ storm) */
 	if (device->state != VENUS_STATE_DEINIT)
-		enable_irq(device->hal_data->irq);
+		__venus_irq_enable(device);
 
 	/*
 	 * Hand off control of regulators to h/w _after_ enabling clocks.
@@ -4989,7 +5034,7 @@ static void __venus_power_off(struct venus_hfi_device *device, bool axi_reset)
 		return;
 
 	if (!(device->intr_status & VIDC_WRAPPER_INTR_STATUS_A2HWD_BMSK))
-		disable_irq_nosync(device->hal_data->irq);
+		__venus_irq_disable_nosync(device);
 	device->intr_status = 0;
 
 	if (axi_reset)
@@ -5509,6 +5554,7 @@ static struct venus_hfi_device *__add_device(u32 device_id,
 		INIT_LIST_HEAD(&hal_ctxt.dev_head);
 
 	mutex_init(&hdevice->lock);
+	spin_lock_init(&hdevice->irq_lock);
 	INIT_LIST_HEAD(&hdevice->list);
 	INIT_LIST_HEAD(&hdevice->sess_head);
 	list_add_tail(&hdevice->list, &hal_ctxt.dev_head);

@@ -278,6 +278,10 @@ struct venus_hfi_device {
 	struct workqueue_struct *vidc_workq;
 	struct workqueue_struct *venus_pm_workq;
 	int spur_count;
+	int spur_streak;
+	spinlock_t irq_lock;
+	bool irq_enabled;
+	bool irq_storm;
 	int reg_count;
 	struct venus_resources resources;
 	struct msm_vidc_platform_resources *res;
