@@ -429,6 +429,49 @@
 		qcom,iommu-faults = "non-fatal", "HUPCF", "no-CFRE";
 	};
 
+	/* Offline V4L2 rotation for display layers on Atoll (SDE 6.2). */
+	mdss_rotator: qcom,mdss_rotator@aea8800 {
+		compatible = "qcom,sde_rotator";
+		reg = <0 0x0ae00000 0 0xac000>,
+		      <0 0x0aeb8000 0 0x3000>;
+		reg-names = "mdp_phys", "rot_vbif_phys";
+
+		interrupt-parent = <&mdss_mdp>;
+		interrupts = <2>;
+		power-domains = <&mdss_mdp>;
+		clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+			 <&dispcc DISP_CC_MDSS_ROT_CLK>;
+		clock-names = "iface_clk", "rot_clk";
+
+		interconnects =
+			<&mmss_noc MASTER_ROTATOR 0 &mc_virt SLAVE_EBI1 0>,
+			<&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_DISPLAY_CFG 0>;
+		interconnect-names = "qcom,rot-data-bus0", "qcom,sde-reg-bus";
+
+		qcom,mdss-rot-mode = <1>;
+		/* R3 expects pairs of DDR type and highest bank bit. */
+		qcom,mdss-highest-bank-bit = <0 1>;
+		qcom,mdss-rot-vbif-qos-setting = <3 3 3 3 3 3 3 3>;
+		qcom,mdss-rot-vbif-memtype = <3 3>;
+		qcom,mdss-rot-cdp-setting = <1 1>;
+		qcom,mdss-rot-qos-lut = <0 0 0 0>;
+		qcom,mdss-rot-danger-lut = <0 0>;
+		qcom,mdss-rot-safe-lut = <0xffff 0xffff>;
+		qcom,mdss-default-ot-rd-limit = <32>;
+		qcom,mdss-default-ot-wr-limit = <32>;
+		qcom,mdss-sbuf-headroom = <20>;
+
+		qcom,smmu_rot_unsec_cb {
+			compatible = "qcom,smmu_sde_rot_unsec";
+			iommus = <&apps_smmu 0xc1c 0>;
+		};
+
+		qcom,smmu_rot_sec_cb {
+			compatible = "qcom,smmu_sde_rot_sec";
+			iommus = <&apps_smmu 0xc1d 0>;
+		};
+	};
+
 	mdss_dsi0: qcom,mdss_dsi_ctrl0@ae94000 {
 		compatible = "qcom,dsi-ctrl-hw-v2.4";
 		label = "dsi-ctrl-0";

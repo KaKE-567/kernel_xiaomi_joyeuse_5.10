@@ -23,6 +23,15 @@ config DRM_MSM
 	help
 	  DRM/KMS driver for MSM/snapdragon.
 
+config MSM_SDE_ROTATOR
+	bool "Atoll SDE offline rotator"
+	depends on DRM_MSM=y && SC_GCC_7180=y && VIDEO_V4L2=y
+	select VIDEOBUF2_CORE
+	select V4L2_MEM2MEM_DEV
+	help
+	  Build the Qualcomm display techpack's V4L2 memory-to-memory
+	  rotator for display layers that need offline rotation on Atoll.
+
 config DRM_MSM_GPU_STATE
 	bool
 	depends on DRM_MSM && (DEBUG_FS || DEV_COREDUMP)
