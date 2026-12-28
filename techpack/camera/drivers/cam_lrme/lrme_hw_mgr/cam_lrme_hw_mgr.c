@@ -365,8 +365,11 @@ static void cam_lrme_mgr_util_put_frame_req(
 	}
 
 	mutex_lock(lock);
-	if (free_buffer)
+	if (free_buffer) {
 		cam_mem_put_cpu_buf(frame_req->hw_update_entries[0].handle);
+		memset(frame_req, 0x0, sizeof(*frame_req));
+		INIT_LIST_HEAD(&frame_req->frame_list);
+	}
 
 	list_add_tail(&frame_req->frame_list, src_list);
 	mutex_unlock(lock);
@@ -535,8 +538,6 @@ static int cam_lrme_mgr_cb(void *data,
 	frame_req = cb_args->frame_req;
 
 	if (cb_args->cb_type & CAM_LRME_CB_PUT_FRAME) {
-		memset(frame_req, 0x0, sizeof(*frame_req));
-		INIT_LIST_HEAD(&frame_req->frame_list);
 		cam_lrme_mgr_util_put_frame_req(&hw_mgr->frame_free_list,
 				frame_req, &hw_mgr->free_req_lock, true);
 		cb_args->cb_type &= ~CAM_LRME_CB_PUT_FRAME;
@@ -578,8 +579,6 @@ static int cam_lrme_mgr_cb(void *data,
 		CAM_ERR(CAM_LRME, "No cb function");
 	}
 
-	memset(frame_req, 0x0, sizeof(*frame_req));
-	INIT_LIST_HEAD(&frame_req->frame_list);
 	cam_lrme_mgr_util_put_frame_req(&hw_mgr->frame_free_list,
 				frame_req,
 				&hw_mgr->free_req_lock, true);
@@ -754,7 +753,6 @@ static int cam_lrme_mgr_hw_flush(void *hw_mgr_priv, void *hw_flush_args)
 	req_list = (struct cam_lrme_frame_request **)args->flush_req_pending;
 	for (i = 0; i < args->num_req_pending; i++) {
 		frame_req = req_list[i];
-		memset(frame_req, 0x0, sizeof(*frame_req));
 		cam_lrme_mgr_util_put_frame_req(&hw_mgr->frame_free_list,
 			frame_req, &hw_mgr->free_req_lock, true);
 	}
@@ -939,7 +937,7 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 		hw_mgr->device_iommu.non_secure, hw_mgr->device_iommu.secure, false);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Patch packet failed, rc=%d", rc);
-		return rc;
+		goto rel_kmd_buf;
 	}
 
 	memset(&config_args, 0, sizeof(config_args));
@@ -951,28 +949,28 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 		CAM_LRME_MAX_IO_BUFFER);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Error in prepare IO Buf %d", rc);
-		goto error;
+		goto rel_kmd_buf;
 	}
 	/* Check port number */
 	if (args->num_in_map_entries == 0 || args->num_out_map_entries == 0) {
 		CAM_ERR(CAM_LRME, "Error in port number in %d, out %d",
 			args->num_in_map_entries, args->num_out_map_entries);
 		rc = -EINVAL;
-		goto error;
+		goto rel_kmd_buf;
 	}
 
 	rc = cam_lrme_mgr_util_prepare_hw_update_entries(hw_mgr, args,
 		&config_args, &kmd_buf);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Error in hw update entries %d", rc);
-		goto error;
+		goto rel_kmd_buf;
 	}
 
 	rc = cam_lrme_mgr_util_get_frame_req(&hw_mgr->frame_free_list,
 		&frame_req, &hw_mgr->free_req_lock);
 	if (rc || !frame_req) {
 		CAM_ERR(CAM_LRME, "Can not get free frame request");
-		goto error;
+		goto rel_kmd_buf;
 	}
 
 	frame_req->ctxt_to_hw_map = args->ctxt_to_hw_map;
@@ -988,6 +986,8 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 
 	return 0;
 
+rel_kmd_buf:
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 error:
 	return rc;
 }
