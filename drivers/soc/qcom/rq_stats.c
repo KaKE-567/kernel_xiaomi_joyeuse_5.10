@@ -5,13 +5,14 @@
 
 #include <linux/init.h>
 #include <linux/cpu.h>
+#include <linux/jiffies.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
 #include <linux/module.h>
 #include <trace/hooks/sched.h>
 
 #define MAX_LONG_SIZE 24
-#define DEFAULT_DEF_TIMER_JIFFIES 5
+#define DEFAULT_DEF_TIMER_JIFFIES 0
 
 struct rq_data {
 	unsigned long def_timer_jiffies;
@@ -24,16 +25,19 @@ struct rq_data {
 
 static struct rq_data rq_info;
 static struct workqueue_struct *rq_wq;
-spinlock_t rq_lock;
 
 static void wakeup_user(void *ignore, void *extra)
 {
-	unsigned long jiffy_gap;
+	unsigned long interval = smp_load_acquire(&rq_info.def_timer_jiffies);
+	unsigned long last_jiffy;
+	unsigned long now = jiffies;
 
-	jiffy_gap = jiffies - rq_info.def_timer_last_jiffy;
+	if (!interval)
+		return;
 
-	if (jiffy_gap >= rq_info.def_timer_jiffies) {
-		rq_info.def_timer_last_jiffy = jiffies;
+	last_jiffy = READ_ONCE(rq_info.def_timer_last_jiffy);
+	if (time_after_eq(now, last_jiffy + interval)) {
+		WRITE_ONCE(rq_info.def_timer_last_jiffy, now);
 		queue_work(rq_wq, &rq_info.def_timer_work);
 	}
 }
@@ -50,7 +54,9 @@ static ssize_t show_def_timer_ms(struct kobject *kobj,
 	int64_t diff;
 	unsigned int udiff;
 
-	diff = ktime_to_ns(ktime_get()) - rq_info.def_start_time;
+	diff = ktime_to_ns(ktime_get()) - READ_ONCE(rq_info.def_start_time);
+	if (diff < 0)
+		diff = 0;
 	do_div(diff, 1000 * 1000);
 	udiff = (unsigned int) diff;
 
@@ -61,13 +67,18 @@ static ssize_t store_def_timer_ms(struct kobject *kobj,
 		struct kobj_attribute *attr, const char *buf, size_t count)
 {
 	unsigned int val = 0;
+	unsigned long interval;
 
 	if (kstrtouint(buf, 0, &val))
 		return -EINVAL;
 
-	rq_info.def_timer_jiffies = msecs_to_jiffies(val);
+	interval = msecs_to_jiffies(val);
+	if (val && !interval)
+		interval = 1;
 
-	rq_info.def_start_time = ktime_to_ns(ktime_get());
+	WRITE_ONCE(rq_info.def_timer_last_jiffy, jiffies);
+	WRITE_ONCE(rq_info.def_start_time, ktime_to_ns(ktime_get()));
+	smp_store_release(&rq_info.def_timer_jiffies, interval);
 
 	return count;
 }
@@ -88,20 +99,26 @@ static struct attribute_group rq_attr_group = {
 static int init_rq_attribs(void)
 {
 	int err;
+	struct device *cpu_dev;
 
 	rq_info.attr_group = &rq_attr_group;
 
+	cpu_dev = get_cpu_device(0);
+	if (!cpu_dev)
+		return -ENODEV;
+
 	/* Create /sys/devices/system/cpu/cpu0/rq-stats/... */
-	rq_info.kobj = kobject_create_and_add("rq-stats",
-			&get_cpu_device(0)->kobj);
+	rq_info.kobj = kobject_create_and_add("rq-stats", &cpu_dev->kobj);
 	if (!rq_info.kobj)
 		return -ENOMEM;
 
 	err = sysfs_create_group(rq_info.kobj, rq_info.attr_group);
-	if (err)
+	if (err) {
 		kobject_put(rq_info.kobj);
-	else
+		rq_info.kobj = NULL;
+	} else {
 		kobject_uevent(rq_info.kobj, KOBJ_ADD);
+	}
 
 	return err;
 }
@@ -115,16 +132,32 @@ static int __init msm_rq_stats_init(void)
 	return -EPERM;
 #endif
 	rq_wq = create_singlethread_workqueue("rq_stats");
-	WARN_ON(!rq_wq);
+	if (!rq_wq)
+		return -ENOMEM;
+
 	INIT_WORK(&rq_info.def_timer_work, def_work_fn);
-	spin_lock_init(&rq_lock);
-	rq_info.def_timer_jiffies = DEFAULT_DEF_TIMER_JIFFIES;
-	rq_info.def_timer_last_jiffy = 0;
+	WRITE_ONCE(rq_info.def_timer_last_jiffy, jiffies);
+	WRITE_ONCE(rq_info.def_start_time, ktime_to_ns(ktime_get()));
+	smp_store_release(&rq_info.def_timer_jiffies,
+			DEFAULT_DEF_TIMER_JIFFIES);
 	ret = init_rq_attribs();
+	if (ret) {
+		destroy_workqueue(rq_wq);
+		rq_wq = NULL;
+		return ret;
+	}
 
-	register_trace_android_vh_jiffies_update(wakeup_user, NULL);
+	ret = register_trace_android_vh_jiffies_update(wakeup_user, NULL);
+	if (ret) {
+		sysfs_remove_group(rq_info.kobj, rq_info.attr_group);
+		kobject_put(rq_info.kobj);
+		rq_info.kobj = NULL;
+		destroy_workqueue(rq_wq);
+		rq_wq = NULL;
+		return ret;
+	}
 
-	return ret;
+	return 0;
 }
 late_initcall(msm_rq_stats_init);
 
