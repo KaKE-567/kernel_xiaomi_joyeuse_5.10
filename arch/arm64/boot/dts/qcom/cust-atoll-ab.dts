@@ -847,7 +847,7 @@
  * causing permanent workqueue lockup + RCU stall on CPU7. Safe WFI stays active.
  */
 &LITTLE_CPU_SLEEP_0 {
-	status = "disabled";
+	status = "okay";
 };
 
 &LITTLE_CPU_SLEEP_1 {
@@ -855,7 +855,7 @@
 };
 
 &BIG_CPU_SLEEP_0 {
-	status = "disabled";
+	status = "okay";
 };
 
 &BIG_CPU_SLEEP_1 {
