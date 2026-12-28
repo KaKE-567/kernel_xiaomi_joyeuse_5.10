@@ -53,7 +53,6 @@ obj-$(CONFIG_QCOM_RUN_QUEUE_STATS) += rq_stats.o
 obj-$(CONFIG_QCOM_APR) += apr.o
 obj-$(CONFIG_QCOM_LLCC) += llcc-qcom.o
 obj-$(CONFIG_JOYEUSE_SUBSYS_COMPAT) += joyeuse_subsys_compat.o
-obj-$(CONFIG_JOYEUSE_SUBSYS_COMPAT) += joyeuse_logdump.o
 obj-$(CONFIG_JOYEUSE_SUBSYS_COMPAT) += joyeuse_dev_wlan.o
 obj-y += joyeuse_gki_compat.o
 obj-$(CONFIG_JOYEUSE_HIDE_HW_CODECS) += joyeuse_vintf.o
