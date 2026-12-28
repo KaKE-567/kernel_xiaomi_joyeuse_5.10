@@ -51,7 +51,6 @@ int cam_soc_bus_client_update_request(void *client, unsigned int idx)
 			goto end;
 		}
 	}
-	}
 
 	ab = bus_client->common_data->bw_pair[idx].ab;
 	ib = bus_client->common_data->bw_pair[idx].ib;
