@@ -194,6 +194,17 @@ static int cam_jpeg_add_command_buffers(struct cam_packet *packet,
 
 		switch(cmd_desc[i].meta_data) {
 		case CAM_JPEG_ENC_PACKET_CONFIG_DATA:
+			if (ctx_data->jpeg_dev_acquire_info.dev_type ==
+				CAM_JPEG_RES_TYPE_ENC &&
+				num_entry == 2 &&
+				!jpeg_request_data->out_size_mem_handle) {
+				jpeg_request_data->out_size_mem_handle =
+					cmd_desc[i].mem_handle;
+				jpeg_request_data->out_size_offset =
+					cmd_desc[i].offset;
+				break;
+			}
+			fallthrough;
 		case CAM_JPEG_DMA_PACKET_PLANE0_CONFIG_DATA:
 		case CAM_JPEG_DMA_PACKET_PLANE1_CONFIG_DATA:
 			prepare_args->hw_update_entries[num_entry].len =
