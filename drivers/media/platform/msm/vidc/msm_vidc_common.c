@@ -16,7 +16,6 @@
 #include <linux/slab.h>
 #include <linux/kernel.h>
 #include <linux/bitops.h>
-#include <linux/dma-buf.h>
 #include <soc/qcom/subsystem_restart.h>
 #include <asm/div64.h>
 #include "msm_vidc_common.h"
@@ -2713,65 +2712,6 @@ static void handle_fbd(enum hal_command_response cmd, void *data)
 	extra_idx = EXTRADATA_IDX(inst->bufq[CAPTURE_PORT].num_planes);
 	if (extra_idx && extra_idx < VIDEO_MAX_PLANES)
 		vb->planes[extra_idx].bytesused = vb->planes[extra_idx].length;
-
-	if (inst->session_type == MSM_VIDC_DECODER &&
-	    vb->planes[0].bytesused > 0) {
-		static int fbd_logs;
-
-		if (fbd_logs < 6) {
-			unsigned long dmabuf_flags = 0xdead;
-			int flags_rc = -ENOENT;
-			size_t db_sz = 0;
-			u32 ed_off = 0;
-			u32 w[12] = {0};
-			int vmap_ok = 0;
-			bool has_ed = extra_idx && extra_idx < vb->num_planes &&
-				      extra_idx < VIDEO_MAX_PLANES;
-
-			fbd_logs++;
-			if (has_ed) {
-				ed_off = mbuf->smem[extra_idx].offset;
-				if (!(inst->flags & VIDC_SECURE) &&
-				    mbuf->smem[extra_idx].dma_buf) {
-					struct dma_buf *db = mbuf->smem[extra_idx].dma_buf;
-					void *va;
-
-					db_sz = db->size;
-					flags_rc = dma_buf_get_flags(db, &dmabuf_flags);
-					if ((size_t)ed_off + sizeof(w) <= db_sz) {
-						va = dma_buf_vmap(db);
-						if (!IS_ERR_OR_NULL(va)) {
-							u32 *p = (u32 *)((u8 *)va + ed_off);
-							int wi;
-
-							for (wi = 0; wi < 12; wi++)
-								w[wi] = p[wi];
-							dma_buf_vunmap(db, va);
-							vmap_ok = 1;
-						}
-					}
-				}
-			}
-			pr_info("msm_vidc: diag FBD#%d idx=%u np=%u eidx=%u p0=%u p1_l=%u p1_bu=%u p1_off=%u p1_da=%#x fbd_ed=%#x md=%u mt=%u it=%u ot=%u fl=%#x crop=%u,%u,%u,%u dbsz=%zu dbf=%#lx(%d) vm=%d\n",
-				fbd_logs, vb->index, vb->num_planes, extra_idx,
-				vb->planes[0].bytesused,
-				has_ed ? vb->planes[extra_idx].length : 0,
-				has_ed ? vb->planes[extra_idx].bytesused : 0,
-				ed_off,
-				has_ed ? mbuf->smem[extra_idx].device_addr : 0,
-				fill_buf_done->extra_data_buffer,
-				fill_buf_done->mark_data, fill_buf_done->mark_target,
-				fill_buf_done->input_tag, fill_buf_done->output_tag,
-				fill_buf_done->flags1,
-				inst->prop.crop_info.left, inst->prop.crop_info.top,
-				inst->prop.crop_info.width, inst->prop.crop_info.height,
-				db_sz, dmabuf_flags, flags_rc, vmap_ok);
-			if (vmap_ok)
-				pr_info("msm_vidc: diag FBD#%d ED=%#x %#x %#x %#x %#x %#x %#x %#x %#x %#x %#x %#x\n",
-					fbd_logs, w[0], w[1], w[2], w[3], w[4], w[5],
-					w[6], w[7], w[8], w[9], w[10], w[11]);
-		}
-	}
 
 	mbuf->vvb.flags = 0;
 	if (fill_buf_done->flags1 & HAL_BUFFERFLAG_READONLY)

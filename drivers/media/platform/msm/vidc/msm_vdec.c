@@ -1378,18 +1378,6 @@ int msm_vdec_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 				inst->session, property_id, pdata);
 	}
 
-	if (ctrl->id == V4L2_CID_MPEG_VIDC_VIDEO_EXTRADATA) {
-		static int ext_logs;
-
-		if (ext_logs < 16) {
-			ext_logs++;
-			pr_info("msm_vidc: diag s_ctrl EXTRADATA val=%d idx=%d np=%u ps1=%u rc=%d\n",
-				ctrl->val, extra.index,
-				inst->bufq[CAPTURE_PORT].num_planes,
-				inst->bufq[CAPTURE_PORT].plane_sizes[1], rc);
-		}
-	}
-
 	return rc;
 }
 
