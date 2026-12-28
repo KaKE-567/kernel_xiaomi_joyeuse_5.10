@@ -1044,6 +1044,15 @@ static int __devfreq_target(struct device *devfreq_dev,
 
 	dprintk(VIDC_PROF, "Voting bus %s to ab %llu\n", bus->name, ab);
 
+	/* Report a valid freq_table entry to devfreq_update_status() */
+	if (bus->devfreq_prof.freq_table && bus->devfreq_prof.max_state) {
+		if (*freq > bus->freq_table[0] &&
+		    bus->devfreq_prof.max_state > 1)
+			*freq = bus->freq_table[1];
+		else
+			*freq = bus->freq_table[0];
+	}
+
 	return 0;
 err_unknown_device:
 	return rc;
