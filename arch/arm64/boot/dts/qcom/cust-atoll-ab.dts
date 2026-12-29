@@ -851,7 +851,7 @@
 };
 
 &LITTLE_CPU_SLEEP_1 {
-	status = "disabled";
+	status = "okay";
 };
 
 &BIG_CPU_SLEEP_0 {
@@ -859,7 +859,7 @@
 };
 
 &BIG_CPU_SLEEP_1 {
-	status = "disabled";
+	status = "okay";
 };
 
 &CLUSTER_SLEEP_0 {
