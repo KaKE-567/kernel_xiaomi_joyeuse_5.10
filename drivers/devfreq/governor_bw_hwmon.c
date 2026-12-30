@@ -25,6 +25,16 @@
 #include "governor.h"
 #include "governor_bw_hwmon.h"
 
+static inline void trace_bw_hwmon_meas(const char *name, unsigned long mbps,
+				       unsigned long us, int wake) {}
+static inline void trace_bw_hwmon_update(const char *name, unsigned long ab,
+					 unsigned long ib, unsigned long up,
+					 unsigned long down) {}
+static inline void trace_bw_hwmon_debug(const char *name, unsigned long req,
+					unsigned long zone, unsigned long hmax,
+					unsigned long hmem, unsigned long hyst,
+					unsigned int hyst_en) {}
+
 #define NUM_MBPS_ZONES		10
 struct hwmon_node {
 	unsigned int		guard_band_mbps;
@@ -288,7 +298,7 @@ static unsigned long to_mbps_zone(struct hwmon_node *node, unsigned long mbps)
 		if (node->mbps_zones[i] >= mbps)
 			return node->mbps_zones[i];
 
-	return node->hw->df->max_freq;
+	return node->hw->df->scaling_max_freq;
 }
 
 #define MIN_MBPS	500UL
@@ -617,7 +627,7 @@ static int gov_start(struct devfreq *df)
 	}
 
 	mutex_lock(&df->lock);
-	df->min_freq = df->max_freq;
+	/* Leave scaling_min_freq unconstrained so bw_hwmon scales dynamically. */
 	update_devfreq(df);
 	mutex_unlock(&df->lock);
 
