@@ -328,10 +328,11 @@ jobs:
           PY
 
           echo "=== Paradise-loader.sh critical symbol check ===" | tee logs/paradise-symcheck.txt
-          for sym in __cfi_slowpath register_kprobe unregister_kprobe __irq_regs __stack_chk_guard __symbol_get __symbol_put drm_client_release drm_object_property_get_value; do
+          for sym in module_layout __cfi_slowpath register_kprobe unregister_kprobe __irq_regs __stack_chk_guard __symbol_get __symbol_put drm_client_release drm_object_property_get_value; do
             in_exp=$(grep -w "$sym" out/vmlinux.symvers 2>/dev/null | head -n 1 || true)
             in_map=$(grep -w "$sym" out/System.map 2>/dev/null | head -n 1 || true)
-            echo "  $sym -> EXPORT:${in_exp:+YES}  SYSMAP:${in_map:+YES}" | tee -a logs/paradise-symcheck.txt
+            crc=$(echo "$in_exp" | awk '{print $1}')
+            echo "  $sym -> EXPORT:${in_exp:+YES}  SYSMAP:${in_map:+YES}${crc:+  CRC:$crc}" | tee -a logs/paradise-symcheck.txt
           done
 
           cp out/arch/arm64/boot/Image dist/kernel/
