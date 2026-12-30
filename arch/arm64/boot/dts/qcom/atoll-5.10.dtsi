@@ -2914,6 +2914,65 @@
 			qcom,bcm-voters = <&apps_bcm_voter>;
 		};
 
+		llcc_bw_opp_table: llcc-bw-opp-table {
+			compatible = "operating-points-v2";
+			opp-2288  { opp-hz = /bits/ 64 <2288>; };  /* 150 MHz * 16 */
+			opp-4577  { opp-hz = /bits/ 64 <4577>; };  /* 300 MHz * 16 */
+			opp-7110  { opp-hz = /bits/ 64 <7110>; };  /* 466 MHz * 16 */
+			opp-9155  { opp-hz = /bits/ 64 <9155>; };  /* 600 MHz * 16 */
+			opp-12298 { opp-hz = /bits/ 64 <12298>; }; /* 806 MHz * 16 */
+			opp-14236 { opp-hz = /bits/ 64 <14236>; }; /* 933 MHz * 16 */
+		};
+
+		cpu_cpu_llcc_bw: qcom,cpu-cpu-llcc-bw {
+			compatible = "qcom,devfreq-icc";
+			governor = "bw_hwmon";
+			interconnects = <&gem_noc MASTER_APPSS_PROC 0 &gem_noc SLAVE_LLCC 0>;
+			qcom,active-only;
+			operating-points-v2 = <&llcc_bw_opp_table>;
+		};
+
+		cpu_cpu_llcc_bwmon: qcom,cpu-cpu-llcc-bwmon@90b6300 {
+			compatible = "qcom,bimc-bwmon4";
+			reg = <0 0x090b6300 0 0x300>, <0 0x090b6200 0 0x200>;
+			reg-names = "base", "global_base";
+			interrupts = <GIC_SPI 581 IRQ_TYPE_LEVEL_HIGH>;
+			qcom,mport = <0>;
+			qcom,hw-timer-hz = <19200000>;
+			qcom,target-dev = <&cpu_cpu_llcc_bw>;
+			qcom,count-unit = <0x10000>;
+		};
+
+		ddr_bw_opp_table: ddr-bw-opp-table {
+			compatible = "operating-points-v2";
+			opp-1144 { opp-hz = /bits/ 64 <1144>; }; /*  300 MHz * 4 */
+			opp-1720 { opp-hz = /bits/ 64 <1720>; }; /*  451 MHz * 4 */
+			opp-2086 { opp-hz = /bits/ 64 <2086>; }; /*  547 MHz * 4 */
+			opp-2929 { opp-hz = /bits/ 64 <2929>; }; /*  768 MHz * 4 */
+			opp-3879 { opp-hz = /bits/ 64 <3879>; }; /* 1017 MHz * 4 */
+			opp-5931 { opp-hz = /bits/ 64 <5931>; }; /* 1555 MHz * 4 */
+			opp-6881 { opp-hz = /bits/ 64 <6881>; }; /* 1804 MHz * 4 */
+			opp-8137 { opp-hz = /bits/ 64 <8137>; }; /* 2133 MHz * 4 */
+		};
+
+		cpu_llcc_ddr_bw: qcom,cpu-llcc-ddr-bw {
+			compatible = "qcom,devfreq-icc";
+			governor = "bw_hwmon";
+			interconnects = <&mc_virt MASTER_LLCC 0 &mc_virt SLAVE_EBI1 0>;
+			qcom,active-only;
+			operating-points-v2 = <&ddr_bw_opp_table>;
+		};
+
+		cpu_llcc_ddr_bwmon: qcom,cpu-llcc-ddr-bwmon@90cd000 {
+			compatible = "qcom,bimc-bwmon5";
+			reg = <0 0x090cd000 0 0x1000>;
+			reg-names = "base";
+			interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH>;
+			qcom,hw-timer-hz = <19200000>;
+			qcom,target-dev = <&cpu_llcc_ddr_bw>;
+			qcom,count-unit = <0x10000>;
+		};
+
 		npu_noc: interconnect@9990000 {
 			compatible = "qcom,sc7180-npu-noc";
 			reg = <0 0x09990000 0 0x1600>;
