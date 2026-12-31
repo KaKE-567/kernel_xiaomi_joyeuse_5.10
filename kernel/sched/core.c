@@ -8985,7 +8985,7 @@ void joyeuse_c0_dump_rq(void)
 	comm[sizeof(comm) - 1] = '\0';
 
 	get_kernel_nofault(pid, &curr->pid);
-	get_kernel_nofault(state, &curr->state);
+	get_kernel_nofault(state, (const long *)&curr->state);
 	get_kernel_nofault(on_rq, &curr->on_rq);
 	get_kernel_nofault(nr_run, &rq->nr_running);
 	ti = task_thread_info(curr);
