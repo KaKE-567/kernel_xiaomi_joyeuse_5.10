@@ -622,7 +622,7 @@
 		qcom,chipid = <0x06010800>;
 		qcom,gpu-model = "Adreno618v1";
 
-		qcom,idle-timeout = <64>;
+		qcom,idle-timeout = <120>;
 		qcom,no-nap;
 		qcom,gpu-quirk-hfi-use-reg;
 		qcom,gpu-quirk-secvid-set-once;

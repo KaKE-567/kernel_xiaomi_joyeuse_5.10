@@ -36,6 +36,7 @@
 #include <linux/sched/clock.h>
 #include <linux/uaccess.h>
 #include <linux/kallsyms.h>
+#include <linux/io.h>
 #include <linux/joyeuse_c0_diag.h>
 
 #include <asm/alternative.h>
@@ -1075,9 +1076,20 @@ struct c0_slot {
 };
 
 #define C0_RING_SIZE 24
+#define C0_PERSIST_PHYS 0x9dc00000UL
+#define C0_PERSIST_SIZE 0x1000UL
+#define C0_PERSIST_MAGIC 0x43304447U
+struct c0_persist {
+	u32 magic;
+	u32 ring_idx;
+	struct c0_slot slots[C0_CAT_NR];
+	struct c0_ev ring[C0_RING_SIZE];
+};
 static struct c0_slot c0_slots[C0_CAT_NR];
 static struct c0_ev c0_ring[C0_RING_SIZE];
 static u32 c0_ring_idx;
+static struct c0_persist *c0_persist;
+static struct c0_persist c0_prev;
 
 static const char * const c0_cat_name[C0_CAT_NR] = {
 	"IRQ", "PIRQ", "SIRQ", "WORK", "SMC",
@@ -1135,7 +1147,22 @@ void joyeuse_c0_ev(u32 kind, u32 id, unsigned long fn)
 		WRITE_ONCE(r->pid, (u32)pid);
 		WRITE_ONCE(r->kind, (u16)kind);
 		WRITE_ONCE(r->seq, (u16)seq);
-		WRITE_ONCE(c0_ring_idx, (idx + 1) % C0_RING_SIZE);
+		idx = (idx + 1) % C0_RING_SIZE;
+		WRITE_ONCE(c0_ring_idx, idx);
+		if (c0_persist) {
+			struct c0_slot *ps = &c0_persist->slots[cat];
+			struct c0_ev *pe = is_in ? &ps->in : &ps->out;
+			struct c0_ev *pr = &c0_persist->ring[(idx + C0_RING_SIZE - 1) % C0_RING_SIZE];
+
+			*pe = *e;
+			if (is_in)
+				WRITE_ONCE(ps->in_seq, seq);
+			else
+				WRITE_ONCE(ps->out_seq, seq);
+			*pr = *r;
+			wmb();
+			WRITE_ONCE(c0_persist->ring_idx, idx);
+		}
 	}
 }
 
@@ -1192,6 +1219,53 @@ void joyeuse_c0_dump_stack_fp(unsigned long base, unsigned long size,
 }
 
 DECLARE_PER_CPU(unsigned long *, irq_stack_ptr);
+
+static int __init joyeuse_c0_persist_init(void)
+{
+	void *va;
+	int i;
+	u32 ridx;
+
+	BUILD_BUG_ON(sizeof(struct c0_persist) > C0_PERSIST_SIZE);
+	va = memremap(C0_PERSIST_PHYS, C0_PERSIST_SIZE, MEMREMAP_WC);
+	if (!va) {
+		pr_warn("c0diag: memremap %lx failed\n", C0_PERSIST_PHYS);
+		return 0;
+	}
+	memcpy(&c0_prev, va, sizeof(c0_prev));
+	if (c0_prev.magic == C0_PERSIST_MAGIC) {
+		pr_info("c0diag-prev: === PREVIOUS BOOT CPU0 STATE ===\n");
+		for (i = 0; i < C0_CAT_NR; i++) {
+			struct c0_slot *s = &c0_prev.slots[i];
+			if (!s->in_seq && !s->out_seq)
+				continue;
+			pr_info("c0diag-prev: %-4s %s in#%u(t=%llums pid=%u id=0x%x %pS) out#%u(t=%llums id=0x%x %pS)\n",
+				c0_cat_name[i], s->in_seq != s->out_seq ? "OPEN!" : "ok   ",
+				s->in_seq, s->in.t_ns / 1000000ULL, s->in.pid, s->in.id, (void *)s->in.fn,
+				s->out_seq, s->out.t_ns / 1000000ULL, s->out.id, (void *)s->out.fn);
+		}
+		ridx = c0_prev.ring_idx % C0_RING_SIZE;
+		for (i = 0; i < C0_RING_SIZE; i++) {
+			struct c0_ev *r = &c0_prev.ring[(ridx + i) % C0_RING_SIZE];
+			if (r->kind < C0_IRQ_IN || r->kind > C0_SMC_OUT)
+				continue;
+			pr_info("c0diag-prev:   [t=%llums] %s%c pid=%u id=0x%x %pS\n",
+				r->t_ns / 1000000ULL, c0_cat_name[(r->kind - 1) >> 1],
+				(r->kind & 1) ? '+' : '-', r->pid, r->id, (void *)r->fn);
+		}
+		pr_info("c0diag-prev: === END PREVIOUS BOOT ===\n");
+	} else {
+		pr_info("c0diag: persistent buffer armed at 0x%lx (cold magic=0x%x)\n",
+			C0_PERSIST_PHYS, c0_prev.magic);
+	}
+	memset(va, 0, sizeof(struct c0_persist));
+	wmb();
+	((struct c0_persist *)va)->magic = C0_PERSIST_MAGIC;
+	wmb();
+	WRITE_ONCE(c0_persist, (struct c0_persist *)va);
+	return 0;
+}
+late_initcall(joyeuse_c0_persist_init);
 
 void joyeuse_c0_dump(void)
 {

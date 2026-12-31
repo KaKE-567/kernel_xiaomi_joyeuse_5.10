@@ -408,6 +408,20 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 			priv->bin.busy_time, context_count, priv);
 	}
 
+	/*
+	 * SM7125 TZ DCVS stays overly conservative at 267 MHz even under heavy
+	 * game load; add a minimal up-scale floor while leaving idle/down-scale
+	 * decisions to TZ.
+	 */
+	if (priv->bin.total_time > 0 && priv->bin.busy_time > 0) {
+		if (priv->bin.busy_time * 100 >= priv->bin.total_time * 80 &&
+		    val > -2)
+			val = -2;
+		else if (priv->bin.busy_time * 100 >= priv->bin.total_time * 55 &&
+			 val >= 0)
+			val = -1;
+	}
+
 	priv->bin.total_time = 0;
 	priv->bin.busy_time = 0;
 

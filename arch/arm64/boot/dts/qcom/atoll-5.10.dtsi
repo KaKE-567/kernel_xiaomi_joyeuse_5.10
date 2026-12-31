@@ -190,6 +190,11 @@
 			max-reason = <4>;
 		};
 
+		c0diag_mem: c0diag_region@9dc00000 {
+			reg = <0x0 0x9dc00000 0x0 0x00001000>;
+			no-map;
+		};
+
 		qseecom_mem: qseecom_region@9e000000 {
 			compatible = "shared-dma-pool";
 			no-map;
