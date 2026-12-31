@@ -6,6 +6,7 @@
 #include <linux/errno.h>
 #include <linux/delay.h>
 #include <linux/mutex.h>
+#include <linux/preempt.h>
 #include <linux/slab.h>
 #include <linux/types.h>
 #include <linux/qcom_scm.h>
@@ -38,22 +39,57 @@ static DEFINE_MUTEX(qcom_scm_lock);
 static void __scm_smc_do_quirk(const struct arm_smccc_args *smc,
 			       struct arm_smccc_res *res)
 {
+	unsigned long orig_a0 = smc->args[0];
 	unsigned long a0 = smc->args[0];
-	struct arm_smccc_quirk quirk = { .id = ARM_SMCCC_QUIRK_QCOM_A6 };
+	unsigned long a1 = smc->args[1];
+	unsigned long a2 = smc->args[2];
+	unsigned long a3 = smc->args[3];
+	unsigned long a4 = smc->args[4];
+	unsigned long a5 = smc->args[5];
+	unsigned long a6 = 0;
 
-	quirk.state.a6 = 0;
-
+	/*
+	 * Match SM7125 4.14 scm.c: preserve x0..x6 verbatim across
+	 * QCOM_SCM_INTERRUPTED retries and disable preemption so an
+	 * interrupted TZ continuation cannot migrate CPUs mid-call.
+	 * IRQs remain enabled to service pending interrupts.
+	 */
+	preempt_disable();
 	do {
-		joyeuse_c0_ev(C0_SMC_IN, (u32)a0, a0);
-		arm_smccc_smc_quirk(a0, smc->args[1], smc->args[2],
-				    smc->args[3], smc->args[4], smc->args[5],
-				    quirk.state.a6, smc->args[7], res, &quirk);
-		joyeuse_c0_ev(C0_SMC_OUT, (u32)res->a0, a0);
+		joyeuse_c0_ev(C0_SMC_IN, (u32)a0, orig_a0);
+		{
+			register unsigned long r0 asm("x0") = a0;
+			register unsigned long r1 asm("x1") = a1;
+			register unsigned long r2 asm("x2") = a2;
+			register unsigned long r3 asm("x3") = a3;
+			register unsigned long r4 asm("x4") = a4;
+			register unsigned long r5 asm("x5") = a5;
+			register unsigned long r6 asm("x6") = a6;
+			register unsigned long r7 asm("x7") = smc->args[7];
 
-		if (res->a0 == QCOM_SCM_INTERRUPTED)
-			a0 = res->a0;
+			asm volatile(
+				"smc\t#0\n"
+				: "+r" (r0), "+r" (r1), "+r" (r2), "+r" (r3),
+				  "+r" (r4), "+r" (r5), "+r" (r6)
+				: "r" (r7)
+				: "x8", "x9", "x10", "x11", "x12", "x13",
+				  "x14", "x15", "x16", "x17", "memory");
+			a0 = r0;
+			a1 = r1;
+			a2 = r2;
+			a3 = r3;
+			a4 = r4;
+			a5 = r5;
+			a6 = r6;
+		}
+		joyeuse_c0_ev(C0_SMC_OUT, (u32)a0, orig_a0);
+	} while (a0 == QCOM_SCM_INTERRUPTED);
+	preempt_enable();
 
-	} while (res->a0 == QCOM_SCM_INTERRUPTED);
+	res->a0 = a0;
+	res->a1 = a1;
+	res->a2 = a2;
+	res->a3 = a3;
 }
 
 #define IS_WAITQ_SLEEP_OR_WAKE(res) \
