@@ -225,7 +225,7 @@ static noinline void flush_ptrace_hw_breakpoint_inner(struct task_struct *tsk)
 	}
 }
 
-__attribute__((noinline, optnone)) void
+noinline __attribute__((optnone)) void
 flush_ptrace_hw_breakpoint(struct task_struct *tsk)
 {
 	flush_ptrace_hw_breakpoint_inner(tsk);

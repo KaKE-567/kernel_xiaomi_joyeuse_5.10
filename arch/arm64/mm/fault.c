@@ -985,7 +985,7 @@ static noinline void do_debug_exception_inner(unsigned long addr_if_watchpoint,
 }
 NOKPROBE_SYMBOL(do_debug_exception_inner);
 
-__attribute__((noinline, optnone)) void
+noinline __attribute__((optnone)) void
 do_debug_exception(unsigned long addr_if_watchpoint, unsigned int esr,
 		   struct pt_regs *regs)
 {

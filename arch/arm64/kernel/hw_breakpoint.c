@@ -290,7 +290,7 @@ static noinline int arch_install_hw_breakpoint_inner(struct perf_event *bp)
 	return hw_breakpoint_control(bp, HW_BREAKPOINT_INSTALL);
 }
 
-__attribute__((noinline, optnone)) int
+noinline __attribute__((optnone)) int
 arch_install_hw_breakpoint(struct perf_event *bp)
 {
 	return arch_install_hw_breakpoint_inner(bp);
@@ -301,7 +301,7 @@ static noinline void arch_uninstall_hw_breakpoint_inner(struct perf_event *bp)
 	hw_breakpoint_control(bp, HW_BREAKPOINT_UNINSTALL);
 }
 
-__attribute__((noinline, optnone)) void
+noinline __attribute__((optnone)) void
 arch_uninstall_hw_breakpoint(struct perf_event *bp)
 {
 	arch_uninstall_hw_breakpoint_inner(bp);
@@ -626,7 +626,7 @@ static noinline void toggle_bp_registers_inner(int reg, enum dbg_active_el el, i
 }
 NOKPROBE_SYMBOL(toggle_bp_registers_inner);
 
-static __attribute__((noinline, optnone)) void
+static noinline __attribute__((optnone)) void
 toggle_bp_registers(int reg, enum dbg_active_el el, int enable)
 {
 	toggle_bp_registers_inner(reg, el, enable);
@@ -935,7 +935,7 @@ static noinline int reinstall_suspended_bps_inner(struct pt_regs *regs)
 }
 NOKPROBE_SYMBOL(reinstall_suspended_bps_inner);
 
-__attribute__((noinline, optnone)) int
+noinline __attribute__((optnone)) int
 reinstall_suspended_bps(struct pt_regs *regs)
 {
 	return reinstall_suspended_bps_inner(regs);

@@ -3990,7 +3990,7 @@ static noinline void schedule_tail_inner(struct task_struct *prev)
 	calculate_sigpending();
 }
 
-asmlinkage __visible __attribute__((noinline, optnone)) void
+asmlinkage __visible noinline __attribute__((optnone)) void
 schedule_tail(struct task_struct *prev)
 	__releases(rq->lock)
 {
