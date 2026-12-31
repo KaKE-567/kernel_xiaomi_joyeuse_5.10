@@ -51,6 +51,7 @@
 #include <linux/sched/isolation.h>
 #include <linux/nmi.h>
 #include <linux/kvm_para.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #include "workqueue_internal.h"
 
@@ -2295,13 +2296,19 @@ __acquires(&pool->lock)
 	 * workqueues), so hiding them isn't a problem.
 	 */
 	lockdep_invariant_state(true);
-	trace_workqueue_execute_start(work);
-	worker->current_func(work);
-	/*
-	 * While we must be careful to not use "work" after this, the trace
-	 * point will only record its address.
-	 */
-	trace_workqueue_execute_end(work, worker->current_func);
+	{
+		work_func_t __c0_wf = worker->current_func;
+
+		trace_workqueue_execute_start(work);
+		joyeuse_c0_ev(C0_WORK_IN, 0, (unsigned long)__c0_wf);
+		__c0_wf(work);
+		joyeuse_c0_ev(C0_WORK_OUT, 0, (unsigned long)__c0_wf);
+		/*
+		 * While we must be careful to not use "work" after this, the trace
+		 * point will only record its address.
+		 */
+		trace_workqueue_execute_end(work, __c0_wf);
+	}
 	lock_map_release(&lockdep_map);
 	lock_map_release(&pwq->wq->lockdep_map);
 

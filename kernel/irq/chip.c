@@ -15,6 +15,7 @@
 #include <linux/kernel_stat.h>
 #include <linux/irqdomain.h>
 #include <linux/wakeup_reason.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #include <trace/events/irq.h>
 
@@ -945,7 +946,9 @@ void handle_percpu_devid_irq(struct irq_desc *desc)
 
 	if (likely(action)) {
 		trace_irq_handler_entry(irq, action);
+		joyeuse_c0_ev(C0_PIRQ_IN, irq, (unsigned long)action->handler);
 		res = action->handler(irq, raw_cpu_ptr(action->percpu_dev_id));
+		joyeuse_c0_ev(C0_PIRQ_OUT, irq, (unsigned long)action->handler);
 		trace_irq_handler_exit(irq, action, res);
 	} else {
 		unsigned int cpu = smp_processor_id();

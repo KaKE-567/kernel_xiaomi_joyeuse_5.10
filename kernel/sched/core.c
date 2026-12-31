@@ -16,6 +16,8 @@
 
 #include <linux/kcov.h>
 #include <linux/scs.h>
+#include <linux/uaccess.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #include <asm/switch_to.h>
 #include <asm/tlb.h>
@@ -8959,4 +8961,43 @@ const u32 sched_prio_to_wmult[40] = {
 void call_trace_sched_update_nr_running(struct rq *rq, int count)
 {
         trace_sched_update_nr_running_tp(rq, count);
+}
+
+void joyeuse_c0_dump_rq(void)
+{
+	struct rq *rq = cpu_rq(0);
+	struct task_struct *curr = NULL;
+	struct thread_info *ti;
+	char comm[TASK_COMM_LEN];
+	pid_t pid = -1;
+	long state = -1;
+	int on_rq = -1;
+	unsigned int nr_run = 0;
+	u32 pcnt = 0, need_resched = 0;
+	unsigned long flags = 0, stack = 0;
+
+	if (get_kernel_nofault(curr, &rq->curr) || !curr) {
+		pr_emerg("c0diag: rq(0)->curr unavailable\n");
+		return;
+	}
+	if (strncpy_from_kernel_nofault(comm, curr->comm, sizeof(comm)) < 0)
+		strlcpy(comm, "?", sizeof(comm));
+	comm[sizeof(comm) - 1] = '\0';
+
+	get_kernel_nofault(pid, &curr->pid);
+	get_kernel_nofault(state, &curr->state);
+	get_kernel_nofault(on_rq, &curr->on_rq);
+	get_kernel_nofault(nr_run, &rq->nr_running);
+	ti = task_thread_info(curr);
+	get_kernel_nofault(pcnt, &ti->preempt.count);
+	get_kernel_nofault(need_resched, &ti->preempt.need_resched);
+	get_kernel_nofault(flags, &ti->flags);
+	get_kernel_nofault(stack, (unsigned long *)&curr->stack);
+
+	pr_emerg("c0diag: curr=%s pid=%d state=%ld on_rq=%d nr_run=%u pcnt=0x%x (irq=%x sirq=%x nmi=%x pre=%x nr=%u) flags=0x%lx\n",
+		 comm, pid, state, on_rq, nr_run, pcnt,
+		 pcnt & HARDIRQ_MASK, pcnt & SOFTIRQ_MASK,
+		 pcnt & NMI_MASK, pcnt & PREEMPT_MASK,
+		 need_resched, flags);
+	joyeuse_c0_dump_stack_fp(stack, THREAD_SIZE, "task");
 }

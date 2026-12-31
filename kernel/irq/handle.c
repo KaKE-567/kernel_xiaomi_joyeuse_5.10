@@ -13,6 +13,7 @@
 #include <linux/sched.h>
 #include <linux/interrupt.h>
 #include <linux/kernel_stat.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #include <trace/events/irq.h>
 
@@ -153,7 +154,9 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 			lockdep_hardirq_threaded();
 
 		trace_irq_handler_entry(irq, action);
+		joyeuse_c0_ev(C0_IRQ_IN, irq, (unsigned long)action->handler);
 		res = action->handler(irq, action->dev_id);
+		joyeuse_c0_ev(C0_IRQ_OUT, irq, (unsigned long)action->handler);
 		trace_irq_handler_exit(irq, action, res);
 
 		if (WARN_ONCE(!irqs_disabled(),"irq %u handler %pS enabled interrupts\n",

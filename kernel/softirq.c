@@ -25,6 +25,7 @@
 #include <linux/smpboot.h>
 #include <linux/tick.h>
 #include <linux/irq.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/irq.h>
@@ -302,7 +303,9 @@ restart:
 		kstat_incr_softirqs_this_cpu(vec_nr);
 
 		trace_softirq_entry(vec_nr);
+		joyeuse_c0_ev(C0_SIRQ_IN, vec_nr, (unsigned long)h->action);
 		h->action(h);
+		joyeuse_c0_ev(C0_SIRQ_OUT, vec_nr, (unsigned long)h->action);
 		trace_softirq_exit(vec_nr);
 		if (unlikely(prev_count != preempt_count())) {
 			pr_err("huh, entered softirq %u %s %p with preempt_count %08x, exited with %08x?\n",

@@ -33,6 +33,10 @@
 #include <linux/kernel_stat.h>
 #include <linux/kexec.h>
 #include <linux/kvm_host.h>
+#include <linux/sched/clock.h>
+#include <linux/uaccess.h>
+#include <linux/kallsyms.h>
+#include <linux/joyeuse_c0_diag.h>
 
 #include <asm/alternative.h>
 #include <asm/atomic.h>
@@ -1039,6 +1043,207 @@ static inline unsigned int num_other_online_cpus(void)
 	return num_online_cpus() - this_cpu_online;
 }
 
+
+/*
+ * Lockless CPU 0 flight recorder for diagnosing hard hangs where CPU 0 stops
+ * responding to GICv3 SPIs and IPI_CPU_STOP. Zero overhead on CPUs 1-7 and
+ * zero ABI/struct changes.
+ */
+enum c0_cat {
+	C0_CAT_IRQ,
+	C0_CAT_PIRQ,
+	C0_CAT_SIRQ,
+	C0_CAT_WORK,
+	C0_CAT_SMC,
+	C0_CAT_NR,
+};
+
+struct c0_ev {
+	u64 t_ns;
+	unsigned long fn;
+	u32 id;
+	u32 pid;
+	u16 kind;
+	u16 seq;
+};
+
+struct c0_slot {
+	struct c0_ev in;
+	struct c0_ev out;
+	u32 in_seq;
+	u32 out_seq;
+};
+
+#define C0_RING_SIZE 24
+static struct c0_slot c0_slots[C0_CAT_NR];
+static struct c0_ev c0_ring[C0_RING_SIZE];
+static u32 c0_ring_idx;
+
+static const char * const c0_cat_name[C0_CAT_NR] = {
+	"IRQ", "PIRQ", "SIRQ", "WORK", "SMC",
+};
+
+void joyeuse_c0_ev(u32 kind, u32 id, unsigned long fn)
+{
+	u32 cat, seq;
+	u64 t;
+	pid_t pid;
+	struct c0_slot *s;
+	struct c0_ev *e;
+	bool is_in;
+
+	if (likely(raw_smp_processor_id() != 0))
+		return;
+	if (unlikely(kind < C0_IRQ_IN || kind > C0_SMC_OUT))
+		return;
+
+	cat = (kind - 1) >> 1;
+	is_in = (kind & 1) != 0;
+	t = local_clock();
+	pid = READ_ONCE(current->pid);
+	s = &c0_slots[cat];
+
+	if (is_in) {
+		seq = READ_ONCE(s->in_seq) + 1;
+		e = &s->in;
+		WRITE_ONCE(e->t_ns, t);
+		WRITE_ONCE(e->fn, fn);
+		WRITE_ONCE(e->id, id);
+		WRITE_ONCE(e->pid, (u32)pid);
+		WRITE_ONCE(e->kind, (u16)kind);
+		WRITE_ONCE(e->seq, (u16)seq);
+		WRITE_ONCE(s->in_seq, seq);
+	} else {
+		seq = READ_ONCE(s->out_seq) + 1;
+		e = &s->out;
+		WRITE_ONCE(e->t_ns, t);
+		WRITE_ONCE(e->fn, fn);
+		WRITE_ONCE(e->id, id);
+		WRITE_ONCE(e->pid, (u32)pid);
+		WRITE_ONCE(e->kind, (u16)kind);
+		WRITE_ONCE(e->seq, (u16)seq);
+		WRITE_ONCE(s->out_seq, seq);
+	}
+
+	if (cat == C0_CAT_IRQ || cat == C0_CAT_WORK || cat == C0_CAT_SMC) {
+		u32 idx = READ_ONCE(c0_ring_idx);
+		struct c0_ev *r = &c0_ring[idx];
+
+		WRITE_ONCE(r->t_ns, t);
+		WRITE_ONCE(r->fn, fn);
+		WRITE_ONCE(r->id, id);
+		WRITE_ONCE(r->pid, (u32)pid);
+		WRITE_ONCE(r->kind, (u16)kind);
+		WRITE_ONCE(r->seq, (u16)seq);
+		WRITE_ONCE(c0_ring_idx, (idx + 1) % C0_RING_SIZE);
+	}
+}
+
+void joyeuse_c0_dump_stack_fp(unsigned long base, unsigned long size,
+			      const char *tag)
+{
+	unsigned long end, addr, best_addr = 0;
+	int best_len = 0, i;
+
+	if (!base || (base & 0xf) || size < 64) {
+		pr_emerg("c0diag: %s_stack invalid (%lx)\n", tag, base);
+		return;
+	}
+	end = base + size;
+	for (addr = base; addr + 16 <= end; addr += 16) {
+		unsigned long cur = addr;
+		int len = 0;
+
+		while (len < 24 && cur + 16 <= end && !(cur & 0xf)) {
+			unsigned long next_fp = 0, lr = 0;
+
+			if (get_kernel_nofault(next_fp, (unsigned long *)cur) ||
+			    get_kernel_nofault(lr, (unsigned long *)(cur + 8)))
+				break;
+			if (!__kernel_text_address(lr))
+				break;
+			len++;
+			if (next_fp <= cur || next_fp >= end || (next_fp & 0xf))
+				break;
+			cur = next_fp;
+		}
+		if (len > best_len) {
+			best_len = len;
+			best_addr = addr;
+		}
+	}
+	pr_emerg("c0diag: %s_stack=%lx..%lx best_fp=%lx depth=%d\n",
+		 tag, base, end, best_addr, best_len);
+	if (best_len < 2)
+		return;
+	addr = best_addr;
+	for (i = 0; i < best_len && addr + 16 <= end; i++) {
+		unsigned long next_fp = 0, lr = 0;
+
+		if (get_kernel_nofault(next_fp, (unsigned long *)addr) ||
+		    get_kernel_nofault(lr, (unsigned long *)(addr + 8)))
+			break;
+		pr_emerg("c0diag:   %s[%02d] %pS (0x%lx)\n", tag, i,
+			 (void *)lr, lr);
+		if (next_fp <= addr || next_fp >= end || (next_fp & 0xf))
+			break;
+		addr = next_fp;
+	}
+}
+
+DECLARE_PER_CPU(unsigned long *, irq_stack_ptr);
+
+void joyeuse_c0_dump(void)
+{
+	u64 now = local_clock();
+	int i;
+	u32 ridx;
+
+	pr_emerg("c0diag: === CPU0 FOREGROUND SNAPSHOT now=%llu.%06llums ===\n",
+		 now / 1000000ULL, now % 1000000ULL);
+	for (i = 0; i < C0_CAT_NR; i++) {
+		struct c0_slot *s = &c0_slots[i];
+		u32 iseq = READ_ONCE(s->in_seq);
+		u32 oseq = READ_ONCE(s->out_seq);
+		u64 it = READ_ONCE(s->in.t_ns);
+		u64 ot = READ_ONCE(s->out.t_ns);
+		unsigned long ifn = READ_ONCE(s->in.fn);
+		unsigned long ofn = READ_ONCE(s->out.fn);
+		u32 iid = READ_ONCE(s->in.id);
+		u32 oid = READ_ONCE(s->out.id);
+		u32 ipid = READ_ONCE(s->in.pid);
+		s64 dt_ms = (s64)(now - it) / 1000000LL;
+
+		pr_emerg("c0diag: %-4s %s in#%u(t-%lldms pid=%u id=0x%x %pS) out#%u(t=%llu.%03llums id=0x%x %pS)\n",
+			 c0_cat_name[i], iseq != oseq ? "OPEN!" : "ok   ",
+			 iseq, dt_ms, ipid, iid, (void *)ifn,
+			 oseq, ot / 1000000ULL, (ot / 1000ULL) % 1000ULL,
+			 oid, (void *)ofn);
+	}
+	ridx = READ_ONCE(c0_ring_idx) % C0_RING_SIZE;
+	pr_emerg("c0diag: --- last %d IRQ/WORK/SMC events on CPU0 ---\n",
+		 C0_RING_SIZE);
+	for (i = 0; i < C0_RING_SIZE; i++) {
+		struct c0_ev *r = &c0_ring[(ridx + i) % C0_RING_SIZE];
+		u16 k = READ_ONCE(r->kind);
+		u32 cat;
+		u64 t;
+
+		if (k < C0_IRQ_IN || k > C0_SMC_OUT)
+			continue;
+		cat = (k - 1) >> 1;
+		t = READ_ONCE(r->t_ns);
+		pr_emerg("c0diag:   [t-%lldms] %s%c pid=%u id=0x%x %pS\n",
+			 (s64)(now - t) / 1000000LL, c0_cat_name[cat],
+			 (k & 1) ? '+' : '-', READ_ONCE(r->pid),
+			 READ_ONCE(r->id), (void *)READ_ONCE(r->fn));
+	}
+	joyeuse_c0_dump_rq();
+	joyeuse_c0_dump_stack_fp((unsigned long)per_cpu(irq_stack_ptr, 0),
+				 IRQ_STACK_SIZE, "irq");
+	pr_emerg("c0diag: === END CPU0 SNAPSHOT ===\n");
+}
+
 void smp_send_stop(void)
 {
 	unsigned long timeout;
@@ -1059,9 +1264,12 @@ void smp_send_stop(void)
 	while (num_other_online_cpus() && timeout--)
 		udelay(1);
 
-	if (num_other_online_cpus())
+	if (num_other_online_cpus()) {
 		pr_warn("SMP: failed to stop secondary CPUs %*pbl\n",
 			cpumask_pr_args(cpu_online_mask));
+		if (cpumask_test_cpu(0, cpu_online_mask) && smp_processor_id() != 0)
+			joyeuse_c0_dump();
+	}
 
 	sdei_mask_local_cpu();
 }
