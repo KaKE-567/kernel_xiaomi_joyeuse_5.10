@@ -751,8 +751,9 @@ static int watchpoint_report(struct perf_event *wp, unsigned long addr,
 	return step;
 }
 
-static int watchpoint_handler(unsigned long addr, unsigned int esr,
-			      struct pt_regs *regs)
+static noinline int watchpoint_handler_inner(unsigned long addr,
+					     unsigned int esr,
+					     struct pt_regs *regs)
 {
 	int i, step = 0, *kernel_step, access, closest_match = 0;
 	u64 min_dist = -1, dist;
@@ -842,6 +843,18 @@ static int watchpoint_handler(unsigned long addr, unsigned int esr,
 	}
 
 	return 0;
+}
+NOKPROBE_SYMBOL(watchpoint_handler_inner);
+
+/*
+ * Keep watchpoint_handler's prologue free of -Oz MachineOutliner BL calls so
+ * instruction-replaying hooks can relocate the entry bytes cleanly.
+ */
+static noinline __attribute__((optnone)) int
+watchpoint_handler(unsigned long addr, unsigned int esr,
+		   struct pt_regs *regs)
+{
+	return watchpoint_handler_inner(addr, esr, regs);
 }
 NOKPROBE_SYMBOL(watchpoint_handler);
 
