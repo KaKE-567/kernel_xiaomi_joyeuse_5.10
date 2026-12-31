@@ -205,7 +205,7 @@ static void ptrace_hbptriggered(struct perf_event *bp,
  * Unregister breakpoints from this task and reset the pointers in
  * the thread_struct.
  */
-void flush_ptrace_hw_breakpoint(struct task_struct *tsk)
+static noinline void flush_ptrace_hw_breakpoint_inner(struct task_struct *tsk)
 {
 	int i;
 	struct thread_struct *t = &tsk->thread;
@@ -223,6 +223,12 @@ void flush_ptrace_hw_breakpoint(struct task_struct *tsk)
 			t->debug.hbp_watch[i] = NULL;
 		}
 	}
+}
+
+__attribute__((noinline, optnone)) void
+flush_ptrace_hw_breakpoint(struct task_struct *tsk)
+{
+	flush_ptrace_hw_breakpoint_inner(tsk);
 }
 
 void ptrace_hw_copy_thread(struct task_struct *tsk)

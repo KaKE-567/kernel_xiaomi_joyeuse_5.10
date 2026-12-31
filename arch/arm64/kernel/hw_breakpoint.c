@@ -285,14 +285,26 @@ static int hw_breakpoint_control(struct perf_event *bp,
 /*
  * Install a perf counter breakpoint.
  */
-int arch_install_hw_breakpoint(struct perf_event *bp)
+static noinline int arch_install_hw_breakpoint_inner(struct perf_event *bp)
 {
 	return hw_breakpoint_control(bp, HW_BREAKPOINT_INSTALL);
 }
 
-void arch_uninstall_hw_breakpoint(struct perf_event *bp)
+__attribute__((noinline, optnone)) int
+arch_install_hw_breakpoint(struct perf_event *bp)
+{
+	return arch_install_hw_breakpoint_inner(bp);
+}
+
+static noinline void arch_uninstall_hw_breakpoint_inner(struct perf_event *bp)
 {
 	hw_breakpoint_control(bp, HW_BREAKPOINT_UNINSTALL);
+}
+
+__attribute__((noinline, optnone)) void
+arch_uninstall_hw_breakpoint(struct perf_event *bp)
+{
+	arch_uninstall_hw_breakpoint_inner(bp);
 }
 
 static int get_hbp_len(u8 hbp_len)
@@ -577,7 +589,7 @@ int hw_breakpoint_arch_parse(struct perf_event *bp,
  * exception level at the register level.
  * This is used when single-stepping after a breakpoint exception.
  */
-static void toggle_bp_registers(int reg, enum dbg_active_el el, int enable)
+static noinline void toggle_bp_registers_inner(int reg, enum dbg_active_el el, int enable)
 {
 	int i, max_slots, privilege;
 	u32 ctrl;
@@ -611,6 +623,13 @@ static void toggle_bp_registers(int reg, enum dbg_active_el el, int enable)
 			ctrl &= ~0x1;
 		write_wb_reg(reg, i, ctrl);
 	}
+}
+NOKPROBE_SYMBOL(toggle_bp_registers_inner);
+
+static __attribute__((noinline, optnone)) void
+toggle_bp_registers(int reg, enum dbg_active_el el, int enable)
+{
+	toggle_bp_registers_inner(reg, el, enable);
 }
 NOKPROBE_SYMBOL(toggle_bp_registers);
 
@@ -861,7 +880,7 @@ NOKPROBE_SYMBOL(watchpoint_handler);
 /*
  * Handle single-step exception.
  */
-int reinstall_suspended_bps(struct pt_regs *regs)
+static noinline int reinstall_suspended_bps_inner(struct pt_regs *regs)
 {
 	struct debug_info *debug_info = &current->thread.debug;
 	int handled_exception = 0, *kernel_step;
@@ -913,6 +932,13 @@ int reinstall_suspended_bps(struct pt_regs *regs)
 	}
 
 	return !handled_exception;
+}
+NOKPROBE_SYMBOL(reinstall_suspended_bps_inner);
+
+__attribute__((noinline, optnone)) int
+reinstall_suspended_bps(struct pt_regs *regs)
+{
+	return reinstall_suspended_bps_inner(regs);
 }
 NOKPROBE_SYMBOL(reinstall_suspended_bps);
 

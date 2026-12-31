@@ -3832,7 +3832,7 @@ prepare_task_switch(struct rq *rq, struct task_struct *prev,
  * past. prev == current is still correct but we need to recalculate this_rq
  * because prev may have moved to another CPU.
  */
-static struct rq *finish_task_switch(struct task_struct *prev)
+static noinline struct rq *finish_task_switch_inner(struct task_struct *prev)
 	__releases(rq->lock)
 {
 	struct rq *rq = this_rq();
@@ -3914,6 +3914,17 @@ static struct rq *finish_task_switch(struct task_struct *prev)
 	return rq;
 }
 
+/*
+ * Keep finish_task_switch's prologue free of -Oz MachineOutliner BL / ADRP
+ * instructions so instruction-replaying hooks can relocate the entry cleanly.
+ */
+static noinline __attribute__((optnone)) struct rq *
+finish_task_switch(struct task_struct *prev)
+	__releases(rq->lock)
+{
+	return finish_task_switch_inner(prev);
+}
+
 #ifdef CONFIG_SMP
 
 /* rq->lock is NOT held, but preemption is disabled */
@@ -3955,7 +3966,7 @@ static inline void balance_callback(struct rq *rq)
  * schedule_tail - first thing a freshly forked thread must call.
  * @prev: the thread we just switched away from.
  */
-asmlinkage __visible void schedule_tail(struct task_struct *prev)
+static noinline void schedule_tail_inner(struct task_struct *prev)
 	__releases(rq->lock)
 {
 	struct rq *rq;
@@ -3977,6 +3988,13 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
 		put_user(task_pid_vnr(current), current->set_child_tid);
 
 	calculate_sigpending();
+}
+
+asmlinkage __visible __attribute__((noinline, optnone)) void
+schedule_tail(struct task_struct *prev)
+	__releases(rq->lock)
+{
+	schedule_tail_inner(prev);
 }
 
 /*

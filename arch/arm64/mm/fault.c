@@ -962,8 +962,9 @@ static int cortex_a76_erratum_1463225_debug_handler(struct pt_regs *regs)
 #endif /* CONFIG_ARM64_ERRATUM_1463225 */
 NOKPROBE_SYMBOL(cortex_a76_erratum_1463225_debug_handler);
 
-void do_debug_exception(unsigned long addr_if_watchpoint, unsigned int esr,
-			struct pt_regs *regs)
+static noinline void do_debug_exception_inner(unsigned long addr_if_watchpoint,
+					      unsigned int esr,
+					      struct pt_regs *regs)
 {
 	const struct fault_info *inf = esr_to_debug_fault_info(esr);
 	unsigned long pc = instruction_pointer(regs);
@@ -981,6 +982,14 @@ void do_debug_exception(unsigned long addr_if_watchpoint, unsigned int esr,
 	}
 
 	debug_exception_exit(regs);
+}
+NOKPROBE_SYMBOL(do_debug_exception_inner);
+
+__attribute__((noinline, optnone)) void
+do_debug_exception(unsigned long addr_if_watchpoint, unsigned int esr,
+		   struct pt_regs *regs)
+{
+	do_debug_exception_inner(addr_if_watchpoint, esr, regs);
 }
 NOKPROBE_SYMBOL(do_debug_exception);
 
