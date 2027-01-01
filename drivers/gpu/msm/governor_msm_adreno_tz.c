@@ -412,7 +412,7 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 	/*
 	 * SM7125 TZ DCVS stays overly conservative and immediately drops clocks
 	 * on brief between-frame dips (30k+ transitions). Boost quickly under
-	 * sustained load and hold up to 6 TZ decisions before stepping down
+	 * sustained load and hold up to 10 TZ decisions before stepping down
 	 * while active (>=20% busy); drop immediately when idle.
 	 */
 	if (priv->bin.total_time > 0 && priv->bin.busy_time > 0) {
@@ -424,7 +424,7 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 			val = -1;
 
 		if (val < 0) {
-			tz_down_hold = 6;
+			tz_down_hold = 10;
 		} else if (val > 0) {
 			if (busy_pct >= priv->bin.total_time * 20 &&
 			    tz_down_hold > 0) {
