@@ -1735,6 +1735,24 @@ static __always_inline void update_lru_sizes(struct lruvec *lruvec,
  *
  * returns how many pages were moved onto *@dst.
  */
+#ifdef CONFIG_CMA
+/*
+ * Skip CMA pages when they are not eligible for the current allocation
+ * context (kswapd uses GFP_KERNEL so it cannot be skipped here).
+ */
+static bool skip_cma(struct page *page, struct scan_control *sc)
+{
+	return !current_is_kswapd() &&
+		gfp_migratetype(sc->gfp_mask) != MIGRATE_MOVABLE &&
+		get_pageblock_migratetype(page) == MIGRATE_CMA;
+}
+#else
+static bool skip_cma(struct page *page, struct scan_control *sc)
+{
+	return false;
+}
+#endif
+
 static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 		struct lruvec *lruvec, struct list_head *dst,
 		unsigned long *nr_scanned, struct scan_control *sc,
