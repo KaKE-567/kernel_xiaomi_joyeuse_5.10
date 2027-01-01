@@ -239,7 +239,7 @@ static void *lru_gen_eviction(struct page *page)
 	hist = lru_hist_from_seq(min_seq);
 	atomic_long_add(delta, &lrugen->evicted[hist][type][tier]);
 
-	return pack_shadow(mem_cgroup_id(memcg), pgdat, token, refs);
+	return pack_shadow(mem_cgroup_id(lruvec_memcg(lruvec)), pgdat, token, refs);
 }
 
 static void lru_gen_refault(struct page *page, void *shadow)
@@ -264,6 +264,8 @@ static void lru_gen_refault(struct page *page, void *shadow)
 	rcu_read_lock();
 
 	memcg = page_memcg_rcu(page);
+	if (!mem_cgroup_disabled() && !memcg)
+		goto unlock;
 	if (memcg_id != mem_cgroup_id(memcg))
 		goto unlock;
 
