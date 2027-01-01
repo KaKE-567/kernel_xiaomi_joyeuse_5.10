@@ -57,6 +57,7 @@ static DEFINE_SPINLOCK(suspend_lock);
 static u64 suspend_time;
 static u64 suspend_start;
 static unsigned long acc_total, acc_relative_busy;
+static unsigned int tz_down_hold;
 
 /*
  * Returns GPU suspend time in millisecond.
@@ -409,17 +410,32 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 	}
 
 	/*
-	 * SM7125 TZ DCVS stays overly conservative at 267 MHz even under heavy
-	 * game load; add a minimal up-scale floor while leaving idle/down-scale
-	 * decisions to TZ.
+	 * SM7125 TZ DCVS stays overly conservative and immediately drops clocks
+	 * on brief between-frame dips (30k+ transitions). Boost quickly under
+	 * sustained load and hold up to 6 TZ decisions before stepping down
+	 * while active (>=20% busy); drop immediately when idle.
 	 */
 	if (priv->bin.total_time > 0 && priv->bin.busy_time > 0) {
-		if (priv->bin.busy_time * 100 >= priv->bin.total_time * 80 &&
-		    val > -2)
+		s64 busy_pct = priv->bin.busy_time * 100;
+
+		if (busy_pct >= priv->bin.total_time * 75 && val > -2)
 			val = -2;
-		else if (priv->bin.busy_time * 100 >= priv->bin.total_time * 55 &&
-			 val >= 0)
+		else if (busy_pct >= priv->bin.total_time * 50 && val >= 0)
 			val = -1;
+
+		if (val < 0) {
+			tz_down_hold = 6;
+		} else if (val > 0) {
+			if (busy_pct >= priv->bin.total_time * 20 &&
+			    tz_down_hold > 0) {
+				tz_down_hold--;
+				val = 0;
+			} else {
+				tz_down_hold = 0;
+			}
+		}
+	} else if (val > 0) {
+		tz_down_hold = 0;
 	}
 
 	priv->bin.total_time = 0;
@@ -489,6 +505,8 @@ static int tz_start(struct devfreq *devfreq)
 	if (ret)
 		return ret;
 
+	tz_down_hold = 0;
+
 	for (i = 0; adreno_tz_attr_list[i] != NULL; i++)
 		device_create_file(&devfreq->dev, adreno_tz_attr_list[i]);
 
@@ -519,6 +537,7 @@ static int tz_suspend(struct devfreq *devfreq)
 
 	priv->bin.total_time = 0;
 	priv->bin.busy_time = 0;
+	tz_down_hold = 0;
 	return 0;
 }
 

@@ -91,6 +91,7 @@ struct bwmon {
 	void __iomem		*global_base;
 	unsigned int		mport;
 	int			irq;
+	bool			irq_requested;
 	const struct bwmon_spec	*spec;
 	struct device		*dev;
 	struct bw_hwmon		hw;
@@ -798,13 +799,17 @@ static __always_inline int __start_bw_hwmon(struct bw_hwmon *hw,
 		break;
 	}
 
-	ret = request_threaded_irq(m->irq, handler, bwmon_intr_thread,
-				  IRQF_ONESHOT | IRQF_SHARED,
-				  dev_name(m->dev), m);
-	if (ret < 0) {
-		dev_err(m->dev, "Unable to register interrupt handler! (%d)\n",
-			ret);
-		return ret;
+	if (!m->irq_requested) {
+		ret = request_threaded_irq(m->irq, handler, bwmon_intr_thread,
+					   IRQF_ONESHOT | IRQF_SHARED,
+					   dev_name(m->dev), m);
+		if (ret < 0) {
+			dev_err(m->dev,
+				"Unable to register interrupt handler! (%d)\n",
+				ret);
+			return ret;
+		}
+		m->irq_requested = true;
 	}
 
 	mon_disable(m, type);
@@ -855,10 +860,13 @@ void __stop_bw_hwmon(struct bw_hwmon *hw, enum mon_reg_type type)
 	struct bwmon *m = to_bwmon(hw);
 
 	mon_irq_disable(m, type);
-	free_irq(m->irq, m);
 	mon_disable(m, type);
 	mon_clear(m, true, type);
 	mon_irq_clear(m, type);
+	if (m->irq_requested) {
+		free_irq(m->irq, m);
+		m->irq_requested = false;
+	}
 }
 
 static void stop_bw_hwmon(struct bw_hwmon *hw)
@@ -882,9 +890,10 @@ int __suspend_bw_hwmon(struct bw_hwmon *hw, enum mon_reg_type type)
 	struct bwmon *m = to_bwmon(hw);
 
 	mon_irq_disable(m, type);
-	free_irq(m->irq, m);
 	mon_disable(m, type);
 	mon_irq_clear(m, type);
+	if (m->irq_requested)
+		synchronize_irq(m->irq);
 
 	return 0;
 }
@@ -924,13 +933,17 @@ int __resume_bw_hwmon(struct bw_hwmon *hw, enum mon_reg_type type)
 	}
 
 	mon_clear(m, false, type);
-	ret = request_threaded_irq(m->irq, handler, bwmon_intr_thread,
-				  IRQF_ONESHOT | IRQF_SHARED,
-				  dev_name(m->dev), m);
-	if (ret < 0) {
-		dev_err(m->dev, "Unable to register interrupt handler! (%d)\n",
-			ret);
-		return ret;
+	if (!m->irq_requested) {
+		ret = request_threaded_irq(m->irq, handler, bwmon_intr_thread,
+					   IRQF_ONESHOT | IRQF_SHARED,
+					   dev_name(m->dev), m);
+		if (ret < 0) {
+			dev_err(m->dev,
+				"Unable to register interrupt handler! (%d)\n",
+				ret);
+			return ret;
+		}
+		m->irq_requested = true;
 	}
 
 	mon_irq_enable(m, type);
