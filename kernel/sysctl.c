@@ -108,10 +108,6 @@
 
 /* External variables not in a header file. */
 extern int extra_free_kbytes;
-extern int swappiness_sysctl_handler(struct ctl_table *table, int write,
-	void *buffer, size_t *length, loff_t *ppos);
-extern int vfs_cache_pressure_sysctl_handler(struct ctl_table *table,
-	int write, void *buffer, size_t *length, loff_t *ppos);
 
 /* Constants used for minimum and  maximum */
 #ifdef CONFIG_LOCKUP_DETECTOR
@@ -2878,7 +2874,7 @@ static struct ctl_table vm_table[] = {
 		.data		= &vm_swappiness,
 		.maxlen		= sizeof(vm_swappiness),
 		.mode		= 0644,
-		.proc_handler	= swappiness_sysctl_handler,
+		.proc_handler	= proc_dointvec_minmax,
 		.extra1		= SYSCTL_ZERO,
 		.extra2		= SYSCTL_TWO_HUNDRED,
 	},
@@ -3066,7 +3062,7 @@ static struct ctl_table vm_table[] = {
 		.data		= &sysctl_vfs_cache_pressure,
 		.maxlen		= sizeof(sysctl_vfs_cache_pressure),
 		.mode		= 0644,
-		.proc_handler	= vfs_cache_pressure_sysctl_handler,
+		.proc_handler	= proc_dointvec_minmax,
 		.extra1		= SYSCTL_ZERO,
 	},
 #if defined(HAVE_ARCH_PICK_MMAP_LAYOUT) || \

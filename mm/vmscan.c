@@ -189,37 +189,7 @@ struct scan_control {
 /*
  * From 0 .. 200.  Higher means more swappy.
  */
-int vm_swappiness = 60;
-
-static int proc_dointvec_clamp(struct ctl_table *table, int write,
-	void *buffer, size_t *length, loff_t *ppos, int min_val, int max_val)
-{
-	int rc = proc_dointvec_minmax(table, write, buffer, length, ppos);
-	int *val = table->data;
-
-	if (rc || !write)
-		return rc;
-
-	if (*val < min_val)
-		*val = min_val;
-	if (*val > max_val)
-		*val = max_val;
-
-	return 0;
-}
-
-int swappiness_sysctl_handler(struct ctl_table *table, int write,
-	void *buffer, size_t *length, loff_t *ppos)
-{
-	return proc_dointvec_clamp(table, write, buffer, length, ppos, 0, 60);
-}
-
-int vfs_cache_pressure_sysctl_handler(struct ctl_table *table, int write,
-	void *buffer, size_t *length, loff_t *ppos)
-{
-	return proc_dointvec_clamp(table, write, buffer, length, ppos,
-				   100, INT_MAX);
-}
+int vm_swappiness = 100;
 
 #define DEF_KSWAPD_THREADS_PER_NODE 1
 static int kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE;
@@ -4001,7 +3971,7 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc, unsigned 
 }
 
 /* to protect the working set of the last N jiffies */
-static unsigned long lru_gen_min_ttl __read_mostly = HZ;
+static unsigned long lru_gen_min_ttl __read_mostly = 0;
 
 static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
 {
