@@ -455,7 +455,7 @@
 				arm,psci-suspend-param = <0x40000003>;
 				entry-latency-us = <549>;
 				exit-latency-us = <901>;
-				min-residency-us = <1774>;
+				min-residency-us = <5000>;
 				local-timer-stop;
 			};
 
@@ -465,7 +465,7 @@
 				arm,psci-suspend-param = <0x40000004>;
 				entry-latency-us = <702>;
 				exit-latency-us = <915>;
-				min-residency-us = <4001>;
+				min-residency-us = <9000>;
 				local-timer-stop;
 			};
 
@@ -475,7 +475,7 @@
 				arm,psci-suspend-param = <0x40000003>;
 				entry-latency-us = <523>;
 				exit-latency-us = <1244>;
-				min-residency-us = <2207>;
+				min-residency-us = <8000>;
 				local-timer-stop;
 			};
 
@@ -485,7 +485,7 @@
 				arm,psci-suspend-param = <0x40000004>;
 				entry-latency-us = <526>;
 				exit-latency-us = <1854>;
-				min-residency-us = <5555>;
+				min-residency-us = <12000>;
 				local-timer-stop;
 			};
 
@@ -495,7 +495,7 @@
 				arm,psci-suspend-param = <0x40003444>;
 				entry-latency-us = <3263>;
 				exit-latency-us = <6562>;
-				min-residency-us = <9926>;
+				min-residency-us = <14000>;
 				local-timer-stop;
 			};
 		};

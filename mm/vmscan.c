@@ -191,6 +191,36 @@ struct scan_control {
  */
 int vm_swappiness = 60;
 
+static int proc_dointvec_clamp(struct ctl_table *table, int write,
+	void *buffer, size_t *length, loff_t *ppos, int min_val, int max_val)
+{
+	int rc = proc_dointvec_minmax(table, write, buffer, length, ppos);
+	int *val = table->data;
+
+	if (rc || !write)
+		return rc;
+
+	if (*val < min_val)
+		*val = min_val;
+	if (*val > max_val)
+		*val = max_val;
+
+	return 0;
+}
+
+int swappiness_sysctl_handler(struct ctl_table *table, int write,
+	void *buffer, size_t *length, loff_t *ppos)
+{
+	return proc_dointvec_clamp(table, write, buffer, length, ppos, 0, 60);
+}
+
+int vfs_cache_pressure_sysctl_handler(struct ctl_table *table, int write,
+	void *buffer, size_t *length, loff_t *ppos)
+{
+	return proc_dointvec_clamp(table, write, buffer, length, ppos,
+				   100, INT_MAX);
+}
+
 #define DEF_KSWAPD_THREADS_PER_NODE 1
 static int kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE;
 static int __init kswapd_per_node_setup(char *str)

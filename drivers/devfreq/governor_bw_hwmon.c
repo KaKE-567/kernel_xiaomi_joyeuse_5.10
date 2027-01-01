@@ -163,7 +163,7 @@ out:									\
 #define MIN_MS	10U
 #define MAX_MS	500U
 
-#define SAMPLE_MIN_MS	1U
+#define SAMPLE_MIN_MS	10U
 #define SAMPLE_MAX_MS	50U
 
 /* Returns MBps of read/writes for the sampling window. */
@@ -800,7 +800,7 @@ static ssize_t sample_ms_show(struct device *dev,
 static DEVICE_ATTR_RW(sample_ms);
 
 show_attr(guard_band_mbps);
-store_attr(guard_band_mbps, 0U, 2000U);
+store_attr(guard_band_mbps, 100U, 2000U);
 static DEVICE_ATTR_RW(guard_band_mbps);
 show_attr(decay_rate);
 store_attr(decay_rate, 0U, 100U);
@@ -830,7 +830,7 @@ show_attr(hyst_trigger_count);
 store_attr(hyst_trigger_count, 0U, 90U);
 static DEVICE_ATTR_RW(hyst_trigger_count);
 show_attr(hyst_length);
-store_attr(hyst_length, 0U, 90U);
+store_attr(hyst_length, 4U, 90U);
 static DEVICE_ATTR_RW(hyst_length);
 show_attr(idle_mbps);
 store_attr(idle_mbps, 0U, 2000U);
@@ -991,14 +991,14 @@ int register_bw_hwmon(struct device *dev, struct bw_hwmon *hwmon)
 	node->decay_rate = 90;
 	node->io_percent = 16;
 	node->bw_step = 190;
-	node->sample_ms = 50;
+	node->sample_ms = 10;
 	node->up_scale = 0;
 	node->up_thres = 10;
 	node->down_thres = 0;
 	node->down_count = 3;
 	node->hist_memory = 0;
 	node->hyst_trigger_count = 3;
-	node->hyst_length = 0;
+	node->hyst_length = 4;
 	node->idle_mbps = 400;
 	node->mbps_zones[0] = 0;
 	node->hw = hwmon;
