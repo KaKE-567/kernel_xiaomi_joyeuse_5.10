@@ -189,7 +189,22 @@ struct scan_control {
 /*
  * From 0 .. 200.  Higher means more swappy.
  */
-int vm_swappiness = 100;
+int vm_swappiness = 160;
+
+int swappiness_sysctl_handler(struct ctl_table *table, int write,
+	void *buffer, size_t *length, loff_t *ppos)
+{
+	int rc = proc_dointvec_minmax(table, write, buffer, length, ppos);
+
+	if (rc || !write)
+		return rc;
+
+	/* Keep MGLRU biased toward fast LZ4 zram over UFS file refaults. */
+	if (vm_swappiness < 160)
+		vm_swappiness = 160;
+
+	return 0;
+}
 
 #define DEF_KSWAPD_THREADS_PER_NODE 1
 static int kswapd_threads = DEF_KSWAPD_THREADS_PER_NODE;

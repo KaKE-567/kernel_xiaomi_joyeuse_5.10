@@ -379,7 +379,7 @@ void blk_queue_update_readahead(struct request_queue *q)
 	 * at least twice the optimal I/O size.
 	 */
 	q->backing_dev_info->ra_pages =
-		max(queue_io_opt(q) * 2 / PAGE_SIZE, VM_READAHEAD_PAGES);
+		max_t(unsigned long, queue_io_opt(q) * 2 / PAGE_SIZE, 64UL);
 	q->backing_dev_info->io_pages =
 		queue_max_sectors(q) >> (PAGE_SHIFT - 9);
 }
@@ -464,7 +464,7 @@ void blk_queue_io_opt(struct request_queue *q, unsigned int opt)
 {
 	blk_limits_io_opt(&q->limits, opt);
 	q->backing_dev_info->ra_pages =
-		max(queue_io_opt(q) * 2 / PAGE_SIZE, VM_READAHEAD_PAGES);
+		max_t(unsigned long, queue_io_opt(q) * 2 / PAGE_SIZE, 64UL);
 }
 EXPORT_SYMBOL(blk_queue_io_opt);
 

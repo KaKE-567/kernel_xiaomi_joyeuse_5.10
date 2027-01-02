@@ -6,6 +6,8 @@
 
 #include <uapi/linux/sched/types.h>
 #include <linux/bitfield.h>
+#include <linux/cpumask.h>
+#include <linux/interrupt.h>
 #include <linux/ctype.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
@@ -5104,6 +5106,9 @@ int kgsl_request_irq(struct platform_device *pdev, const  char *name,
 			name, ret);
 		return ret;
 	}
+
+	if (!strcmp(name, "kgsl_3d0_irq") && cpu_online(2))
+		irq_set_affinity_hint(num, cpumask_of(2));
 
 	disable_irq(num);
 	return num;

@@ -38,6 +38,8 @@
 #include <linux/of_device.h>
 #include <linux/of_gpio.h>
 #include <linux/of_irq.h>
+#include <linux/cpumask.h>
+#include <linux/interrupt.h>
 #include <linux/rwsem.h>
 #if defined(CONFIG_FB)
 #include <linux/notifier.h>
@@ -790,6 +792,8 @@ static int fts_irq_registration(struct fts_ts_data *ts_data)
 	pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING | IRQF_ONESHOT;
 	FTS_INFO("irq:%d, flag:%x", ts_data->irq, pdata->irq_gpio_flags);
 	ret = request_threaded_irq(ts_data->irq, NULL, fts_irq_handler, pdata->irq_gpio_flags, FTS_DRIVER_NAME, ts_data);
+	if (!ret && cpu_online(3))
+		irq_set_affinity_hint(ts_data->irq, cpumask_of(3));
 
 	return ret;
 }

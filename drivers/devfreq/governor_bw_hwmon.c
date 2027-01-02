@@ -830,7 +830,7 @@ show_attr(hyst_trigger_count);
 store_attr(hyst_trigger_count, 0U, 90U);
 static DEVICE_ATTR_RW(hyst_trigger_count);
 show_attr(hyst_length);
-store_attr(hyst_length, 0U, 90U);
+store_attr(hyst_length, 2U, 90U);
 static DEVICE_ATTR_RW(hyst_length);
 show_attr(idle_mbps);
 store_attr(idle_mbps, 0U, 2000U);
@@ -998,7 +998,7 @@ int register_bw_hwmon(struct device *dev, struct bw_hwmon *hwmon)
 	node->down_count = 3;
 	node->hist_memory = 0;
 	node->hyst_trigger_count = 3;
-	node->hyst_length = 0;
+	node->hyst_length = 2;
 	node->idle_mbps = 400;
 	node->mbps_zones[0] = 0;
 	node->hw = hwmon;

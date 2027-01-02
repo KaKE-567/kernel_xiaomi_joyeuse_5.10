@@ -424,7 +424,7 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 			val = -1;
 
 		if (val < 0) {
-			tz_down_hold = 10;
+			tz_down_hold = 16;
 		} else if (val > 0) {
 			if (busy_pct >= priv->bin.total_time * 20 &&
 			    tz_down_hold > 0) {
